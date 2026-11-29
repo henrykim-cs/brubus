@@ -3,7 +3,7 @@
 [![CI](https://github.com/R0CK574R/brubus/actions/workflows/ci.yml/badge.svg)](https://github.com/R0CK574R/brubus/actions/workflows/ci.yml)
 
 **[▶ Open the live demo](https://r0ck574r.github.io/brubus/)**: it runs in your browser, on a laptop or a phone,
-with nothing to install. Press **▶ Tour** for a guided run through all three maps (about two minutes).
+with nothing to install. Press **▶ Tour** for a guided run through all three maps (about two and a quarter minutes).
 
 [![Watch the 69-second demo: the operator console tasks a tank and three drones, a roadblock forces a re-plan, and a watchtower detects and tracks a drone](docs/demo-poster.jpg)](https://r0ck574r.github.io/brubus/brubus-demo.mp4)
 
@@ -55,14 +55,15 @@ the network makes of it, and his map filling in as he drives.
 - **The live demo** (https://r0ck574r.github.io/brubus/) is the same page as `output/course_3d.html`,
   served by GitHub Pages from `docs/`. Shared links show a preview card with a picture of the
   air route over the grassland: the drone's flight, the watchtowers' symbols and their sight domes.
-- **▶ Tour** (top left, or add `#tour` to the address) plays a guided loop: each map flies in and
-  five planners race its showcase path; then the desert watches Dijkstra and A* search side by side,
-  the island drives with a 5 m sensor and meets a roadblock, and the grassland rides along with the
-  drone camera, shows Bruce planning the same trip with the terrain speeds he learned (the **◆ AI** mode
-  below: what his built-in model expected, what each route really takes, and what learning did over the
-  whole study), then takes to the air: our drone flies its stealth route past the
-  watchtowers. The overview lays every route side by side. A caption says what's happening at each
-  step. Touch anything to take over; the tour doesn't change the paths your browser remembers.
+- **▶ Tour** (top left, or add `#tour` to the address) plays a guided loop: each map flies in and five planners race
+  its showcase path; then the desert watches Dijkstra and A* search side by side and shows what Bruce's camera sees
+  (the **◉ Camera** mode below: each frame and what the network makes of it, his map filling in, and what seeing is
+  worth), the island drives with a 5 m sensor and meets a roadblock, and the grassland rides along with the drone
+  camera, shows Bruce planning the same trip with the terrain speeds he learned (the **◆ AI** mode below: what his
+  built-in model expected, what each route really takes, and what learning did over the whole study), then takes to
+  the air: our drone flies its stealth route past the watchtowers. The overview lays every route side by side. A
+  caption says what's happening at each step. Touch anything to take over; the tour doesn't change the paths your
+  browser remembers.
 - **◆ AI** (top left, beside ✈ Air) shows the [learning work](#stage-3-bruce-learns-his-own-terrain-speeds)
   at work: Bruce plans each trip with the terrain speeds he learned from his own driving (blue), with his
   built-in model (amber), and with the true speeds he can't see (dashed: the quickest there is). The stage board
@@ -71,12 +72,12 @@ the network makes of it, and his map filling in as he drives.
   hidden world give the same routes and times as Python, to the last digit.
   [`#desert/p19/ai`](https://r0ck574r.github.io/brubus/#desert/p19/ai) opens it on the desert's path P19, and
   [`#desert/p19/ai/t10`](https://r0ck574r.github.io/brubus/#desert/p19/ai/t10) after only 10 trips.
-- **◉ Camera** (beside ◆ AI) shows [stage 4](#stage-4-bruce-learns-to-see-the-ground) as it happens: Bruce knows
-  the heights, not the ground, and sees it with his camera as he drives. A panel shows each frame beside what the
-  network makes of it, the ground he has seen takes the colour of what he believes it is, and the stage board races
-  the drive against the same trip with no camera, knowing the ground, and the quickest route there is.
-  [`#desert/p19/camera`](https://r0ck574r.github.io/brubus/#desert/p19/camera) opens it on the desert's path P19;
-  add `/classic`, `/colour` or `/perfect` to read the camera another way. See
+- **◉ Camera** (beside ◆ AI) shows [stage 4](#stage-4-bruce-learns-to-see-the-ground) as it happens: Bruce knows the
+  heights, not the ground, and sees it with his camera as he drives. A panel shows each frame beside what the network
+  makes of it, the ground he has seen takes the colour of what he believes it is, and the stage board races the drive
+  against the same trip with no camera, knowing the ground, and the quickest route there is.
+  [`#desert/p19/camera`](https://r0ck574r.github.io/brubus/#desert/p19/camera) opens it on the desert's path P19; add
+  `/classic`, `/colour` or `/perfect` to read the camera another way. The tour stops on the desert to show it. See
   [Stage 4b](#stage-4b-what-bruce-sees-in-the-live-demo).
 - **Links to a view**: the address keeps up with what's on screen, so you can copy it and send it.
   [`#desert/p19/search`](https://r0ck574r.github.io/brubus/#desert/p19/search) opens the search replay,
@@ -880,7 +881,7 @@ cores).
 
 ### Stage 4b: what Bruce sees, in the live demo
 
-![The camera mode on the desert's path P19, in the drone view: the panel shows Bruce's camera frame, palms by an oasis pool, beside the network's labels for it (firm sand, oasis grass, water, trees, sky), with 17 frames taken, 839 cells of ground seen and 92% of it believed right; on the ground, the cells he has seen are tinted with the kind he believes they are, with his sensor's reach drawn round the tank; the mini-map shows his map filling in along his trail; the stage board has the drive at 2:28, 2.0% over the quickest (2:25), against 2:47 with no camera](docs/camera.png)
+![The tour's camera stop on the desert, path P19: the drone camera comes down behind Bruce while a panel in the stage board's place shows each frame from his camera beside the network's labels for it (firm sand, soft sand, oasis grass, water, palms, sky), and the ground he has seen takes the colour of the kind he believes it is, the rest dimmed, with his plan dashed ahead and the mini-map filling in with his map; then the overview and the board give the numbers: with his camera he took 2:28, 2.0% over the quickest, against 2:47 with no camera, and over 90 test trips the camera cut the average from 11.6% slower than the quickest to 3.9%](docs/camera.gif)
 
 Press **◉ Camera** in the [live demo](https://r0ck574r.github.io/brubus/#desert/p19/camera) and Bruce drives the trip
 as in stage 4: he knows the heights, not the ground. A panel shows each frame from his camera beside what the network
@@ -889,17 +890,20 @@ seen it (dimmed: not seen yet, and priced by the ground round it); the camera's 
 are drawn round the tank, and his plan (dashed) changes as he sees more. The mini-map shows his whole map filling in.
 The stage board races the drive against the same trip with no camera, knowing the ground, and the quickest route
 there is. **Classic ML**, **Colour** and **Perfect** read the camera the other ways instead, and **Show the truth**
-puts the right labels in the panel and the true ground on the map, to compare.
+puts the right labels in the panel and the true ground on the map, to compare. The ▶ Tour stops on the desert to
+show it (above), on the same trip as its race, with the panel in the stage board's place.
 
-The browser works all of it out itself, from the same numbers as Python. `robotnav/eyes.js` is a line-for-line port
-of the camera, the three models, the map built from what he sees, and D\* Lite, with the sums in the same order (the
+![The camera mode on the desert's path P19, in the drone view: the panel shows Bruce's camera frame, palms by an oasis pool, beside the network's labels for it (firm sand, oasis grass, water, trees, sky), with 17 frames taken, 839 cells of ground seen and 92% of it believed right; on the ground, the cells he has seen are tinted with the kind he believes they are, with his sensor's reach drawn round the tank; the mini-map shows his map filling in along his trail; the stage board has the drive at 2:28, 2.0% over the quickest (2:25), against 2:47 with no camera](docs/camera.png)
+
+The browser works all of it out itself, from the same numbers as Python. `robotnav/eyes.js` is a line-for-line port of
+the camera, the three models, the map built from what he sees, and D\* Lite, with the sums in the same order (the
 network's in NumPy's, so its scores come out to the last bit) and even NumPy's random numbers for the camera's sensor
 noise: `robotnav/learn/rng.py` writes out what `np.random.default_rng` does (SeedSequence, PCG64, and the ziggurat
 method for normal draws), and the page follows it. So the page's frames are the ones Python renders, byte for byte,
-and a drive in the page is the drive Python makes, step for step. `tests/test_vision.py` runs `tools/eyes_check.js` under Node and holds it to
-Python: the frames byte for byte, the network's scores to the card's checksum, the other models' within 10⁻⁹ with the
-same label for every pixel, and a drive step for step, every way of seeing. On seven trips across the three maps,
-each driven all six ways, every route, frame count and amount of search matched.
+and a drive in the page is the drive Python makes, step for step. `tests/test_vision.py` runs `tools/eyes_check.js`
+under Node and holds it to Python: the frames byte for byte, the network's scores to the card's checksum, the other
+models' within 10⁻⁹ with the same label for every pixel, and a drive step for step, every way of seeing. On seven
+trips across the three maps, each driven all six ways, every route, frame count and amount of search matched.
 
 A drive is worked out while you watch: the camera, the model and D\* Lite run in a background thread (a Web Worker),
 a step at a time, about 0.17 s a step with the network on the test machine (0.12 s of it the network, 0.05 s the
@@ -1221,7 +1225,7 @@ the C++ tests under AddressSanitizer and UndefinedBehaviorSanitizer.
 | `docs/` | The live demo served by GitHub Pages (`index.html`, built by `python main.py course`), its preview image, and the README's pictures |
 | `robotnav/terrain_bench.py` | Sweeps hill height, slope limit and obstacle density |
 | `robotnav/grid.py`, `visualize.py`, `benchmark.py` | Original 2D grid world, plots and benchmark |
-| `tests/` | 385 checks: stage 4's camera (rays against a fine march, labels against the map, a flat field against geometry) and seeing (the frames reproducible, what a pixel can be, the belief and the fields it spreads to, drives that get there, the committed network to the last bit), the page's camera mode against Python under Node (frames byte for byte, the network to the last bit, drives step for step) and NumPy's random numbers step by step, Bruce's learned speeds (the move tables against the planners, the true world, exploring, choosing the network's size, the committed networks' accuracy and routes, and the copies the viewer carries, weight for weight), landmarks (never too high, consistent, the quickest route), the network (its file, its accuracy on fresh maps, the capped search's promise), the learning data's exact labels and split by map, optimality on every map, the shortest route, all 20 presets per map, the desert's oases, grade limit, water, route rules, D\* Lite (legal routes, optimal repairs, roadblocks), the air route (towers, lines of sight, hiding behind a ridge), the C++ core against Python, map rebuilds, the command line, the page head and link previews, the survey's assignment against every pairing, the console look (fonts, map symbols, tags, read-outs), the intro's flag and logo |
+| `tests/` | 386 checks: stage 4's camera (rays against a fine march, labels against the map, a flat field against geometry) and seeing (the frames reproducible, what a pixel can be, the belief and the fields it spreads to, drives that get there, the committed network to the last bit), the page's camera mode against Python under Node (frames byte for byte, the network to the last bit, drives step for step), the tour's camera stop, and NumPy's random numbers step by step, Bruce's learned speeds (the move tables against the planners, the true world, exploring, choosing the network's size, the committed networks' accuracy and routes, and the copies the viewer carries, weight for weight), landmarks (never too high, consistent, the quickest route), the network (its file, its accuracy on fresh maps, the capped search's promise), the learning data's exact labels and split by map, optimality on every map, the shortest route, all 20 presets per map, the desert's oases, grade limit, water, route rules, D\* Lite (legal routes, optimal repairs, roadblocks), the air route (towers, lines of sight, hiding behind a ridge), the C++ core against Python, map rebuilds, the command line, the page head and link previews, the survey's assignment against every pairing, the console look (fonts, map symbols, tags, read-outs), the intro's flag and logo |
 
 ## Findings
 

@@ -118,6 +118,14 @@ def test_the_tour_stops_at_the_ai_mode(tmp_path):
     assert "setAir(false, true); setAi(false, true);" in page                  # each map's act starts on the ground
 
 
+def test_the_tour_stops_at_the_camera_mode(tmp_path):
+    page = _page(tmp_path)
+    assert '[20, "overview"], [27, "camera"], [40, "cameraDone"], [48, "next"]' in page   # the desert, after the search
+    assert "camera() {" in page and "cameraDone() {" in page and "eyesSide(true);" in page   # the panel in the board's place
+    assert "setAir(false, true); setAi(false, true); setEyes(false, true);" in page   # each map's act starts on the ground
+    assert "if (eyes.on) { eyesSide(false); EY.panel.hidden = false; }" in page     # take over: the panel where it belongs
+
+
 def test_viewer_carries_bruces_camera_exactly(tmp_path):
     """The camera mode's data (stage 4b): the network's weights decode to the committed 32-bit floats, bit for bit,
     layer by layer; everything else is vision_scene's, and each preset trip has the light the study's recipe draws."""

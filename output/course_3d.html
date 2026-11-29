@@ -103,6 +103,11 @@ h1 { font-family: var(--f-display); font-weight: 700; font-size: 24px; line-heig
 .eyes-key span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .eyes-key i { width: 9px; height: 9px; border-radius: 2px; }
 .eyes-truth { margin-left: auto; align-self: center; }
+@media (min-width: 761px) {                          /* the tour's camera stop: the panel takes the stage board's place */
+  #eyes.side { position: fixed; top: calc(14px + env(safe-area-inset-top, 0px)); right: max(16px, env(safe-area-inset-right, 0px));
+    width: 27.5rem; max-height: calc(100vh - 150px); overflow: auto; }
+  #eyes.side .sense-msg, #eyes.side .ai-note { display: none; }   /* the tour's caption says it */
+}
 @media (max-width: 760px) {                         /* on a phone: the two pictures, the switches and two read-outs, so the map shows */
   #eyes .ai-note, #eyes .eyes-key, #eyes .sense-msg, #eyes .sense-stats .g:nth-child(2), #eyes .sense-stats .g:nth-child(4) { display: none; }
   #eyes .sense-range { font-size: 0; } #eyes .sense-range .chip, #eyes .eyes-truth { padding: 5px 7px; font-size: 11.5px; }
@@ -5218,6 +5223,9 @@ void main() {
     if (parked) { eyesDraw(null); eyes.shown = null; EY.frame.textContent = EY.seen.textContent = EY.right.textContent = EY.vs.textContent = "—";
       eyesSay("Pick a path in <b>More paths</b> or <b>Set start &amp; finish</b>: Bruce drives it seeing the ground with his camera."); }
   }
+  function eyesSide(on) {                            // the tour's camera stop: the panel in the stage board's place
+    EY.panel.classList.toggle("side", on); $("board").hidden = on;
+  }
   function eyesOff() {                               // nothing of a drive on the ground
     if (OVER.uBeliefP.value.x) OVER.uBeliefP.value.x = 0;
     if (eyes.line) { eyes.line = dropLine(eyes.line); eyes.lineOf = null; eyes.linePl = null; }
@@ -5275,7 +5283,7 @@ void main() {
   function eyesLift() {                              // the follow cameras put the rover mid-screen: move the picture so it sits
     if (EY.panel.hidden) return 0;                   // in the biggest free space down the middle (a little low, to see ahead)
     const W = innerWidth, H = innerHeight, spans = [];
-    for (const id of ["title-board", "eyes", "board", "drone", "tele"]) {
+    for (const id of ["title-board", "eyes", "board", "drone", "tour-cap", "tele"]) {
       const el = $(id), r = el.getBoundingClientRect();
       if (!el.hidden && r.height && r.left < W / 2 + 40 && r.right > W / 2 - 40) spans.push([r.top, r.bottom]);
     }
@@ -5294,7 +5302,7 @@ void main() {
     if (on && air.on) setAir(false, true);
     if (on && ai.on) setAi(false, true);
     eyes.on = on;
-    if (!on) { eyesStop(); eyesOff(); eyes.shown = undefined; eyes.lift = 0; }
+    if (!on) { eyesStop(); eyesOff(); eyesSide(false); eyes.shown = undefined; eyes.lift = 0; }
     eyesBtn.setAttribute("aria-pressed", String(on)); eyesBtn.textContent = on ? "■ Stop camera" : "◉ Camera";
     ["t-watch", "t-short", "t-routes", "t-search"].forEach(id => { $(id).hidden = on; });
     $("pb-draw").hidden = on;
@@ -5983,7 +5991,7 @@ void main() {
   });
   const tourBtn = document.createElement("button");
   tourBtn.className = "tour-btn"; tourBtn.id = "tour-btn"; tourBtn.setAttribute("aria-pressed", "false"); tourBtn.textContent = "▶ Tour";
-  tourBtn.title = "A guided run through all three maps, under two minutes. Touch anything to take over.";
+  tourBtn.title = "A guided run through all three maps, about two and a quarter minutes. Touch anything to take over.";
   $("maps").appendChild(tourBtn);
   function loadMap(i, intro) {
     if (plan.mode) exitPlan();
@@ -6043,11 +6051,12 @@ void main() {
 
   // ---------------------------------------------------------------- the tour: the viewer shows itself off
   // One press (or #tour in the address) plays a guided loop for showing the project to someone: each map flies in and
-  // five planners race that map's showcase path; then the desert watches Dijkstra and A* search side by side, the
-  // island drives with a 5 m sensor and meets a roadblock, and on the grassland Bruce plans the trip again with the
-  // terrain speeds he learned (AI mode) before the drone flies the air route out of the watchtowers' sight; the
-  // overview lays every route side by side, with a caption saying what's going on. It runs on the frame clock, so it
-  // pauses with the page. Touching anything hands control back; the tour leaves no saved paths behind.
+  // five planners race that map's showcase path; then the desert watches Dijkstra and A* search side by side and
+  // Bruce drives the trip seeing the ground with his camera (camera mode), the island drives with a 5 m sensor and
+  // meets a roadblock, and on the grassland Bruce plans the trip again with the terrain speeds he learned (AI mode)
+  // before the drone flies the air route out of the watchtowers' sight; the overview lays every route side by side,
+  // with a caption saying what's going on. It runs on the frame clock, so it pauses with the page. Touching anything
+  // hands control back; the tour leaves no saved paths behind.
   const TOUR_MAPS = ["desert", "island", "grassland"].filter(k => SCENE.maps.some(m => m.key === k));
   let tour = null;                                  // { k: which map of TOUR_MAPS, t: seconds into its act, step }
   const tourCap = $("tour-cap");
@@ -6058,12 +6067,12 @@ void main() {
     return { quick, short: by("short"), astar: by("astar"), wastar: by("wastar"), greedy: by("greedy") };
   }
   const pct = (a, b) => `${Math.round((a / b - 1) * 100)}%`;
-  // Each map's act shows something different: the desert watches Dijkstra and A* search side by side, the island
-  // drives with a 5 m sensor (D* Lite) and meets a roadblock, the grassland rides along with the drone, shows what
-  // Bruce learned (AI) and takes to the air. [seconds into the act, what happens]
+  // Each map's act shows something different: the desert watches Dijkstra and A* search side by side and shows what
+  // Bruce's camera sees, the island drives with a 5 m sensor (D* Lite) and meets a roadblock, the grassland rides
+  // along with the drone, shows what Bruce learned (AI) and takes to the air. [seconds into the act, what happens]
   const TOUR_DO = {
     intro() {
-      setAir(false, true); setAi(false, true);
+      setAir(false, true); setAi(false, true); setEyes(false, true);
       const key = TOUR_MAPS[tour.k], i = SCENE.maps.findIndex(m => m.key === key), name = SCENE.maps[i].name;
       tourSay(`Tour · ${name} · ${tour.k + 1} of ${TOUR_MAPS.length}`, `<b>${name}.</b> ${THEMES[key].tour.intro}`);
       if (showAll) $("t-routes").click();           // one route at a time to start with
@@ -6141,6 +6150,25 @@ void main() {
         `His built-in model expected <b>${fmtTime(B.thought)}</b>; its route really takes <b>${fmtTime(B.cost)}</b>. His learned route takes <b>${fmtTime(L.cost)}</b>, ${off < 0.05 ? "the quickest there is" : `${off.toFixed(1)}% off the quickest`}.`
         + (s0 && sN ? ` Over ${AIS.trips_tested.toLocaleString()} test trips on maps he never drove, learning cut the average from <b>${(100 * s0.regret).toFixed(1)}%</b> slower than the quickest to <b>${(100 * sN.regret).toFixed(2)}%</b>.` : ""));
     },
+    camera() {                                      // the same trip, knowing the heights but not the ground (stage 4)
+      if (!VIS) return;
+      eyes.eye = "net"; eyes.truth = false;         // the network reads the camera
+      setEyes(true, true);
+      EY.panel.hidden = false; eyesSide(true);      // this stop is about what the panel shows: it takes the board's place
+      setMode("drone");
+      tourSay(`Tour · ${MAP.name} · ◉ Camera: what Bruce sees`, `Now Bruce knows the heights but not the ground. His camera looks the way he is going and a neural network labels every pixel (panel); the ground he has seen takes its colour on his map, and D* Lite plans on that map.`);
+    },
+    cameraDone() {                                  // how seeing paid: on this trip, and over the study's test trips
+      const L = eyesBy("eyes-live"), B = eyesBy("eyes-blind"), Q = eyesBy("eyes-quick"), st = VIS && VIS.study;
+      if (!eyes.on || !B || !Q || !st) return;
+      eyesSide(false); EY.panel.hidden = true;      // the board's numbers, the whole map and the ground he has seen on it
+      setMode("course");
+      const p = v => `${(100 * st.mean[v]).toFixed(1)}%`;
+      tourSay(`Tour · ${MAP.name} · ◉ Camera: what seeing is worth`,
+        (L && !L.growing ? `With his camera he took <b>${fmtTime(L.cost)}</b> (${eyesPct(L, Q)} on the quickest); with no camera, learning the ground only by driving over it, ${fmtTime(B.cost)} (${eyesPct(B, Q)}).`
+          : `With no camera, learning the ground only by driving over it, this trip takes ${fmtTime(B.cost)} (${eyesPct(B, Q)} on the quickest).`)
+        + ` Over ${st.trips} test trips on maps he never drove, the camera cut the average from ${p("blind")} slower than the quickest to <b>${p("net")}</b>.`);
+    },
     air() {
       setAir(true, true);
       setMode("chase");
@@ -6155,7 +6183,7 @@ void main() {
     next() { tour.k = (tour.k + 1) % TOUR_MAPS.length; tour.t = -1e-9; tour.step = 0; },   // on to the next map
   };
   const TOUR_ACTS = {
-    desert:    [[0, "intro"], [3.4, "race"], [7.5, "search"], [15.5, "searchDone"], [20, "drone"], [28, "overview"], [35, "next"]],
+    desert:    [[0, "intro"], [3.4, "race"], [7.5, "search"], [15.5, "searchDone"], [20, "overview"], [27, "camera"], [40, "cameraDone"], [48, "next"]],
     island:    [[0, "intro"], [3.4, "race"], [7.5, "sensor"], [13, "roadblock"], [21, "sensorChase"], [28, "overview"], [35, "next"]],
     grassland: [[0, "intro"], [3.4, "race"], [8, "drone"], [14, "ai"], [23, "aiTrue"], [34, "air"], [47, "airOverview"], [54, "next"]],
   };
@@ -6176,6 +6204,7 @@ void main() {
     tourBtn.setAttribute("aria-pressed", "false"); tourBtn.textContent = "▶ Tour";
     tourCap.hidden = true;
     if (ai.on) $("ai").hidden = false;              // stopped at the AI stop: the panel, to explore from here
+    if (eyes.on) { eyesSide(false); EY.panel.hidden = false; }   // or at the camera's
     if (mode === "course") viewFit = computeOverviewFit();   // the caption's room goes back to the map
     saveState();
   }
