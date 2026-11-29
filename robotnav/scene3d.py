@@ -142,7 +142,9 @@ def vision_scene(maps: list[Terrain]) -> dict:
                for i in range(LOOKS)]                        # a light for each preset trip, as the study draws them
         sc = cam.Scene(t)
         looks[theme] = dict(looks=out, wind=[math.cos(sc.wind), math.sin(sc.wind)])
-    summary = {s["variant"]: s for s in card["test"]["drives"] if s["theme"] == "all"}
+    summary = {s["variant"]: s for s in card["test"]["drives"] if s["theme"] == "all"}       # only his sensor finds obstacles
+    found = {s["variant"]: s for s in card.get("obstacles", {}).get("test", {}).get("drives", []) if s["theme"] == "all"}
+    page = lambda over: {k: (None if isinstance(x, float) and math.isinf(x) else x) for k, x in over.items()}  # noqa: E731
     zig = RN.tables()
     return dict(
         classes=list(cam.CLASSES), ground=cam.GROUND, kinds=list(cam.KINDS),
@@ -159,10 +161,12 @@ def vision_scene(maps: list[Terrain]) -> dict:
         colour=dict(mean=colour.mean.tolist(), inv=colour.inv.tolist(), logdet=colour.logdet.tolist(),
                     prior={th: colour.prior[th].tolist() for th in THEMES}),
         pixel=dict(mean=pixel.mean.tolist(), scale=pixel.scale.tolist(), W=pixel.W.tolist(), b=pixel.b.tolist()),
-        settings=dict(V.SETTINGS, max_range=None, hysteresis=0.01), chosen=V.CHOSEN, sure=V.SURE, lidar=V.LIDAR,
+        settings=dict(V.SETTINGS, max_range=None, hysteresis=0.01), sure=V.SURE, lidar=V.LIDAR,
+        chosen={v: page(over) for v, over in V.CHOSEN.items()},        # (JSON has no infinity: the page reads null so)
         names=V.VARIANT_NAMES, looks=looks,
         normal=dict(r=zig["r"], inv_r=zig["inv_r"], wi=zig["wi"], ki=zig["ki"], fi=zig["fi"]),
-        study=dict(trips=summary["net"]["trips"], mean={v: summary[v]["mean"] for v in V.VARIANTS},
+        study=dict(trips=summary["net"]["trips"], mean={v: (found.get(v) or summary[v])["mean"] for v in V.VARIANTS},
+                   sensor={v: summary[v]["mean"] for v in V.VARIANTS},   # stage 4: only the 5 m sensor finds obstacles
                    ground={k: card["test"]["pixels"][k]["ground_accuracy"] for k in ("colour", "pixel", "net")}),
     )
 

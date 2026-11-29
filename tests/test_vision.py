@@ -2,6 +2,7 @@
 allow, perfect labels give perfect cells, the belief behaves, and the seeing drive gets there. The trained models'
 own tests are next (they read the committed weights; no PyTorch needed), then the page's copy of it all (stage 4b)."""
 import json
+import math
 import shutil
 
 import numpy as np
@@ -119,6 +120,68 @@ def test_the_seeing_drive_gets_there(desert):
     assert runs["blind"]["frames"] == 0 and runs["map"]["frames"] == 0
 
 
+def test_the_camera_finds_obstacles_where_they_meet_the_ground(desert):
+    """frame_obstacles with perfect labels: the cells it finds are ones the frame shows obstacles on, within reach; an
+    obstacle's sides put a foot or so on the cells beside it, which asking for 3 feet a cell leaves out."""
+    t, sc = desert
+    kinds = np.array([cam.KINDS.index(n) for n in t.surface_names])
+    blocked = np.asarray(t.blocked).ravel()
+    f = cam.render(sc, (28.0, 22.0, 4.8))
+    lp = V.truth_log_probs(f.label)
+    every = V.frame_obstacles(lp, f.pose, f.dem_dist, kinds, t.rows, t.cols, 20.0, 1.5, 0.5, feet=1)
+    sure = V.frame_obstacles(lp, f.pose, f.dem_dist, kinds, t.rows, t.cols, 20.0, 1.5, 0.5, feet=3)
+    shown = set(f.cell[(f.label >= cam.GROUND) & (f.label != cam.SKY_C)].tolist())
+    assert set(sure.tolist()) < set(every.tolist()) and len(sure) >= 10
+    assert blocked[sure].all() and not blocked[every].all()           # three feet: obstacles only; one: their sides too
+    assert set(sure.tolist()) <= shown
+    near = V.frame_obstacles(lp, f.pose, f.dem_dist, kinds, t.rows, t.cols, 8.0, 1.5, 0.5, feet=3)
+    assert set(near.tolist()) < set(sure.tolist())
+    assert all(math.dist(divmod(x, t.cols), (28.0, 22.0)) <= 8.0 + 0.75 for x in near.tolist())
+
+
+def test_the_belief_takes_the_cameras_obstacles(desert):
+    """GroundBelief.spot: a cell is marked once enough frames agree, never the goal nor a cell the sensor has
+    checked; a mark blocks it (mark_cost infinite) or makes it that many times dearer to drive onto; doubt() forgets
+    the blocks only the camera has seen."""
+    t, sc = desert
+    prior = np.log(np.full(len(t.surface_names), 1 / len(t.surface_names)))
+    u, x, goal, seen = 50 * t.cols + 49, 50 * t.cols + 50, 50 * t.cols + 51, 50 * t.cols + 52
+    hard = V.GroundBelief(t, prior)
+    base = hard.cost(u, x, 0, 1)
+    hard.checked[seen] = True
+    assert hard.spot(np.array([x, goal, seen]), votes=2, keep_clear=goal) == []
+    assert hard.spot(np.array([x, goal, seen]), votes=2, keep_clear=goal) == [x]
+    assert hard.blk[x] and not hard.blk[goal] and not hard.blk[seen] and hard.cost(u, x, 0, 1) == math.inf
+    assert hard.doubt() == [x] and not hard.blk[x] and hard.cost(u, x, 0, 1) == base
+    soft = V.GroundBelief(t, prior)
+    soft.mark_cost = 4.0
+    squeeze = soft.cost(u, x - t.cols, -1, 1)                         # diagonally past x, between it and the cell above u
+    assert soft.spot(np.array([x]), votes=1) == [x] and soft.spot(np.array([x]), votes=1) == []
+    assert not soft.blk[x] and soft.mark[x] and soft.cost(u, x, 0, 1) == base * 4.0
+    assert soft.cost(u, x - t.cols, -1, 1) == squeeze                 # past it diagonally: left to the sensor
+    soft.mark_corners = True
+    assert soft.cost(u, x - t.cols, -1, 1) == squeeze * 4.0           # or priced too, as an obstacle there would forbid it
+    assert soft.cost(x, u, 0, -1) == hard.cost(x, u, 0, -1) < math.inf   # driving off it costs what it did
+
+
+def test_the_seeing_drive_with_the_camera_finding_obstacles(desert):
+    t, sc = desert
+    s, g = (70, 20), (25, 60)
+    prior = np.log(np.full(len(t.surface_names), 1 / len(t.surface_names)))
+    look = cam.random_look(np.random.default_rng(1))
+    lidar = V.see_drive(t, sc, s, g, "truth", look, prior, spread=10)
+    for cost in (math.inf, 4.0):
+        r = V.see_drive(t, sc, s, g, "truth", look, prior, spread=10, obstacles="camera", obstacle_votes=1,
+                        obstacle_feet=3, obstacle_cost=cost)
+        assert r["found"] and r["driven"][-1] == g[0] * t.cols + g[1]
+        assert all(not t.blocked[divmod(x, t.cols)] for x in r["driven"])
+        assert r["marks"] > 20 and 0 <= r["wrong"] < r["marks"] / 4 and r["frames"] == len(r["driven"]) - 1
+        assert r["driven"] != lidar["driven"]                          # it saw them coming
+    assert lidar["marks"] == lidar["wrong"] == lidar["doubts"] == 0
+    with pytest.raises(ValueError):
+        V.see_drive(t, sc, s, g, "blind", look, prior, obstacles="camera")
+
+
 # ---------------------------------------------------------------- the committed models (robotnav/assets/vision.npz)
 @pytest.fixture(scope="module")
 def committed():
@@ -166,9 +229,9 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path):
     """robotnav/eyes.js, the page's copy of the camera, the models and the seeing drive, run under Node
     (tools/eyes_check.js): the camera's frames byte for byte, sensor noise included; the network's scores to the last
     bit (the card's checksum); the other models' to rounding, with the same likeliest class for every pixel; and a
-    seeing drive's first steps, every way of seeing, step for step."""
+    seeing drive's first steps, every way of seeing, step for step, and with the camera finding obstacles (its marks
+    dearer to cross, or blocked outright) for each model."""
     import base64
-    import math
     import subprocess
     from pathlib import Path
 
@@ -180,16 +243,24 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path):
     dec = lambda s, dt: np.frombuffer(base64.b64decode(s), dtype=dt)               # noqa: E731
     poses, looks = [(50.0, 30.0, 1.2), (70.4, 20.7, 4.1)], [cam.random_look(np.random.default_rng(k)) for k in (1, 2)]
     s, g, prior, steps = (70, 20), (25, 60), np.array(vis["prior"]["desert"]), 12
-    drives = {eye: V.see_drive(t, sc, s, g, models.get(eye, eye), looks[0], prior, max_steps=steps,
-                               **{**V.SETTINGS, **V.CHOSEN.get(eye, {})}) for eye in V.VARIANTS}
     eyes = ("net", "pixel", "colour", "truth")
+    found = [(eye, dict(obstacles="camera", obstacle_range=20.0, obstacle_votes=2, obstacle_feet=3, obstacle_cost=4.0))
+             for eye in eyes] + [("truth", dict(obstacles="camera", obstacle_range=20.0, obstacle_votes=1, obstacle_feet=1,
+                                                obstacle_cost=math.inf)),
+                                 ("truth", dict(obstacles="camera", obstacle_range=20.0, obstacle_votes=1, obstacle_feet=2,
+                                                obstacle_cost=4.0, obstacle_corners=True))]
+    runs = [(eye, {}, steps) for eye in V.VARIANTS] + [(eye, over, 20) for eye, over in found]
+    drives = [V.see_drive(t, sc, s, g, models.get(eye, eye), looks[0], prior, max_steps=n,
+                          **{**V.SETTINGS, **V.CHOSEN.get(eye, {}), **over}) for eye, over, n in runs]
+    page = lambda over: {k: (None if v == math.inf else v) for k, v in over.items()}   # noqa: E731 (JSON has no inf)
     cases = dict(vision=vis, uphill=t.uphill_penalty, maps={"desert": map_core(t)},
                  frames=[dict(map="desert", r=r, c=c, dir=[math.cos(h), math.sin(h)], look=page_look(lk), seed=lk.seed)
                          for (r, c, h), lk in zip(poses, looks)],
                  models=[dict(eye=e, theme="desert", image=b64(a["reference.image"]), dcode=b64(a["reference.dist"]),
                               label=b64(a["reference.label"])) for e in eyes],
                  drives=[dict(map="desert", si=s[0] * t.cols + s[1], gi=g[0] * t.cols + g[1], eye=eye, look=page_look(looks[0]),
-                              settings=dict(vis["settings"], **vis["chosen"].get(eye, {}), max_steps=steps)) for eye in drives])
+                              settings={**vis["settings"], **vis["chosen"].get(eye, {}), **page(over), "max_steps": n})
+                         for eye, over, n in runs])
     (tmp_path / "cases.json").write_text(json.dumps(cases))
     check = Path(__file__).resolve().parents[1] / "tools" / "eyes_check.js"
     out = json.loads(subprocess.run(["node", str(check), str(tmp_path / "cases.json")], capture_output=True, text=True,
@@ -210,6 +281,8 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path):
         got, fin = dec(js["lp"], "<f8").reshape(want.shape), np.isfinite(want)
         assert np.array_equal(np.isfinite(got), fin) and np.array_equal(got.argmax(-1), want.argmax(-1))
         assert np.abs(got[fin] - want[fin]).max() < 1e-9
-    for (eye, py), js in zip(drives.items(), out["drives"]):
-        assert js["driven"] == py["driven"] and len(py["driven"]) == steps + 1, eye
-        assert (js["frames"], js["work"], js["seen"], js["seenRight"]) == (py["frames"], py["work"], py["seen"], py["seen_right"]), eye
+    for (eye, over, n), py, js in zip(runs, drives, out["drives"]):
+        assert js["driven"] == py["driven"] and len(py["driven"]) == n + 1, (eye, over)
+        assert ((js["frames"], js["work"], js["seen"], js["seenRight"], js["marks"], js["wrong"], js["doubts"])
+                == (py["frames"], py["work"], py["seen"], py["seen_right"], py["marks"], py["wrong"], py["doubts"])), (eye, over)
+    assert all(py["marks"] > 0 for py in drives[len(V.VARIANTS):])

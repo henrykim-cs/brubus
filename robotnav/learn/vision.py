@@ -701,6 +701,11 @@ class GroundBelief:
         self.seen = np.zeros(self.N, bool)
         self.felt = np.zeros(self.N, bool)
         self.blk = [False] * self.N
+        self.checked = np.zeros(self.N, bool)                             # looked at by the sensor (never wrong)
+        self.votes = np.zeros(self.N, np.int64)                           # frames that put an obstacle's foot here
+        self.mark = [False] * self.N                                      # the camera's obstacles, not yet checked:
+        self.mark_cost = math.inf                                         # this many times dearer to drive onto (and
+        self.mark_corners = False                                         # past, diagonally, if mark_corners)
         self.kind = np.full(self.N, -1)                                   # the kind of ground felt (-1: not driven)
         p = np.exp(self.log_prior - self.log_prior.max())
         self.p_prior = p / p.sum()
@@ -721,7 +726,11 @@ class GroundBelief:
         grade = rise / run
         if abs(grade) > self.max_grade:
             return math.inf
-        return math.sqrt(run * run + rise * rise) * self.S[v] * (1.0 + self.uphill * max(grade, 0.0))
+        out = math.sqrt(run * run + rise * rise) * self.S[v] * (1.0 + self.uphill * max(grade, 0.0))
+        mark = self.mark                                   # onto a marked cell (or past one, diagonally, as an obstacle
+        if mark[v] or (self.mark_corners and dr and dc and (mark[u + dr * C] or mark[u + dc])):   # there would forbid)
+            return out * self.mark_cost
+        return out
 
     def h(self, a: int, b: int) -> float:
         C = self.C
@@ -791,6 +800,31 @@ class GroundBelief:
             self.S[c] = v
         return cand[move].tolist()
 
+    def spot(self, cells: np.ndarray, votes: int, keep_clear: int = -1) -> list:
+        """One frame's obstacles (frame_obstacles): once `votes` frames have put an obstacle on a cell the sensor
+        hasn't checked (never `keep_clear`, the goal), it is marked: `mark_cost` times dearer to drive onto, or blocked
+        outright if that is infinite. Returns the cells just marked."""
+        out = []
+        for x in cells.tolist():
+            if self.checked[x] or x == keep_clear:
+                continue
+            self.votes[x] += 1
+            if self.votes[x] >= votes and not self.blk[x] and not self.mark[x]:
+                if self.mark_cost == math.inf:
+                    self.blk[x] = True
+                else:
+                    self.mark[x] = True
+                out.append(x)
+        return out
+
+    def doubt(self) -> list:
+        """Forget the obstacles only the camera has seen (when they leave no way through). Returns those cells."""
+        out = [x for x in np.nonzero(self.votes)[0].tolist() if self.blk[x] and not self.checked[x]]
+        for x in out:
+            self.blk[x] = False
+        self.votes[:] = 0
+        return out
+
     def likeliest(self) -> np.ndarray:
         """Each cell's likeliest kind (surface index) under the belief; -1 where never seen nor felt."""
         out = np.full(self.N, -1)
@@ -819,6 +853,102 @@ def frame_evidence(lp: np.ndarray, dem_cell: np.ndarray, dem_dist: np.ndarray, k
     return cells.astype(np.int64), total / count[:, None]
 
 
+OBSTACLES = np.array([cam.CLASSES.index(n) for n in ("Rock", "Tree", "Water")])   # what the camera can find in the way
+
+
+def frame_obstacles(lp: np.ndarray, pose: tuple, dem_dist: np.ndarray, kinds: np.ndarray, R: int, C: int,
+                    max_range: float = 20.0, pin: float = 1.5, push: float = 0.5, feet: int = 1,
+                    camera: cam.Camera = cam.CAMERA) -> np.ndarray:
+    """Where the obstacles a frame shows stand. A pixel the model takes for an obstacle (a rock, a tree or water:
+    probability over 1/2) right above one it takes for ground (the same) is where the obstacle meets the ground, as
+    seen from here. The elevation data puts that foot between the two pixels' bare-ground points: the lower pixel's
+    is in front of it, the upper one's behind it (where its ray would have come down, had the obstacle not been
+    there). Three catches, found on the validation frames: a foot is only pinned down when those points are close
+    (within `pin` metres; far apart, the upper pixel is likely something far away seen over a crest, not standing
+    there); the foot is the obstacle's near face, so the obstacle's cell is taken `push` metres further on, past the
+    point halfway between them; and the columns at an obstacle's sides put a foot or two on the cells beside it, so a
+    cell needs `feet` feet from one frame. Cells within `max_range` metres, each once, in order."""
+    r0, c0, heading = (float(v) for v in pose)
+    P = np.exp(lp)
+    ground = P[..., kinds].sum(-1) > 0.5
+    obstacle = P[..., OBSTACLES].sum(-1) > 0.5
+    dist = dem_dist.astype(float)
+    foot = obstacle[:-1] & ground[1:] & np.isfinite(dist[:-1]) & np.isfinite(dist[1:])   # (i, j) above (i + 1, j)
+    i, j = np.nonzero(foot)
+    if i.size == 0:
+        return np.zeros(0, np.int64)
+    fwd, right, _ = camera.rays()
+    ch, sh = math.cos(heading), math.sin(heading)
+    dr, dc = -fwd * ch + right * sh, fwd * sh + right * ch             # as render's rays (rows, cols per metre)
+    br, bc = dr[i + 1, j], dc[i + 1, j]                                # the lower pixel's ray
+    gr, gc = r0 + br * dist[i + 1, j], c0 + bc * dist[i + 1, j]       # the ground in front of the foot
+    ur, uc = r0 + dr[i, j] * dist[i, j], c0 + dc[i, j] * dist[i, j]   # the bare ground behind it
+    jr, jc = ur - gr, uc - gc
+    n = np.sqrt(br * br + bc * bc)
+    pr = (gr + ur) / 2 + push * br / n
+    pc = (gc + uc) / 2 + push * bc / n
+    keep = (np.sqrt(jr * jr + jc * jc) <= pin) & (np.sqrt((pr - r0) * (pr - r0) + (pc - c0) * (pc - c0)) <= max_range)
+    rr, cc = np.rint(pr[keep]).astype(np.int64), np.rint(pc[keep]).astype(np.int64)
+    inside = (rr >= 0) & (rr < R) & (cc >= 0) & (cc < C)
+    cells, count = np.unique(rr[inside] * C + cc[inside], return_counts=True)
+    return cells[count >= feet]
+
+
+FOUND_BANDS = (0.0, 5.0, 10.0, 15.0, 20.0)     # metres: how far off the camera finds trees and rocks (obstacle_scores)
+
+
+def obstacle_scores(models: dict, terrain_dir: Path = ds.DEFAULT_DIR, maps: int = 5, frames: int = 16,
+                    eyes=("truth", "net"), feet=(1, 3), max_range: float = 20.0, log=print) -> list:
+    """How well frame_obstacles finds obstacles, on `frames` validation frames from each of the first `maps`
+    validation maps per theme (the dataset's own poses and lights): of the cells it marks, how many are obstacles or
+    within a cell of one, and how many of its feet's obstacle pixels truly show one; and of the trees and rocks the
+    frames truly show, how many it finds, by how far off they are."""
+    from scipy.ndimage import binary_dilation
+    man = ds.load_manifest(terrain_dir)
+    entries = [e for th in THEMES for e in [e for e in man["maps"] if e["split"] == "val" and e["theme"] == th][:maps]]
+    nb = len(FOUND_BANDS)
+    S = {(e, f): dict(marks=0, hit=0, near=0, found=np.zeros(nb - 1)) for e in eyes for f in feet}
+    shown = np.zeros(nb - 1)
+    for entry in entries:
+        t = ds.terrain_of(ds.load(terrain_dir, entry))
+        sc = cam.Scene(t)
+        blocked = np.asarray(t.blocked)
+        near = binary_dilation(blocked, structure=np.ones((3, 3))).ravel()
+        blocked = blocked.ravel()
+        kinds = np.array([cam.KINDS.index(n) for n in t.surface_names])
+        for pose, look in poses_and_looks(t, entry["theme"], entry["seed"], frames):
+            f = cam.render(sc, pose, look)
+            lab, cel, dist = f.label.ravel(), f.cell.ravel(), f.dist.ravel()
+            sel = np.isin(lab, (cam.ROCK_C, cam.TREE_C)) & (cel >= 0)       # the trees and rocks it truly shows
+            first: dict = {}
+            for x, d in zip(cel[sel].tolist(), dist[sel].tolist()):
+                first[x] = min(first.get(x, math.inf), d)
+            band = {x: int(np.searchsorted(FOUND_BANDS, d, "right")) - 1 for x, d in first.items() if d < FOUND_BANDS[-1]}
+            np.add.at(shown, list(band.values()), 1)
+            for eye in eyes:
+                lp = (truth_log_probs(f.label) if eye == "truth"
+                      else models[eye].log_probs(f.image, encode_dist(f.dem_dist), entry["theme"]))
+                for k in feet:
+                    cells = frame_obstacles(lp, f.pose, f.dem_dist, kinds, t.rows, t.cols, max_range, feet=k)
+                    s = S[(eye, k)]
+                    s["marks"] += len(cells)
+                    s["hit"] += int(blocked[cells].sum())
+                    s["near"] += int(near[cells].sum())
+                    for x in cells.tolist():
+                        if x in band:
+                            s["found"][band[x]] += 1
+        if log:
+            log(f"  {entry['id']}")
+    out = []
+    for (eye, k), s in S.items():
+        n = max(1, s["marks"])
+        out.append(dict(eye=eye, feet=k, marks=s["marks"], on_obstacle=s["hit"] / n, within_1=s["near"] / n,
+                        found=float(s["found"].sum() / max(1, shown.sum())),
+                        found_by_distance=[dict(band=[FOUND_BANDS[b], FOUND_BANDS[b + 1]], shown=int(shown[b]),
+                                                found=float(s["found"][b] / max(1, shown[b]))) for b in range(nb - 1)]))
+    return out
+
+
 def truth_log_probs(label: np.ndarray) -> np.ndarray:
     """Perfect labels as log-probabilities: 0 for the true class, SURE for the rest."""
     lp = np.full(label.shape + (len(cam.CLASSES),), SURE)
@@ -835,7 +965,10 @@ def kind_prior(theme: str, pixels: list) -> np.ndarray:
 
 def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: str = "expected",
               temper: float = 1.0, max_range: float = math.inf, unseen: str = "prior", spread: int = 0,
-              spread_weight: float = 1.0, max_steps: int | None = None) -> dict:
+              spread_weight: float = 1.0, max_steps: int | None = None, obstacles: str = "lidar",
+              obstacle_range: float = 20.0, obstacle_votes: int = 1, obstacle_eye=None, obstacle_pin: float = 1.5,
+              obstacle_push: float = 0.5, obstacle_feet: int = 1, obstacle_cost: float = math.inf,
+              obstacle_corners: bool = False) -> dict:
     """Drive from `start` to `goal` re-planning with D* Lite (robotnav.replan) as Bruce senses and sees.
 
     `see` is how he learns the ground: "blind" (only what he drives over), "map" (he knows every cell's kind from the
@@ -843,7 +976,13 @@ def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: 
     Net) labelling what his camera sees. Obstacles: his short-range sensor (LIDAR metres) finds them, as in
     robotnav.replan. The camera looks the way he is about to drive, one frame a step, and only pixels up to
     `max_range` metres away count; `mode`, `temper`, `unseen` and `spread` say how his belief prices the ground
-    (GroundBelief). Returns the route and what it really took (the terrain's own drive time)."""
+    (GroundBelief). `obstacles`: "lidar" (only the short-range sensor finds them), "camera" (the camera too: where a
+    model sees an obstacle meet the ground within `obstacle_range` metres, with `obstacle_feet` feet on one cell,
+    frame_obstacles, the cell is marked once `obstacle_votes` frames agree: `obstacle_cost` times dearer to drive onto
+    (and past diagonally, with `obstacle_corners`), or blocked if that is infinite; the sensor, which is never wrong,
+    settles it when it comes within reach; the labels are `obstacle_eye`'s, by default `see`'s), or "oracle" (every
+    blocked cell the camera truly shows within `obstacle_range` metres is blocked: how much finding obstacles early
+    could win at best). Returns the route and what it really took (the terrain's own drive time)."""
     from ..replan import DStarLite, disk
     from ..terrain import add_up
     theme = t.meta["theme"]
@@ -853,6 +992,7 @@ def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: 
     surface = np.asarray(t.surface).ravel()
     world = np.asarray(t.blocked).ravel()
     b = GroundBelief(t, prior, mode=mode, temper=temper, unseen=unseen, spread=spread, spread_weight=spread_weight)
+    b.mark_cost, b.mark_corners = float(obstacle_cost), bool(obstacle_corners)
     if see == "map":
         for x in range(b.N):
             b.felt[x] = True
@@ -860,28 +1000,74 @@ def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: 
             b.S[x] = float(b.costs[surface[x]])
     offsets = disk(LIDAR)
 
-    def sense(at: int) -> list:
+    def sense(at: int) -> list:                    # the short-range sensor: what is blocked within LIDAR metres
         r, c = divmod(at, C)
         changed = []
         for dr, dc in offsets:
             nr, nc = r + dr, c + dc
             if 0 <= nr < t.rows and 0 <= nc < C:
                 x = nr * C + nc
-                if world[x] and not b.blk[x]:
-                    b.blk[x] = True
-                    changed.append(x)
+                if not b.checked[x]:
+                    b.checked[x] = True
+                    was = b.mark[x]
+                    b.mark[x] = False
+                    if b.blk[x] != bool(world[x]) or was:
+                        b.blk[x] = bool(world[x])
+                        changed.append(x)
         return changed
 
+    if obstacles not in ("lidar", "camera", "oracle"):
+        raise ValueError("obstacles is 'lidar', 'camera' or 'oracle'")
+    eye = see if obstacle_eye is None else obstacle_eye                      # whose labels find obstacles
+    if obstacles == "camera" and eye in ("blind", "map"):
+        raise ValueError("finding obstacles with the camera needs labels: give obstacle_eye")
+    camera = see not in ("blind", "map") or obstacles != "lidar"            # does he take frames at all?
+    tally = dict(marks=0, wrong=0, doubts=0)                                # the camera's obstacles, and how they went
+
+    def spot_true(f) -> list:                       # the oracle: blocked cells the frame truly shows, near enough
+        lab, cel = f.label.ravel(), f.cell.ravel()
+        sel = (lab >= cam.GROUND) & (lab != cam.CLASSES.index("Sky")) & (f.dist.ravel() <= obstacle_range) & (cel >= 0)
+        out = []
+        for x in np.unique(cel[sel]).tolist():
+            if world[x] and not b.blk[x]:
+                b.blk[x] = True
+                out.append(x)
+        return out
+
     def look_at(at: int, step: int, toward: int) -> list:
-        if see in ("blind", "map"):
+        if not camera:
             return []
         r, c = divmod(at, C)
         tr, tc = divmod(toward, C)
         heading = math.atan2(tc - c, -(tr - r))
         f = cam.render(sc, (float(r), float(c), heading), replace(look, seed=look.seed + step))   # new noise each frame
-        lp = truth_log_probs(f.label) if see == "truth" else see.log_probs(f.image, encode_dist(f.dem_dist), theme)
-        cells, ev = frame_evidence(lp, f.dem_cell, f.dem_dist, kinds, max_range)
-        return b.observe(cells, ev)
+        changed, lp = [], None
+        if see not in ("blind", "map"):
+            lp = truth_log_probs(f.label) if see == "truth" else see.log_probs(f.image, encode_dist(f.dem_dist), theme)
+            cells, ev = frame_evidence(lp, f.dem_cell, f.dem_dist, kinds, max_range)
+            changed = b.observe(cells, ev)
+        if obstacles == "oracle":
+            changed += spot_true(f)
+        elif obstacles == "camera":
+            if eye is not see or lp is None:
+                lp = truth_log_probs(f.label) if eye == "truth" else eye.log_probs(f.image, encode_dist(f.dem_dist), theme)
+            feet = frame_obstacles(lp, f.pose, f.dem_dist, kinds, t.rows, C, obstacle_range, obstacle_pin, obstacle_push,
+                                   obstacle_feet)
+            new = b.spot(feet, obstacle_votes, gi)
+            tally["marks"] += len(new)
+            tally["wrong"] += sum(1 for x in new if not world[x])
+            changed += new
+        return changed
+
+    def doubt() -> list:                            # no way through: drop what only the camera has seen, plan again
+        nonlocal work
+        back = b.doubt() if obstacles == "camera" else []
+        if not back:
+            return []
+        tally["doubts"] += 1
+        ds_.moved_and_sensed(sorted(back))
+        work += ds_.compute()
+        return ds_.plan()
 
     t0 = time.perf_counter()
     sense(si)
@@ -896,13 +1082,14 @@ def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: 
     while plan and cur != gi and len(driven) <= limit:
         ahead = plan[1]
         changed = look_at(cur, len(driven), ahead)
-        if see not in ("blind", "map"):
+        if camera:
             frames += 1
+        if see not in ("blind", "map"):
             changed += b.neighbourhood()
         if changed:
             ds_.moved_and_sensed(sorted(set(changed)))
             work += ds_.compute()
-            plan = ds_.plan()
+            plan = ds_.plan() or doubt()
             if not plan:
                 break
         cur = plan[1]
@@ -912,14 +1099,14 @@ def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: 
         if changed:
             ds_.moved_and_sensed(sorted(set(changed)))
             work += ds_.compute()
-        plan = ds_.plan()
+        plan = ds_.plan() or doubt()
     found = cur == gi
     time_true = (add_up(t.edge_cost(divmod(a, C), divmod(z, C)) for a, z in zip(driven, driven[1:]))
                  if found else math.inf)
     seen = np.nonzero(b.seen)[0]
     right = int((b.likeliest()[seen] == surface[seen]).sum())
     return dict(found=found, time=time_true, driven=driven, frames=frames, work=work, seen=int(seen.size),
-                seen_right=right, seconds=round(time.perf_counter() - t0, 2))
+                seen_right=right, **tally, seconds=round(time.perf_counter() - t0, 2))
 
 
 TRIP_SALT = 20261119
@@ -952,8 +1139,20 @@ SETTINGS = dict(mode="expected", temper=1.0, max_range=math.inf, unseen="prior")
 # within 20 m, spread 6 (4.2% and 3.7%; 6.0% and 4.5% with all pixels and no spread). Colour only: all pixels, no
 # spread (4.8%; spreading spread its mistakes: 5.4%). No camera: spread 3 (9.2%; 9.5% without). Unseen ground is
 # priced at what the prior expects, not at the fastest (with perfect labels: 4.3% against 5.1%).
-CHOSEN = {"blind": dict(spread=3), "truth": dict(spread=10), "colour": dict(),
+# Stage 4c added obstacles from the camera (frame_obstacles; OBSTACLE_RUNS below), chosen the same way. Perfect labels
+# and the network: a cell gets a mark from one frame with 3 feet on it, 4 times dearer to drive onto (1.7% and 3.4%,
+# against 2.0% and 4.2% with only the 5 m sensor finding obstacles). Classic ML: blocked once two frames agree (3.5%,
+# against 3.7%). Colour only: none (its best try, blocking once two frames agree, 5.4%, against 4.8%).
+STAGE4 = {"blind": dict(spread=3), "truth": dict(spread=10), "colour": dict(),
           "pixel": dict(max_range=20.0, spread=6), "net": dict(max_range=20.0, spread=6)}
+CHOSEN = {"blind": dict(spread=3),
+          "truth": dict(spread=10, obstacles="camera", obstacle_votes=1, obstacle_range=20.0, obstacle_feet=3,
+                        obstacle_cost=4.0),
+          "colour": dict(),
+          "pixel": dict(max_range=20.0, spread=6, obstacles="camera", obstacle_votes=2, obstacle_range=20.0,
+                        obstacle_feet=3),
+          "net": dict(max_range=20.0, spread=6, obstacles="camera", obstacle_votes=1, obstacle_range=20.0, obstacle_feet=3,
+                      obstacle_cost=4.0)}
 # The validation drives CHOSEN was picked from (choose), in the order they were made: (way of seeing, its settings on
 # top of SETTINGS). First the references and how unseen ground is priced, with perfect labels; then each model's
 # pixels and pricing; then spreading beliefs to the ground round them, once the first drives showed the need.
@@ -970,6 +1169,39 @@ VALIDATION_RUNS = (
     ("blind", {"spread": 10}), ("net", {"max_range": 20.0, "spread": 10}), ("pixel", {"max_range": 20.0, "spread": 10}),
     ("net", {"max_range": 20.0, "spread": 3}), ("pixel", {"max_range": 20.0, "spread": 3}),
 )
+# Stage 4c: the camera finds obstacles too (frame_obstacles), on top of each model's stage 4 settings, in the order
+# made. First blocking the cells it marks, once one, two or three frames agree, within 20 m or 10 m. Then asking a cell
+# for 2 or 3 feet from one frame (an obstacle's sides put a foot or two on the cells beside it); making a marked cell
+# 4 or 12 times dearer to drive onto instead of blocking it; and making it dearer to drive past diagonally as well
+# (obstacle_corners), as a real obstacle there would forbid, which did no better than blocking.
+
+
+def _camera(votes: int, feet: int = 1, cost: float = math.inf, reach: float = 20.0, corners: bool = False) -> dict:
+    """A stage 4c run's obstacle settings (the defaults left out, as the runs were made)."""
+    out = dict(obstacles="camera", obstacle_votes=votes, obstacle_range=reach)
+    if feet != 1:
+        out["obstacle_feet"] = feet
+    if cost != math.inf:
+        out["obstacle_cost"] = cost
+    if corners:
+        out["obstacle_corners"] = True
+    return out
+
+
+OBSTACLE_RUNS = (
+    *(("net", _camera(n, reach=m)) for n, m in ((1, 20.0), (2, 20.0), (3, 20.0), (1, 10.0), (2, 10.0))),
+    ("truth", _camera(1)), ("truth", _camera(2)), ("truth", _camera(1, feet=2)), ("truth", _camera(1, feet=3)),
+    ("truth", _camera(1, feet=2, cost=4.0)), ("net", _camera(2, feet=3)),
+    *(("net", _camera(n, feet=f, cost=4.0)) for n, f in ((2, 3), (2, 2), (1, 3))), ("net", _camera(1, feet=3, cost=12.0)),
+    ("net", _camera(1, feet=3, cost=4.0, corners=True)), ("net", _camera(2, feet=3, cost=4.0, corners=True)),
+    ("net", _camera(1, feet=3)), *((k, _camera(1, feet=3, cost=4.0)) for k in ("truth", "pixel", "colour")),
+    *((k, _camera(2, feet=3)) for k in ("pixel", "colour")),
+)
+VALIDATION_RUNS += tuple((v, {**STAGE4[v], **o}) for v, o in OBSTACLE_RUNS)
+# How much finding obstacles early could win at best: an oracle marks every blocked cell the camera truly shows within
+# 20 m (or 40 m), on top of each way of seeing's stage 4 settings. Not settings to choose from: it can't be built.
+CEILING_RUNS = (("map", dict(obstacles="oracle", obstacle_range=20.0)), ("map", dict(obstacles="oracle", obstacle_range=40.0)),
+                *((v, dict(STAGE4[v], obstacles="oracle", obstacle_range=20.0)) for v in ("truth", "net", "blind")))
 _W: dict = {}
 
 
@@ -995,7 +1227,7 @@ def _drive_map(task) -> list:
             rows.append(dict(map=entry["id"], theme=entry["theme"], trip=k, start=list(s), goal=list(g),
                              variant=v, optimal=best.cost, time=r["time"], extra=r["time"] / best.cost - 1.0,
                              frames=r["frames"], seen=r["seen"], seen_right=r["seen_right"], steps=len(r["driven"]) - 1,
-                             seconds=r["seconds"]))
+                             marks=r["marks"], wrong=r["wrong"], doubts=r["doubts"], seconds=r["seconds"]))
     return rows
 
 
@@ -1021,22 +1253,29 @@ def drive_study(split: str, variants=VARIANTS, settings: dict = SETTINGS, chosen
     return rows
 
 
+def validation_run(v: str, over: dict, model_path: Path = ASSET, terrain_dir: Path = ds.DEFAULT_DIR,
+                   vision_dir: Path = DEFAULT_DIR, maps: int = 5, trips: int = 2, jobs: int = 2, log=print) -> dict:
+    """One validation run: way of seeing `v` with `over` on top of SETTINGS, on the first `maps` validation maps of each
+    theme, `trips` trips each; its extra time over the quickest route, trip by trip and summed up."""
+    rows = drive_study("val", variants=(v,), settings={**SETTINGS, **over}, chosen={}, model_path=model_path,
+                       terrain_dir=terrain_dir, vision_dir=vision_dir, trips=trips, jobs=jobs, maps=maps, log=None)
+    x = np.array([r["extra"] for r in rows])
+    if log:
+        log(f"  {VARIANT_NAMES[v]:<24} {json.dumps(over):<44} mean {100 * x.mean():5.2f}%  median "
+            f"{100 * np.median(x):5.2f}%  worst {100 * x.max():5.1f}%")
+    return dict(variant=v, settings=over, trips=len(x), mean=float(x.mean()), median=float(np.median(x)),
+                worst=float(x.max()), within_1=float(np.mean(x <= 0.01)),
+                per_theme={th: float(np.mean([r["extra"] for r in rows if r["theme"] == th])) for th in THEMES},
+                marks=int(sum(r["marks"] for r in rows)), wrong=int(sum(r["wrong"] for r in rows)),
+                extra=[float(r["extra"]) for r in rows])
+
+
 def choose(model_path: Path = ASSET, terrain_dir: Path = ds.DEFAULT_DIR, vision_dir: Path = DEFAULT_DIR,
            maps: int = 5, trips: int = 2, jobs: int = 2, log=print) -> dict:
-    """Drive every run of VALIDATION_RUNS on the first `maps` validation maps of each theme, `trips` trips each, and
-    pick each way of seeing's settings: those with the lowest mean extra time. Returns every run and the picks (which
-    are CHOSEN)."""
-    runs = []
-    for v, over in VALIDATION_RUNS:
-        rows = drive_study("val", variants=(v,), settings={**SETTINGS, **over}, chosen={}, model_path=model_path,
-                           terrain_dir=terrain_dir, vision_dir=vision_dir, trips=trips, jobs=jobs, maps=maps, log=None)
-        x = np.array([r["extra"] for r in rows])
-        runs.append(dict(variant=v, settings=over, trips=len(x), mean=float(x.mean()), median=float(np.median(x)),
-                         worst=float(x.max()),
-                         per_theme={th: float(np.mean([r["extra"] for r in rows if r["theme"] == th])) for th in THEMES}))
-        if log:
-            log(f"  {VARIANT_NAMES[v]:<24} {json.dumps(over):<44} mean {100 * x.mean():5.2f}%  median "
-                f"{100 * np.median(x):5.2f}%  worst {100 * x.max():5.1f}%")
+    """Drive every run of VALIDATION_RUNS (validation_run) and pick each way of seeing's settings: those with the
+    lowest mean extra time. Returns every run and the picks (which are CHOSEN)."""
+    runs = [validation_run(v, over, model_path, terrain_dir, vision_dir, maps, trips, jobs, log)
+            for v, over in VALIDATION_RUNS]
     picks = {v: min((r for r in runs if r["variant"] == v), key=lambda r: r["mean"])["settings"]
              for v in VARIANTS if v != "map" and any(r["variant"] == v for r in runs)}
     return dict(runs=runs, chosen=picks)

@@ -44,9 +44,10 @@ network's quick start and the bigger one's finish. Press **◆ AI** in the [live
 to watch him plan with what he learned, against his built-in model and the true speeds. Then, in stage 4, he loses
 his map of the ground (he keeps its heights) and has to see it: a camera, a small U-Net that labels 94% of the ground
 right (colour alone, 84%), and a map that prices unseen ground by the ground round it bring his routes on maps he has
-never seen from 11.6% slower than the quickest, driving blind, to 3.9%. Press **◉ Camera** in the
+never seen from 11.6% slower than the quickest, driving blind, to 3.9%; his camera finding obstacles too, where it
+sees them meet the ground, long before his 5 m sensor reaches them, takes that to 3.7%. Press **◉ Camera** in the
 [live demo](https://r0ck574r.github.io/brubus/#desert/p19/camera) to watch him do it: each frame from his camera, what
-the network makes of it, and his map filling in as he drives.
+the network makes of it, his map filling in as he drives, and the obstacles he spots ahead.
 
 ![Watch the search on the desert: Dijkstra (left) spreads out evenly while A* (right) heads for the finish; both find the same 2:25 route, but A* searches 2.5 times fewer cells](docs/search.gif)
 
@@ -74,11 +75,12 @@ the network makes of it, and his map filling in as he drives.
   [`#desert/p19/ai/t10`](https://r0ck574r.github.io/brubus/#desert/p19/ai/t10) after only 10 trips.
 - **◉ Camera** (beside ◆ AI) shows [stage 4](#stage-4-bruce-learns-to-see-the-ground) as it happens: Bruce knows the
   heights, not the ground, and sees it with his camera as he drives. A panel shows each frame beside what the network
-  makes of it, the ground he has seen takes the colour of what he believes it is, and the stage board races the drive
-  against the same trip with no camera, knowing the ground, and the quickest route there is.
-  [`#desert/p19/camera`](https://r0ck574r.github.io/brubus/#desert/p19/camera) opens it on the desert's path P19; add
-  `/classic`, `/colour` or `/perfect` to read the camera another way. The tour stops on the desert to show it. See
-  [Stage 4b](#stage-4b-what-bruce-sees-in-the-live-demo).
+  makes of it, the ground he has seen takes the colour of what he believes it is, obstacles his camera spots ahead go on
+  his map in red, and the stage board races the drive against the same trip with no camera, knowing the ground, and
+  the quickest route there is. [`#desert/p19/camera`](https://r0ck574r.github.io/brubus/#desert/p19/camera) opens it
+  on the desert's path P19; add `/classic`, `/colour` or `/perfect` to read the camera another way, or `/sensoronly`
+  to leave finding obstacles to his 5 m sensor. The tour stops on the desert to show it. See
+  [Stage 4b](#stage-4b-what-bruce-sees-in-the-live-demo) and [4c](#stage-4c-obstacles-from-the-camera).
 - **Links to a view**: the address keeps up with what's on screen, so you can copy it and send it.
   [`#desert/p19/search`](https://r0ck574r.github.io/brubus/#desert/p19/search) opens the search replay,
   [`#island/p20/sensor`](https://r0ck574r.github.io/brubus/#island/p20/sensor) the sensor drive,
@@ -876,12 +878,12 @@ The code is in `robotnav/learn/camera.py` (the camera) and `robotnav/learn/visio
 map and the drives); the trained models and their card, with every validation run and the test's 540 drives, are
 `robotnav/assets/vision.npz` and `vision.card.json`; `tests/test_camera.py` and `tests/test_vision.py` check the
 geometry, the labels, the belief, the drives, and the committed network to the last bit. `python main.py vision
-choose` drives the 41 validation runs again, and `python main.py vision eval` the test (about 16 minutes on two
-cores).
+choose` drives the validation runs again (stage 4's 41, and stage 4c's below), and `python main.py vision eval
+--sensor-only` this test (about 16 minutes on two cores).
 
 ### Stage 4b: what Bruce sees, in the live demo
 
-![The tour's camera stop on the desert, path P19: the drone camera comes down behind Bruce while a panel in the stage board's place shows each frame from his camera beside the network's labels for it (firm sand, soft sand, oasis grass, water, palms, sky), and the ground he has seen takes the colour of the kind he believes it is, the rest dimmed, with his plan dashed ahead and the mini-map filling in with his map; then the overview and the board give the numbers: with his camera he took 2:28, 2.0% over the quickest, against 2:47 with no camera, and over 90 test trips the camera cut the average from 11.6% slower than the quickest to 3.9%](docs/camera.gif)
+![The tour's camera stop on the desert, path P19: the drone camera comes down behind Bruce while a panel in the stage board's place shows each frame from his camera beside the network's labels for it (firm sand, soft sand, oasis grass, water, palms, sky), with a red line where it sees obstacles meet the ground; the ground he has seen takes the colour of the kind he believes it is, the rest dimmed, red squares mark the obstacles his camera spotted ahead, his plan is dashed ahead and the mini-map fills in with his map; then the overview and the board give the numbers: with his camera he took 2:27, 1.1% over the quickest, against 2:47 with no camera, and over 90 test trips the camera cut the average from 11.6% slower than the quickest to 3.7%](docs/camera.gif)
 
 Press **◉ Camera** in the [live demo](https://r0ck574r.github.io/brubus/#desert/p19/camera) and Bruce drives the trip
 as in stage 4: he knows the heights, not the ground. A panel shows each frame from his camera beside what the network
@@ -893,7 +895,7 @@ there is. **Classic ML**, **Colour** and **Perfect** read the camera the other w
 puts the right labels in the panel and the true ground on the map, to compare. The ▶ Tour stops on the desert to
 show it (above), on the same trip as its race, with the panel in the stage board's place.
 
-![The camera mode on the desert's path P19, in the drone view: the panel shows Bruce's camera frame, palms by an oasis pool, beside the network's labels for it (firm sand, oasis grass, water, trees, sky), with 17 frames taken, 839 cells of ground seen and 92% of it believed right; on the ground, the cells he has seen are tinted with the kind he believes they are, with his sensor's reach drawn round the tank; the mini-map shows his map filling in along his trail; the stage board has the drive at 2:28, 2.0% over the quickest (2:25), against 2:47 with no camera](docs/camera.png)
+![The camera mode on the desert's path P19, in the drone view: the panel shows Bruce's camera frame, palms by an oasis pool, beside the network's labels for it (firm sand, oasis grass, water, trees, sky) with a red line where the pool and the palms meet the ground, 19 obstacles spotted, 834 cells of ground seen and 91% of it believed right; on the ground, the cells he has seen are tinted with the kind he believes they are, with his sensor's reach drawn round the tank; the mini-map shows his map filling in along his trail; the stage board has the drive at 2:27, 1.1% over the quickest (2:25), against 2:47 with no camera](docs/camera.png)
 
 The browser works all of it out itself, from the same numbers as Python. `robotnav/eyes.js` is a line-for-line port of
 the camera, the three models, the map built from what he sees, and D\* Lite, with the sums in the same order (the
@@ -911,6 +913,87 @@ camera). The tank drives each step once it is worked out, and playback is slower
 read; **Restart** replays the same drive. On the board a drive's ms is its thinking (D\* Lite and his map), not the
 camera or the models. The camera mode adds 0.45 MB to the page, most of it the network's 61,564 weights as
 committed (32-bit floats).
+
+### Stage 4c: obstacles from the camera
+
+![The tour's camera stop on the desert's path P19, 19 seconds into the drive: red squares on the ground mark the obstacles Bruce's camera has spotted, at the feet of two cacti ahead, beyond the ring of his 5 m sensor, and along the edge of the oasis pool by the palms on his left; in the panel, his camera frame beside the network's labels, with a red line where the palms and the pool meet the ground, and 19 obstacles spotted so far; the tour's caption says that the trees and rocks his camera spots go on his map as obstacles well before his 5 m sensor reaches them](docs/camera-obstacles.png)
+
+In stage 4 Bruce saw the ground but found obstacles only with his 5 m sensor, though trees and rocks show up in his
+frames 20 or 40 m off: he could see a stand of palms coming and still plan into it. Now his camera finds obstacles
+too.
+
+**Where an obstacle stands.** A pixel gives a direction, not a distance, and a tree stands up off the ground, so the
+elevation data can't say how far away it is. Its foot it can: where a pixel the model takes for a tree, a rock or
+water sits right on one it takes for ground, the obstacle meets the ground there, between the two pixels'
+bare-ground points (the lower pixel's in front of the foot, the upper one's behind it, where its ray would have come
+down had the tree not been there). Three things the validation frames showed. Far apart, those two points are more
+likely a crest with something beyond it than a foot, so only feet pinned within 1.5 m count. A foot is the obstacle's near
+face, so its cell is taken half a metre further on. And the pixel columns at an obstacle's sides put a foot or two
+on the cells beside it, so a cell needs 3 feet from one frame. On 240 validation frames (16 from each of 15 maps),
+within 20 m:
+
+| | Marks on an obstacle | Within a cell of one | Trees and rocks found, 0–5 m | 5–10 m | 10–15 m | 15–20 m |
+|---|---:|---:|---:|---:|---:|---:|
+| Perfect labels, any foot | 53% | 85% | 64% | 57% | 41% | 29% |
+| Perfect labels, 3 feet a cell | 95% | 100% | 59% | 49% | 29% | 17% |
+| Network, any foot | 30% | 72% | 60% | 47% | 26% | 18% |
+| **Network, 3 feet a cell** | **59%** | **87%** | **57%** | **37%** | **15%** | **8%** |
+
+Farther off he finds fewer: at 128 × 64 a pixel row covers 0.3 m of ground 5 m away, 1.3 m at 10 m and 5 m at 20 m,
+so far feet are seldom pinned down. The network's labels come in 2 × 2 blocks, which blurs its feet, and it takes
+some ground for obstacles.
+
+**Marks, not walls.** The obvious use failed. Blocking every cell the camera marked, until his sensor came within
+reach and settled it, made the network's drives 26% slower than the quickest on the 30 validation trips, against
+4.2% with his sensor alone: on one trip he drove 304 steps instead of 48, round 1,180 marks, three quarters of them
+on open ground. Even perfect labels lost time that way (2.9% against 2.0%): a mark beside a tree closes the gap next
+to it. Three feet a cell and two frames agreeing made the network's marks good enough to help (3.7%), but a wrong
+mark in a gap could still send him the long way round. So a mark makes a cell four times dearer to drive onto
+instead of shutting it: he steers round what his camera spotted where that is cheap, and where going round would
+cost more, he drives on and lets his sensor settle it at 5 m. A mark doesn't stop him cutting a corner past it
+diagonally, as an obstacle there would; pricing that too did no better than blocking (4.4% for the network, against
+3.4%), since the camera can't place an obstacle to the cell.
+
+**What it's worth.** First, how much finding obstacles early could win at best: an oracle that blocks every obstacle
+the camera truly shows within 20 m takes the drives that know the ground from 1.7% slower than the quickest to 0.2%
+on the validation trips, with perfect labels from 2.0% to 1.35%, and with the network from 4.2% to 3.9%. For the
+network, most of what is still lost is the ground, not the obstacles. The 23 validation runs (`OBSTACLE_RUNS` in
+`robotnav/learn/vision.py`) chose, the same way as stage 4's settings:
+
+| Bruce... | A cell is marked after | A mark | Validation trips: sensor only → camera too |
+|---|---|---|---:|
+| with perfect labels | 1 frame, 3 feet | makes it 4 times dearer | 2.0% → 1.7% |
+| with the network | 1 frame, 3 feet | makes it 4 times dearer | 4.2% → 3.4% |
+| with classic ML | 2 frames, 3 feet each | blocks it | 3.7% → 3.5% |
+| with colour only | (none: its best try lost, 5.4% against 4.8%) | | 4.8% |
+
+On the 90 test trips, scored once, it helps, but less than the validation trips promised:
+
+| Bruce... | Mean | Median | Worst | Within 1% | Against stage 4, trip by trip |
+|---|---:|---:|---:|---:|---|
+| with perfect labels | 2.3% | 0.8% | 17.1% | 57% | 0.06 points quicker (± 0.09): better on 17 trips, worse on 11 |
+| **with the network** | **3.7%** | **1.6%** | **23.5%** | **36%** | **0.18 points quicker (± 0.11): better on 26, worse on 12** |
+| with classic ML | 5.2% | 2.4% | 34.9% | 40% | 0.22 points quicker (± 0.44): better on 30, worse on 20 |
+| with colour only | 5.9% | 2.6% | 37.5% | 31% | (no camera obstacles: as in stage 4) |
+
+With the network, Bruce now wins back 73% of what driving blind loses (71% in stage 4). The gain is in the grassland's
+stands of trees (4.1% to 3.5%); in the desert and on the island it changes little (4.7% to 4.6%, 2.8% to 2.9%). On
+the validation trips the network had gone from 4.2% to 3.4%: the best of 23 runs on 30 trips looks better there than
+it is, which is why the test is scored once, after the choice. Two things limit it. The camera finds the obstacles
+near him and few far off (8% of the trees and rocks it shows 15–20 m away, with the network), and half of the
+network's 66 marks a trip are on cells with nothing there (on the validation frames, two thirds of those were beside
+an obstacle). And the oracle above says obstacles are not where the network-eyed drives lose most of their time: the
+ground is.
+
+**In the live demo.** The ◉ Camera mode shows it: a red square on his map where his camera spotted an obstacle, lit
+until his sensor reaches it, then dark red if something is there, or gone if not; the panel draws the feet on the
+model's labels in red and counts what he has spotted, and **Camera spots obstacles** turns it off, to drive the trip
+with only his sensor finding obstacles ([#desert/p19/camera/sensoronly](https://r0ck574r.github.io/brubus/#desert/p19/camera/sensoronly)).
+The ▶ Tour's camera stop shows it too. The page's copy follows Python here as well: `tests/test_vision.py` drives
+every model with camera obstacles under Node (marks dearer, dearer at the corners too, and blocking) and holds the
+route, the marks and the wrong ones to Python's, step for step. `python main.py vision choose` scores the frames,
+drives the 23 runs and the oracle again, and `python main.py vision eval` the test; the card keeps them all
+(`obstacles` in `robotnav/assets/vision.card.json`).
 
 ## The rover
 
@@ -1225,7 +1308,7 @@ the C++ tests under AddressSanitizer and UndefinedBehaviorSanitizer.
 | `docs/` | The live demo served by GitHub Pages (`index.html`, built by `python main.py course`), its preview image, and the README's pictures |
 | `robotnav/terrain_bench.py` | Sweeps hill height, slope limit and obstacle density |
 | `robotnav/grid.py`, `visualize.py`, `benchmark.py` | Original 2D grid world, plots and benchmark |
-| `tests/` | 386 checks: stage 4's camera (rays against a fine march, labels against the map, a flat field against geometry) and seeing (the frames reproducible, what a pixel can be, the belief and the fields it spreads to, drives that get there, the committed network to the last bit), the page's camera mode against Python under Node (frames byte for byte, the network to the last bit, drives step for step), the tour's camera stop, and NumPy's random numbers step by step, Bruce's learned speeds (the move tables against the planners, the true world, exploring, choosing the network's size, the committed networks' accuracy and routes, and the copies the viewer carries, weight for weight), landmarks (never too high, consistent, the quickest route), the network (its file, its accuracy on fresh maps, the capped search's promise), the learning data's exact labels and split by map, optimality on every map, the shortest route, all 20 presets per map, the desert's oases, grade limit, water, route rules, D\* Lite (legal routes, optimal repairs, roadblocks), the air route (towers, lines of sight, hiding behind a ridge), the C++ core against Python, map rebuilds, the command line, the page head and link previews, the survey's assignment against every pairing, the console look (fonts, map symbols, tags, read-outs), the intro's flag and logo |
+| `tests/` | 389 checks: stage 4's camera (rays against a fine march, labels against the map, a flat field against geometry) and seeing (the frames reproducible, what a pixel can be, the belief and the fields it spreads to, drives that get there, the committed network to the last bit), stage 4c's obstacles from the camera (where they meet the ground, a mark's price, drives that see them coming), the page's camera mode against Python under Node (frames byte for byte, the network to the last bit, drives step for step, camera obstacles too), the tour's camera stop, and NumPy's random numbers step by step, Bruce's learned speeds (the move tables against the planners, the true world, exploring, choosing the network's size, the committed networks' accuracy and routes, and the copies the viewer carries, weight for weight), landmarks (never too high, consistent, the quickest route), the network (its file, its accuracy on fresh maps, the capped search's promise), the learning data's exact labels and split by map, optimality on every map, the shortest route, all 20 presets per map, the desert's oases, grade limit, water, route rules, D\* Lite (legal routes, optimal repairs, roadblocks), the air route (towers, lines of sight, hiding behind a ridge), the C++ core against Python, map rebuilds, the command line, the page head and link previews, the survey's assignment against every pairing, the console look (fonts, map symbols, tags, read-outs), the intro's flag and logo |
 
 ## Findings
 
@@ -1305,7 +1388,8 @@ The air route, over each map's 20 preset trips (medians; `python main.py fly` fo
 - Moving obstacles, and a rover sensor blocked by hills (the towers already use line of sight)
 - Seeing more than one frame a step ahead: turning the camera, or a wider lens, since with perfect labels he still
   loses 2.4%; and finding out why better labels didn't pay in the desert
-- Obstacles from the camera too: trees and rocks it sees long before his 5 m sensor finds them
+- Obstacles from the camera at range: beyond 10 m it finds few of the trees and rocks it shows (a pixel row covers
+  metres of ground there), so the trees behind a forest's edge and far rocks still wait for the sensor
 - Exploring by what a sort of move could change in his plans, not only by how rarely he has driven it
 - Bruce's learned speeds in the viewer: the route he believes in against the one the true world rewards
 - Landmarks in the browser, so the viewer's race and the console plan with them too

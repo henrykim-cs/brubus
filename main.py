@@ -489,6 +489,14 @@ def vision(args) -> None:
         print(f"How well each one labels the pixels of the {len(frames['labels'])} validation frames:")
         print(V.score_table([V.pixel_scores(m, frames) for m in V.models_from(path).values()]))
     elif args.action == "choose":
+        print("How well the camera finds obstacles (frame_obstacles, within 20 m) on 16 frames from each of 15 "
+              "validation maps:")
+        found = V.obstacle_scores(V.models_from(path), terrain_dir=terrain, log=None)
+        for f in found:
+            print(f"  {V.VARIANT_NAMES[f['eye']]:<24} {f['feet']} feet a cell: {f['marks']:>5} marks, "
+                  f"{100 * f['on_obstacle']:.0f}% on an obstacle, {100 * f['within_1']:.0f}% within a cell of one; "
+                  "trees and rocks found " + ", ".join(f"{b['band'][0]:.0f}-{b['band'][1]:.0f} m {100 * b['found']:.0f}%"
+                                                         for b in f["found_by_distance"]))
         print(f"The validation drives each way of seeing's settings are chosen from ({len(V.VALIDATION_RUNS)} runs, "
               "5 maps per theme, 2 trips each; extra time over the quickest route):")
         res = V.choose(model_path=path, terrain_dir=terrain, vision_dir=folder, jobs=args.jobs)
@@ -496,6 +504,10 @@ def vision(args) -> None:
         for v, over in res["chosen"].items():
             print(f"  {V.VARIANT_NAMES[v]:<24} {json.dumps(over)}" + ("" if over == V.CHOSEN.get(v) else
                                                                      f"   (CHOSEN has {json.dumps(V.CHOSEN.get(v))})"))
+        print("How much finding obstacles early could win at best: an oracle marks every obstacle the camera truly "
+              "shows (not settings to choose from):")
+        res["ceiling"] = [V.validation_run(v, over, path, terrain, folder, jobs=args.jobs) for v, over in V.CEILING_RUNS]
+        res["found"] = found
         if args.out:
             Path(args.out).write_text(json.dumps(res, indent=1))
             print(f"saved {args.out}")
@@ -506,9 +518,12 @@ def vision(args) -> None:
               "(ground: is it the right kind of ground?):")
         scores = [V.pixel_scores(m, frames) for m in models.values()]
         print(V.score_table(scores))
-        print(f"Drives on the {args.split} maps, {args.trips} per map, against the quickest route the whole map allows:")
-        rows = V.drive_study(args.split, model_path=path, terrain_dir=terrain, vision_dir=folder, trips=args.trips,
-                             jobs=args.jobs)
+        print(f"Drives on the {args.split} maps, {args.trips} per map, against the quickest route the whole map allows"
+              + (" (only his 5 m sensor finds obstacles, as in stage 4):" if args.sensor_only else ":"))
+        chosen = ({v: {**over, "obstacles": "lidar"} for v, over in V.CHOSEN.items()} if args.sensor_only
+                  else V.CHOSEN)
+        rows = V.drive_study(args.split, chosen=chosen, model_path=path, terrain_dir=terrain, vision_dir=folder,
+                             trips=args.trips, jobs=args.jobs)
         summary = V.summarize_drives(rows)
         for theme in ("all", "grassland", "desert", "island"):
             print(f" {theme}:")
@@ -711,6 +726,8 @@ def main() -> None:
     vi.add_argument("--epochs", type=int, default=16, help="the network's training epochs (train)")
     vi.add_argument("--split", choices=["train", "val", "test"], default="test", help="frames and maps (eval)")
     vi.add_argument("--trips", type=int, default=2, help="drives per map (eval)")
+    vi.add_argument("--sensor-only", action="store_true",
+                    help="only the 5 m sensor finds obstacles, not the camera too (eval: stage 4's drives)")
     vi.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="maps rendered or driven at once")
     vi.add_argument("--audit", type=int, default=2, help="maps per split rendered again (check)")
     vi.add_argument("--out", help="save the numbers as JSON (choose, eval)")

@@ -496,6 +496,36 @@ const EYES = (() => {
     return { cells, ev };
   }
 
+  function frameObstacles(lp, demDist, r0, c0, hk, kinds, R, C, maxRange, pin, push, feet, shown) {   // frame_obstacles
+    // (shown, if given, collects the feet it kept as pixel indices: the obstacle's pixel, for the screen)
+    const [ch, sh] = V.headings[hk], nk = kinds.length, ground = new Uint8Array(NPIX), obstacle = new Uint8Array(NPIX);
+    for (let i = 0; i < NPIX; i++) {                             // ground, or an obstacle (rock, tree, water): over 1/2
+      let pg = 0.0, po = 0.0;
+      for (let j = 0; j < nk; j++) pg += Math.exp(lp[i * K + kinds[j]]);
+      po += Math.exp(lp[i * K + ROCK_C]); po += Math.exp(lp[i * K + TREE_C]); po += Math.exp(lp[i * K + WATER_C]);
+      ground[i] = pg > 0.5 ? 1 : 0; obstacle[i] = po > 0.5 ? 1 : 0;
+    }
+    const count = new Map(), at = [];
+    for (let i = 0; i < CH - 1; i++) for (let j = 0; j < CW; j++) {
+      const a = i * CW + j, b = a + CW;                          // a: the obstacle, b: the ground right below it
+      if (!obstacle[a] || !ground[b]) continue;
+      const da = demDist[a], db = demDist[b];
+      if (!(Math.abs(da) < Infinity) || !(Math.abs(db) < Infinity)) continue;
+      const br = -FWD[b] * ch + RIGHT[b] * sh, bc = FWD[b] * sh + RIGHT[b] * ch;
+      const ar = -FWD[a] * ch + RIGHT[a] * sh, ac = FWD[a] * sh + RIGHT[a] * ch;
+      const gr = r0 + br * db, gc = c0 + bc * db, ur = r0 + ar * da, uc = c0 + ac * da;   // in front of the foot, behind it
+      const jr = ur - gr, jc = uc - gc, n = Math.sqrt(br * br + bc * bc);
+      const pr = (gr + ur) / 2 + push * br / n, pc = (gc + uc) / 2 + push * bc / n;
+      if (!(Math.sqrt(jr * jr + jc * jc) <= pin)) continue;      // not pinned down: likely seen over a crest
+      if (!(Math.sqrt((pr - r0) * (pr - r0) + (pc - c0) * (pc - c0)) <= maxRange)) continue;
+      const rr = rint(pr), cc = rint(pc);
+      if (rr >= 0 && rr < R && cc >= 0 && cc < C) { const x = rr * C + cc; count.set(x, (count.get(x) || 0) + 1); at.push(x, a); }
+    }
+    const need = feet || 1, out = [...count.keys()].filter(x => count.get(x) >= need).sort((x, y) => x - y);
+    if (shown) for (let q = 0; q < at.length; q += 2) if (count.get(at[q]) >= need) shown.push(at[q + 1]);
+    return out;
+  }
+
   // ---------------------------------------------------------------- his map (GroundBelief) and D* Lite on it
   class Belief {
     constructor(sc, prior, o) {
@@ -505,6 +535,8 @@ const EYES = (() => {
       this.spread = o.spread | 0; this.spreadW = o.spread_weight == null ? 1.0 : o.spread_weight;
       this.evidence = new Float64Array(this.N * this.nk); this.seen = new Uint8Array(this.N); this.felt = new Uint8Array(this.N);
       this.blk = new Uint8Array(this.N); this.kind = new Int8Array(this.N).fill(-1);
+      this.checked = new Uint8Array(this.N); this.votes = new Int32Array(this.N);   // the sensor's cells; the camera's votes
+      this.mark = new Uint8Array(this.N); this.markCost = Infinity; this.markCorners = false;   // the camera's obstacles, not yet checked
       const mx = Math.max(...this.logPrior), p = this.logPrior.map(v => Math.exp(v - mx)), ps = p.reduce((a, b) => a + b, 0);
       this.pPrior = p.map(v => v / ps);
       let dot = 0;
@@ -518,7 +550,8 @@ const EYES = (() => {
       if (dr && dc) { if (blk[u + dr * C] || blk[u + dc]) return Infinity; run = SQRT2 * this.cell; } else run = this.cell;
       const rise = this.H[v] - this.H[u], grade = rise / run;
       if (Math.abs(grade) > this.maxGrade) return Infinity;
-      return Math.sqrt(run * run + rise * rise) * this.S[v] * (1.0 + this.uphill * Math.max(grade, 0.0));
+      const out = Math.sqrt(run * run + rise * rise) * this.S[v] * (1.0 + this.uphill * Math.max(grade, 0.0)), mk = this.mark;
+      return mk[v] || (this.markCorners && dr && dc && (mk[u + dr * C] || mk[u + dc])) ? out * this.markCost : out;   // onto a mark (or past one)
     }
     h(a, b) {
       const C = this.C, dr = Math.abs(((a / C) | 0) - ((b / C) | 0)), dc = Math.abs((a % C) - (b % C));
@@ -575,6 +608,25 @@ const EYES = (() => {
       return changed;
     }
     likeliest(cell, p) { this.posterior(cell, p); let best = 0; for (let k = 1; k < this.nk; k++) if (p[k] > p[best]) best = k; return best; }
+    spot(cells, votes, keepClear) {                              // a frame's obstacles: marked once `votes` frames agree
+      const out = [];
+      for (const x of cells) {
+        if (this.checked[x] || x === keepClear) continue;
+        this.votes[x]++;
+        if (this.votes[x] >= votes && !this.blk[x] && !this.mark[x]) {
+          if (this.markCost === Infinity) this.blk[x] = 1; else this.mark[x] = 1;
+          out.push(x);
+        }
+      }
+      return out;
+    }
+    doubt() {                                                    // forget what only the camera has seen
+      const out = [];
+      for (let x = 0; x < this.N; x++) if (this.votes[x] && this.blk[x] && !this.checked[x]) out.push(x);
+      for (const x of out) this.blk[x] = 0;
+      this.votes.fill(0);
+      return out;
+    }
   }
   class DStar {                                                  // robotnav.replan.DStarLite, on a Belief
     constructor(b, start, goal) {
@@ -689,13 +741,24 @@ const EYES = (() => {
     const maxRange = o.max_range == null ? Infinity : o.max_range, kinds = sc.kinds, offs = [], L = V.lidar, n = Math.floor(L);
     for (let dr = -n; dr <= n; dr++) for (let dc = -n; dc <= n; dc++) if (dr * dr + dc * dc <= L * L) offs.push([dr, dc]);
     if (eye === "map") for (let x = 0; x < N; x++) { b.felt[x] = 1; b.kind[x] = sc.surface[x]; b.S[x] = sc.costs[sc.surface[x]]; }
-    const sense = at => {                                        // the short-range sensor finds the obstacles
+    const obs = o.obstacles === "camera", obsRange = o.obstacle_range == null ? 20.0 : o.obstacle_range;
+    const obsVotes = o.obstacle_votes || 1, pin = o.obstacle_pin == null ? 1.5 : o.obstacle_pin, push = o.obstacle_push == null ? 0.5 : o.obstacle_push;
+    const obsFeet = o.obstacle_feet || 1;
+    b.markCost = o.obstacle_cost == null ? Infinity : o.obstacle_cost; b.markCorners = !!o.obstacle_corners;
+    let marks = 0, wrong = 0, doubts = 0, obsDelta = [];
+    const marked = new Uint8Array(N);                            // cells the camera has marked (for the screen)
+    const sense = at => {                                        // the short-range sensor: what is blocked within 5 m
       const r = (at / C) | 0, c = at % C, changed = [];
       for (const [dr, dc] of offs) {
         const nr = r + dr, nc = c + dc;
         if (nr < 0 || nc < 0 || nr >= sc.R || nc >= C) continue;
         const x = nr * C + nc;
-        if (sc.blocked[x] && !b.blk[x]) { b.blk[x] = 1; changed.push(x); }
+        if (b.checked[x]) continue;
+        b.checked[x] = 1;
+        if (marked[x]) obsDelta.push(x, sc.blocked[x] ? 2 : 0);    // the camera was right, or wrong
+        const w = sc.blocked[x] ? 1 : 0, was = b.mark[x];
+        b.mark[x] = 0;
+        if (b.blk[x] !== w || was) { b.blk[x] = w; changed.push(x); }
       }
       return changed;
     };
@@ -716,6 +779,15 @@ const EYES = (() => {
     const camera = eye !== "blind" && eye !== "map";
     sense(si); b.feel(si, sc.surface[si]); b.neighbourhood();
     const ds = new DStar(b, si, gi);
+    const doubt = () => {                                        // no way through: drop what only the camera has seen
+      if (!obs) return [];
+      const back = b.doubt();
+      if (!back.length) return [];
+      doubts++;
+      for (const x of back) { marked[x] = 0; obsDelta.push(x, 0); }
+      ds.movedAndSensed(back); work += ds.compute();
+      return ds.plan();
+    };
     ds.compute();                                                // (the first plan's work isn't counted, as in Python)
     let work = 0, plan = ds.plan(), cur = si, frames = 0;
     const driven = [si], limit = o.max_steps || 4 * N;
@@ -736,10 +808,19 @@ const EYES = (() => {
         for (let i = 0; i < NPIX; i++) { let best = 0; for (let k = 1; k < K; k++) if (lp[i * K + k] > lp[i * K + best]) best = k; pred[i] = best; }
         frame = { image: f.image, label: f.label, pred, heading: hk };
         frames++;
+        if (obs) {                                               // where the obstacles it shows stand
+          const feetAt = [];
+          const nw = b.spot(frameObstacles(lp, f.demDist, r, c, hk, kinds, sc.R, C, obsRange, pin, push, obsFeet, feetAt), obsVotes, gi);
+          frame.feet = Int32Array.from(feetAt);
+          marks += nw.length;
+          for (const x of nw) { if (!sc.blocked[x]) wrong++; marked[x] = 1; obsDelta.push(x, 1); }
+          changed = changed.concat(nw);
+        }
         changed = changed.concat(b.neighbourhood());
       }
       if (changed.length) {
         ds.movedAndSensed([...new Set(changed)].sort((a, z) => a - z)); work += ds.compute(); plan = ds.plan();
+        if (!plan.length) plan = doubt();
         if (!plan.length) break;
       }
       const via = camera ? plan : null;                          // the plan he drives this step on (after the frame)
@@ -747,16 +828,19 @@ const EYES = (() => {
       changed = sense(cur).concat(b.feel(cur, sc.surface[cur]), b.neighbourhood());
       if (changed.length) { ds.movedAndSensed([...new Set(changed)].sort((a, z) => a - z)); work += ds.compute(); }
       plan = ds.plan();
+      if (!plan.length) plan = doubt();
       const [seen, ok] = right();
-      const step = { k: driven.length - 1, cell: cur, from: at, frame, via, plan, map: mapDelta(observed.concat([cur])), work, seen, right: ok };
+      const step = { k: driven.length - 1, cell: cur, from: at, frame, via, plan, map: mapDelta(observed.concat([cur])), work, seen, right: ok,
+                     obs: obsDelta, marks, wrong };
+      obsDelta = [];
       busy += Date.now() - t0; yield step; t0 = Date.now();
     }
     const [seen, ok] = right();
     busy += Date.now() - t0;
-    return { found: cur === gi, driven, frames, work, seen, seenRight: ok, ms: busy - seeing, seeMs: seeing };
+    return { found: cur === gi, driven, frames, work, seen, seenRight: ok, marks, wrong, doubts, ms: busy - seeing, seeMs: seeing };
   }
 
-  return { init, makeScene, render, encodeDist, netLogits, logProbs, frameEvidence, Belief, DStar, drive, PCG, seedState,
+  return { init, makeScene, render, encodeDist, netLogits, logProbs, frameEvidence, frameObstacles, Belief, DStar, drive, PCG, seedState,
            hash01, vnoise, uniform2d, sobel, colours: () => COLOURS, classes: () => V.classes };
 })();
 
@@ -776,6 +860,7 @@ if (typeof importScripts === "function" && typeof self !== "undefined") {
         if (m.id !== current) return;
         if (done) { self.postMessage({ type: "done", id: m.id, result: value }); return; }
         const tr = value.frame ? [value.frame.image.buffer, value.frame.label.buffer, value.frame.pred.buffer] : [];
+        if (value.frame && value.frame.feet) tr.push(value.frame.feet.buffer);
         self.postMessage({ type: "step", id: m.id, step: value, ms: performance.now() - t }, tr);
         await new Promise(res => setTimeout(res, 0));             // let a newer request in
         if (m.id !== current) return;

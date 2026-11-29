@@ -164,3 +164,5 @@ def test_viewer_has_the_camera_mode(tmp_path):
     for fn in ("function eyesRoutes(", "function eyesTick(", "function setEyes(", "new Worker(URL.createObjectURL("):
         assert fn in page                                                       # the trip, each frame, the mode, the worker
     assert 'w === "camera"' in page and 'pixel: "classic"' in page             # #desert/p19/camera, /classic for classic ML
+    assert 'id="ey-spot"' in page and 'id="ey-obs"' in page and 'w === "sensoronly"' in page   # stage 4c: what it spotted,
+    assert "else if (bt.a > 0.3) {" in page and "frame.feet = Int32Array.from(feetAt);" in page   # the toggle, its marks

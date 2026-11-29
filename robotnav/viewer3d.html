@@ -98,7 +98,7 @@ h1 { font-family: var(--f-display); font-weight: 700; font-size: 24px; line-heig
 .eyes-key { display: flex; flex-wrap: wrap; gap: 3px 11px; min-height: 15px; font-size: 11px; color: var(--muted); }
 .eyes-key span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .eyes-key i { width: 9px; height: 9px; border-radius: 2px; }
-.eyes-truth { margin-left: auto; align-self: center; }
+.eyes-truth, .eyes-obs { align-self: center; } .eyes-obs { margin-left: auto; }
 @media (min-width: 761px) {                          /* the tour's camera stop: the panel takes the stage board's place */
   #eyes.side { position: fixed; top: calc(14px + env(safe-area-inset-top, 0px)); right: max(16px, env(safe-area-inset-right, 0px));
     width: 27.5rem; max-height: calc(100vh - 150px); overflow: auto; }
@@ -106,7 +106,7 @@ h1 { font-family: var(--f-display); font-weight: 700; font-size: 24px; line-heig
 }
 @media (max-width: 760px) {                         /* on a phone: the two pictures, the switches and two read-outs, so the map shows */
   #eyes .ai-note, #eyes .eyes-key, #eyes .sense-msg, #eyes .sense-stats .g:nth-child(2), #eyes .sense-stats .g:nth-child(4) { display: none; }
-  #eyes .sense-range { font-size: 0; } #eyes .sense-range .chip, #eyes .eyes-truth { padding: 5px 7px; font-size: 11.5px; }
+  #eyes .sense-range { font-size: 0; } #eyes .sense-range .chip, #eyes .eyes-truth, #eyes .eyes-obs { padding: 5px 7px; font-size: 11.5px; }
   #eyes .eyes-frames { gap: 6px; } #eyes .eyes-frames figcaption { font-size: 9.5px; letter-spacing: 0.04em; }
 }
 #sn-block[aria-pressed="true"] { border-color: var(--caution); color: var(--caution); background: rgba(226, 173, 72, 0.1); }
@@ -608,10 +608,11 @@ body.ops-on .hud { display: none; }
       </div>
       <div class="eyes-key" id="ey-key" aria-hidden="true"></div>
       <div class="sense-stats">
-        <div class="g" title="Camera frames so far, one a step"><span>Frame</span><output id="ey-frame">0</output></div>
+        <div class="g" title="Cells his camera has taken for obstacles before his 5 m sensor reached them"><span>Spotted</span><output id="ey-spot">—</output></div>
         <div class="g" title="Cells of ground his camera has seen"><span>Ground seen</span><output id="ey-seen">0</output></div>
         <div class="g" title="Of the ground he has seen, how much he believes is the right kind"><span>Believed right</span><output><span id="ey-right">—</span><small>%</small></output></div>
         <div class="g" title="How much slower his drive is than the quickest route there is"><span>vs quickest</span><output id="ey-vs">—</output></div>
+        <button class="chip eyes-obs" id="ey-obs" aria-pressed="true" title="His camera finds obstacles too, where it sees them meet the ground (off: only his 5 m sensor finds them)">Camera spots obstacles</button>
         <button class="chip eyes-truth" id="ey-truth" aria-pressed="false" title="The true labels in the camera's picture, and the true ground on the map">Show the truth</button>
       </div>
       <p class="sense-msg" id="ey-msg" role="status" aria-live="polite"></p>
@@ -1701,7 +1702,8 @@ uniform vec2 uRoverXZ, uGrid;                        // where the rover is; colu
 uniform sampler2D uThreat;                           // air route: per cell, 2 if a tower sees even the lowest flight level,
 uniform float uThreatOn;                             // 1 if it sees only higher ones (so flying low hides), 0 if neither
 uniform vec2 uContour;                               // contour lines: x the interval (m), y the sea level (none below it)
-uniform sampler2D uBelief;                           // camera mode: per cell, the colour of the kind Bruce believes it is (alpha: seen)
+uniform sampler2D uBelief;                           // camera mode: per cell, the colour of the kind Bruce believes it is (alpha: seen),
+                                                     // or an obstacle his camera spotted (alpha 128: not checked yet, 192: confirmed)
 uniform vec4 uBeliefP;                               // x: on, y: his short-range sensor's reach (m), z: how far his camera's view is drawn (m), w: show it
 uniform vec2 uEyeXZ, uEyeDir;                        // where the camera is, and which way it looks (unit vector)
 vec3 gEmit = vec3(0.0);                              // light the overlays add, so they read in shadow too
@@ -1757,10 +1759,17 @@ void groundOverlay(inout vec3 col) {
     vec2 f = abs(fract(g + 0.5) - 0.5);
     float e = max(f.x, f.y), aa = fwidth(e);
     float edge = smoothstep(0.5 - 2.5 * aa, 0.5 - 0.5 * aa, e) * (1.0 - smoothstep(0.06, 0.22, aa));
-    if (bt.a > 0.5) {
+    if (bt.a > 0.9) {
       vec3 bc = pow(bt.rgb, vec3(2.2));
       col = mix(col, bc, 0.62) * (1.0 - 0.3 * edge);
       gEmit += bc * 0.05;
+    } else if (bt.a > 0.3) {                         // an obstacle his camera spotted: an inset square, lit until his sensor
+      vec3 mc = pow(bt.rgb, vec3(2.2));              // reaches it, dark once it has confirmed it (a false alarm just goes)
+      float fresh = 1.0 - step(0.6, bt.a), w = max(aa, 1e-4);
+      float rim = smoothstep(0.27 - w, 0.27 + w, e) * (1.0 - smoothstep(0.46 - w, 0.46 + w, e));
+      float far = smoothstep(0.06, 0.2, aa);         // from afar, a filled square
+      col = mix(col, mc, mix(0.28 + 0.62 * rim, 0.75, far));
+      gEmit += mc * (0.04 + fresh * (0.2 + 0.8 * mix(rim, 0.5, far)));
     } else col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))) * vec3(0.5, 0.56, 0.74), 0.74);   // not seen yet
     vec2 d = vWPos.xz - uEyeXZ;
     float dist = length(d), dd = fwidth(dist);
@@ -4216,13 +4225,13 @@ void main() {
   const EYE_CAP = { net: "What the network sees", pixel: "What classic ML sees", colour: "What colour alone sees", truth: "Perfect labels" };
   const EYE_HASH = { net: "network", pixel: "classic", colour: "colour", truth: "perfect" };
   const KNOWN_COL = "#74d39a", EYES_PACE = 0.35;      // the drive that knows the ground; playback in camera mode (8× → 2.8×)
-  const eyes = { on: false, eye: "net", truth: false, core: null, scene: null, sceneOf: null, worker: undefined, workerMap: "",
+  const eyes = { on: false, eye: "net", truth: false, obs: true, core: null, scene: null, sceneOf: null, worker: undefined, workerMap: "",
                  id: 0, live: null, dirty: false, built: 0, tex: null, cv: null, img: null, texMap: null, texOf: null, texK: -1,
                  texTruth: false, k: 0, line: null, lineOf: null, linePl: null, shown: undefined, shownTruth: false, hudT: 1, note: "",
                  lift: 0 };
-  const EY = { panel: $("eyes"), cam: $("ey-cam"), lab: $("ey-lab"), labCap: $("ey-lab-cap"), key: $("ey-key"), frame: $("ey-frame"),
+  const EY = { panel: $("eyes"), cam: $("ey-cam"), lab: $("ey-lab"), labCap: $("ey-lab-cap"), key: $("ey-key"), spot: $("ey-spot"),
                seen: $("ey-seen"), right: $("ey-right"), vs: $("ey-vs"), msg: $("ey-msg"), study: $("ey-study"), truth: $("ey-truth"),
-               chips: [...document.querySelectorAll("[data-eye]")] };
+               obs: $("ey-obs"), chips: [...document.querySelectorAll("[data-eye]")] };
   function eyesCore() {                              // the same code on this thread: the drives with no camera, and a fallback
     if (!eyes.core) { eyes.core = new Function(EYES_SRC + "\nreturn EYES;")(); eyes.core.init(VIS); }
     return eyes.core;
@@ -4234,7 +4243,8 @@ void main() {
     }
     return eyes.scene;
   }
-  const eyesSettings = eye => Object.assign({}, VIS.settings, VIS.chosen[eye] || {});
+  const eyesFinds = eye => !!(VIS.chosen[eye] && VIS.chosen[eye].obstacles === "camera");   // the study has his camera find obstacles
+  const eyesSettings = eye => Object.assign({}, VIS.settings, VIS.chosen[eye] || {}, eyes.obs ? {} : { obstacles: "lidar" });
   function eyesLook(start, goal) {                   // the light: one per preset trip (as Python draws them), one for trips you set
     const i = MAP.presets.findIndex(p => sameCell(p.start, start) && sameCell(p.goal, goal)), L = VIS.looks[MAP.key].looks;
     return L[i >= 0 && i < L.length - 1 ? i : L.length - 1];
@@ -4309,7 +4319,8 @@ void main() {
     setTimeout(next, 0);
   }
   function eyesLive(si, gi, look) {                  // the drive with the camera, computed in the worker as it is shown
-    const rt = Object.assign(eyesRoute("eyes-live", EYE_ROW[eyes.eye], "Camera", FRIEND, si), { gi, look, eye: eyes.eye, id: ++eyes.id });
+    const rt = Object.assign(eyesRoute("eyes-live", EYE_ROW[eyes.eye], "Camera", FRIEND, si),
+                             { gi, look, eye: eyes.eye, id: ++eyes.id, finds: eyesSettings(eyes.eye).obstacles === "camera" });
     eyes.live = rt;
     const w = eyesWorker();
     if (w) {
@@ -4346,33 +4357,41 @@ void main() {
       : `, slower than with none on this trip (${fmtTime(B.cost)})`;
     return `With his camera: <b>${fmtTime(L.cost)}</b>${vsNone}; the quickest there is takes ${fmtTime(Q.cost)}.`;
   }
-  const NOTE_EYES = "Time is what each drive really takes. Bruce knows the heights, not the ground: with the camera he sees it as he goes, with no camera he learns it only by driving over it, and Knows the ground has it from the start. Each finds obstacles within 5 m and re-plans with D* Lite. The quickest (dashed) is A* with everything known.";
+  const NOTE_EYES = "Time is what each drive really takes. Bruce knows the heights, not the ground: with the camera he sees it as he goes, with no camera he learns it only by driving over it, and Knows the ground has it from the start. Each finds obstacles with his 5 m sensor (the camera spots them further off too) and re-plans with D* Lite. The quickest (dashed) is A* with everything known.";
+  const MARK_COL = [255, 90, 82], MARK_SURE = [150, 44, 38];   // an obstacle his camera spotted: to check; confirmed
   function eyesPaint(rt, k) {                        // his map as it stood after step k (or the truth): on the ground and the mini-map
     if (eyes.texMap !== MAP) {
       if (eyes.tex) eyes.tex.dispose();
       eyes.tex = cellTexture(() => {});
       eyes.cv = document.createElement("canvas"); eyes.cv.width = C; eyes.cv.height = R;
       eyes.img = eyes.cv.getContext("2d").createImageData(C, R);
+      eyes.kindAt = new Int16Array(R * C); eyes.markAt = new Uint8Array(R * C);   // per cell: the kind shown, the camera's mark
       eyes.texMap = MAP; eyes.texOf = null;
     }
     const d = eyes.tex.image.data, cols = eyesCore().colours(), truth = eyes.truth, want = Math.min(k, rt.recs.length - 1);
+    const kindAt = eyes.kindAt, markAt = eyes.markAt;
+    const ground = i => {                            // a cell as the ground he believes it to be (or hasn't seen)
+      const kd = kindAt[i];
+      if (kd < 0) { d[i * 4 + 3] = 0; return; }
+      const c = cols[MAP.kind[kd]];
+      d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
+    };
     let changed = false;
     if (eyes.texOf !== rt || truth !== eyes.texTruth || want < eyes.texK) {
-      d.fill(0); eyes.texOf = rt; eyes.texTruth = truth; eyes.texK = -1; changed = true;
-      if (truth) for (let i = 0; i < R * C; i++) {
-        const c = cols[MAP.kind[SURF[i]]];
-        d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
-      }
+      d.fill(0); kindAt.fill(-1); markAt.fill(0); eyes.texOf = rt; eyes.texTruth = truth; eyes.texK = -1; changed = true;
+      if (truth) for (let i = 0; i < R * C; i++) { kindAt[i] = SURF[i]; ground(i); }
     }
     if (truth) eyes.texK = want;
     else if (want > eyes.texK) {
       for (let j = eyes.texK + 1; j <= want; j++) {
-        const m = rt.recs[j].map;
-        for (let q = 0; q < m.length; q += 2) {
-          const i = m[q] * 4, kind = m[q + 1];
-          if (kind < 0) { d[i + 3] = 0; continue; }
-          const c = cols[MAP.kind[kind]];
-          d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+        const m = rt.recs[j].map, o = rt.recs[j].obs;
+        for (let q = 0; q < m.length; q += 2) { kindAt[m[q]] = m[q + 1]; if (!markAt[m[q]]) ground(m[q]); }
+        if (o) for (let q = 0; q < o.length; q += 2) {   // 1: his camera spotted it; 2: his sensor found it there; 0: not there
+          const i = o[q], st = o[q + 1];
+          markAt[i] = st;
+          if (!st) { ground(i); continue; }
+          const c = st === 1 ? MARK_COL : MARK_SURE;
+          d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = st === 1 ? 128 : 192;
         }
       }
       eyes.texK = want; changed = true;
@@ -4396,18 +4415,28 @@ void main() {
       return;
     }
     put(EY.cam, d => { for (let i = 0, n = f.image.length / 3; i < n; i++) { d[i * 4] = f.image[i * 3]; d[i * 4 + 1] = f.image[i * 3 + 1]; d[i * 4 + 2] = f.image[i * 3 + 2]; d[i * 4 + 3] = 255; } });
-    const lab = eyes.truth ? f.label : f.pred;
-    put(EY.lab, d => { for (let i = 0; i < lab.length; i++) { const c = cols[lab[i]]; d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; } });
+    const lab = eyes.truth ? f.label : f.pred, feet = !eyes.truth && f.feet && f.feet.length ? f.feet : null;
+    put(EY.lab, d => {
+      for (let i = 0; i < lab.length; i++) { const c = cols[lab[i]]; d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; }
+      if (feet) for (const a of feet) for (const i of [a, a + EY.lab.width]) {   // the foot: the obstacle's pixel, the ground's below
+        d[i * 4] = MARK_COL[0]; d[i * 4 + 1] = MARK_COL[1]; d[i * 4 + 2] = MARK_COL[2];
+      }
+    });
     const present = [...new Set(lab)].sort((a, b) => a - b);
-    EY.key.innerHTML = present.map(k => `<span><i style="background:rgb(${cols[k].join(",")})"></i>${names[k]}</span>`).join("");
+    EY.key.innerHTML = present.map(k => `<span><i style="background:rgb(${cols[k].join(",")})"></i>${names[k]}</span>`).join("")
+      + (feet ? `<span><i style="background:rgb(${MARK_COL.join(",")})"></i>Obstacle meets ground</span>` : "");
   }
   function eyesSay(html) { if (html !== eyes.note) { EY.msg.innerHTML = html; eyes.note = html; } }
   function eyesPanel(rt, k, waiting) {               // the read-outs and the line under them
     const Mk = eyesBy("eyes-map"), B = eyesBy("eyes-blind"), Q = eyesBy("eyes-quick"), live = rt.key === "eyes-live";
-    const s = rt.recs ? rt.recs[Math.min(k + 1, rt.recs.length - 1)] : null;
-    let frames = 0;
-    if (live) for (let j = 1; j <= k + 1 && j < rt.recs.length; j++) if (rt.recs[j].frame) frames++;
-    EY.frame.textContent = live ? frames.toLocaleString() : "—";
+    const s = rt.recs ? rt.recs[Math.min(k + 1, rt.recs.length - 1)] : null, finds = live && rt.finds;
+    let frames = 0, spotted = 0, there = 0, gone = 0;   // frames so far; obstacles his camera spotted, and how his sensor found them
+    if (live) for (let j = 1; j <= k + 1 && j < rt.recs.length; j++) {
+      const rc = rt.recs[j];
+      if (rc.frame) frames++;
+      if (rc.obs) for (let q = 1; q < rc.obs.length; q += 2) { const st = rc.obs[q]; if (st === 1) spotted++; else if (st === 2) there++; else gone++; }
+    }
+    EY.spot.textContent = finds ? spotted.toLocaleString() : "—";
     EY.seen.textContent = live && s ? s.seen.toLocaleString() : "—";
     EY.right.textContent = live && s && s.seen ? Math.round(s.right / s.seen * 100) : "—";
     EY.vs.textContent = rt.growing ? "driving…" : Q && rt.found && rt !== Q ? eyesPct(rt, Q) : "—";
@@ -4420,17 +4449,27 @@ void main() {
     else if (rt === B) html = done && Q ? `With no camera he took <b>${fmtTime(rt.cost)}</b>, ${eyesPct(rt, Q)} on the quickest.`
       : "No camera: he learns a cell's ground only by driving over it, and prices the ground near it by what he found. Coloured: the ground he knows.";
     else if (done && Q) html = `Arrived in <b>${fmtTime(rt.cost)}</b>, ${eyesPct(rt, Q)} on the quickest there is (${fmtTime(Q.cost)}).`
-      + (B ? ` With no camera: ${fmtTime(B.cost)} (${eyesPct(B, Q)})` : "") + (Mk ? `; knowing the ground: ${fmtTime(Mk.cost)} (${eyesPct(Mk, Q)}).` : ".");
-    else if (frames < 4) html = `He knows the heights, not the ground. His camera looks the way he is about to go, ${EYE_NAME[eyes.eye]} labels every pixel, the ground it sees goes on his map in its colour, and D* Lite plans on that map.`;
+      + (B ? ` With no camera: ${fmtTime(B.cost)} (${eyesPct(B, Q)})` : "") + (Mk ? `; knowing the ground: ${fmtTime(Mk.cost)} (${eyesPct(Mk, Q)}).` : ".")
+      + (finds && spotted ? ` His camera spotted ${spotted} obstacle${spotted === 1 ? "" : "s"} early: his sensor found ${there} there and ${gone} not.` : "");
+    else if (frames < 4) html = `He knows the heights, not the ground. His camera looks the way he is about to go, ${EYE_NAME[eyes.eye]} labels every pixel, the ground it sees goes on his map in its colour, and D* Lite plans on that map.`
+      + (finds ? " Where it sees a tree, a rock or water meet the ground, he marks an obstacle." : "");
+    else if (finds && spotted) html = `Coloured: the ground he has seen; dimmed: not seen yet. Red: obstacles his camera spotted, which he steers round; dark red once his 5 m sensor finds one there (${there} so far), gone if it isn't (${gone}). Dashed: his plan.${waiting ? " <b>Looking…</b>" : ""}`;
     else html = `Coloured: the ground he has seen, as he believes it to be. Dimmed: not seen yet, priced by the ground round it. Dashed: his plan, which changes as he sees more.${waiting ? " <b>Looking…</b>" : ""}`;
     eyesSay(html);
   }
   function eyesIdle() {                              // the chips, and the panel with no drive to show
     EY.chips.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.eye === eyes.eye)));
     EY.truth.setAttribute("aria-pressed", String(eyes.truth));
-    const st = VIS && VIS.study, p = v => `${(100 * st.mean[v]).toFixed(1)}%`;
-    if (st) EY.study.innerHTML = `In the study (${st.trips} trips on 45 maps he never drove) his drives took <b>${p("net")}</b> longer than the quickest with the network, ${p("pixel")} with classic ML, ${p("colour")} with colour alone and ${p("blind")} with no camera. These three maps were never in his training.`;
-    if (parked) { eyesDraw(null); eyes.shown = null; EY.frame.textContent = EY.seen.textContent = EY.right.textContent = EY.vs.textContent = "—";
+    const st = VIS && VIS.study, p = (v, m) => `${(100 * (m || st.mean)[v]).toFixed(1)}%`;
+    const was = st && st.sensor && eyesFinds(eyes.eye) && st.sensor[eyes.eye] !== st.mean[eyes.eye];   // what finding obstacles changed
+    if (st) EY.study.innerHTML = `In the study (${st.trips} trips on 45 maps he never drove) his drives took <b>${p("net")}</b> longer than the quickest with the network, ${p("pixel")} with classic ML, ${p("colour")} with colour alone and ${p("blind")} with no camera`
+      + (was ? `; with ${EYE_NAME[eyes.eye]} and only his sensor finding obstacles, ${p(eyes.eye, st.sensor)} instead of ${p(eyes.eye)}.` : ".")
+      + " These three maps were never in his training.";
+    const can = eyesFinds(eyes.eye);
+    EY.obs.disabled = !can; EY.obs.setAttribute("aria-pressed", String(can && eyes.obs));
+    EY.obs.title = can ? "His camera finds obstacles too, where it sees them meet the ground (off: only his 5 m sensor finds them)"
+      : `On the validation drives, obstacles found with ${EYE_NAME[eyes.eye]} cost more time than they saved: only his 5 m sensor finds them`;
+    if (parked) { eyesDraw(null); eyes.shown = null; EY.spot.textContent = EY.seen.textContent = EY.right.textContent = EY.vs.textContent = "—";
       eyesSay("Pick a path in <b>More paths</b> or <b>Set start &amp; finish</b>: Bruce drives it seeing the ground with his camera."); }
   }
   function eyesSide(on) {                            // the tour's camera stop: the panel in the stage board's place
@@ -4535,6 +4574,10 @@ void main() {
     eyes.eye = b.dataset.eye; eyesReplan();
   }));
   EY.truth.onclick = () => { eyes.truth = !eyes.truth; EY.truth.setAttribute("aria-pressed", String(eyes.truth)); };
+  EY.obs.onclick = () => {                           // his camera finds obstacles too, or only his sensor does: the trip again
+    if (EY.obs.disabled) return;
+    eyes.obs = !eyes.obs; eyesReplan();
+  };
   const eyesBtn = document.createElement("button");  // placed beside the AI button
 
   // ---------------------------------------------------------------- controls
@@ -5362,11 +5405,13 @@ void main() {
     },
     camera() {                                      // the same trip, knowing the heights but not the ground (stage 4)
       if (!VIS) return;
-      eyes.eye = "net"; eyes.truth = false;         // the network reads the camera
+      eyes.eye = "net"; eyes.truth = false; eyes.obs = true;   // the network reads the camera, and finds obstacles too
       setEyes(true, true);
       EY.panel.hidden = false; eyesSide(true);      // this stop is about what the panel shows: it takes the board's place
       setMode("drone");
-      tourSay(`Tour · ${MAP.name} · ◉ Camera: what Bruce sees`, `Now Bruce knows the heights but not the ground. His camera looks the way he is going and a neural network labels every pixel (panel); the ground he has seen takes its colour on his map, and D* Lite plans on that map.`);
+      tourSay(`Tour · ${MAP.name} · ◉ Camera: what Bruce sees`, eyesFinds("net")
+        ? `Now Bruce knows the heights but not the ground. A neural network labels every pixel his camera sees (panel): the ground takes its colour on his map, trees and rocks it spots go on as obstacles (red) well before his 5 m sensor reaches them, and D* Lite plans on that map.`
+        : `Now Bruce knows the heights but not the ground. His camera looks the way he is going and a neural network labels every pixel (panel); the ground he has seen takes its colour on his map, and D* Lite plans on that map.`);
     },
     cameraDone() {                                  // how seeing paid: on this trip, and over the study's test trips
       const L = eyesBy("eyes-live"), B = eyesBy("eyes-blind"), Q = eyesBy("eyes-quick"), st = VIS && VIS.study;
@@ -6976,6 +7021,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       if (pm) out.path = +pm[1] - 1;
       if (Object.keys(VIEW_WORD).includes(w)) out.view = w;
       if (w === "search" || w === "sensor" || w === "bench" || w === "air" || w === "ops" || w === "demo" || w === "ai" || w === "camera") out[w] = true;
+      if (w === "sensoronly") out.sensorOnly = true;
       const ew = Object.keys(EYE_HASH).find(k => EYE_HASH[k] === w);
       if (ew) out.eye = ew;
       const tm = /^t(\d{1,3})$/.exec(w);
@@ -6991,7 +7037,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     if (ops.on) parts.push("ops");
     else if (air.on) parts.push("air");
     else if (ai.on) { parts.push("ai"); if (ai.trips !== AIS.nets[AIS.nets.length - 1].trips) parts.push(`t${ai.trips}`); }
-    else if (eyes.on) { parts.push("camera"); if (eyes.eye !== "net") parts.push(EYE_HASH[eyes.eye]); }
+    else if (eyes.on) { parts.push("camera"); if (eyes.eye !== "net") parts.push(EYE_HASH[eyes.eye]); if (!eyes.obs && eyesFinds(eyes.eye)) parts.push("sensoronly"); }
     else if (replay.on) parts.push("search");
     else if (sensing()) parts.push("sensor");
     if (!plan.mode && !ops.on && VIEW_WORD[mode]) parts.push(VIEW_WORD[mode]);
@@ -7422,7 +7468,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       if (link.trips === 0 || AIS.nets.some(n => n.trips === link.trips)) ai.trips = link.trips;
       setAi(true, !!link.view);
     }
-    if (link.camera && VIS) { if (link.eye) eyes.eye = link.eye; setEyes(true, !!link.view); }
+    if (link.camera && VIS) { if (link.eye) eyes.eye = link.eye; if (link.sensorOnly) eyes.obs = false; setEyes(true, !!link.view); }
     if (link.view && mode !== link.view) setMode(link.view);
     if (link.search && !parked) startReplay();
     if (link.ops) { setOps(true); if (link.demo) opsDemo(); }
