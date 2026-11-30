@@ -14,7 +14,7 @@ const bytes = a => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
 const sha = a => crypto.createHash("sha256").update(bytes(a)).digest("hex");
 const b64 = a => bytes(a).toString("base64");
 const fromB64 = (s, Type) => { const b = Buffer.from(s, "base64"); return new Type(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
-const out = { frames: [], models: [], drives: [] };
+const out = { frames: [], models: [], drives: [], priors: [] };
 const lensOf = c => EYES.useLens(c.lens || cases.vision.camera.width);   // the lens a case is seen through (stage 4e)
 for (const c of cases.frames || []) {                       // a frame at a pose: every array, as bytes
   lensOf(c);
@@ -30,6 +30,11 @@ for (const c of cases.models || []) {                       // a model on a give
   r.lp = b64(EYES.logProbs(c.eye, { image, label }, dcode, c.theme));
   r.ms = Date.now() - t;
   out.models.push(r);
+}
+for (const c of cases.priors || []) {                       // what the heights say about a map's ground (stage 4g)
+  const sc = sceneOf(c.map);
+  out.priors.push({ lp: b64(Float64Array.from(EYES.heightPrior(sc, c.kind))),
+                    features: EYES.heightFeatures(sc.H, sc.R, sc.C).map(b64) });
 }
 for (const c of cases.drives || []) {                       // a whole seeing drive
   const sc = sceneOf(c.map), it = EYES.drive(sc, c.si, c.gi, c.eye, c.look, c.settings), t = Date.now(), bands = [];

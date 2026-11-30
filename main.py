@@ -29,6 +29,7 @@
     python main.py vision train         # two baselines and the network that sees the ground (PyTorch)
     python main.py vision choose        # each way of seeing's drive settings, chosen on validation maps
     python main.py vision eval          # how well each one sees, then drives that plan with what it sees
+    python main.py vision heights       # stage 4g: a guess for every cell's ground from the heights (PyTorch)
 """
 from __future__ import annotations
 
@@ -488,6 +489,19 @@ def vision(args) -> None:
         frames = V.load_split(folder, "val")
         print(f"How well each one labels the pixels of the {len(frames['labels'])} validation frames:")
         print(V.score_table([V.pixel_scores(m, frames) for m in V.models_from(path).values()]))
+    elif args.action == "heights":
+        from robotnav.learn import heights as HT
+        try:
+            import torch  # noqa: F401
+        except ImportError:
+            raise SystemExit("Training needs PyTorch: python -m pip install torch (nothing else in Brubus does)")
+        print(f"What the heights say about the ground: a network per kind of map, trained on the cells of {terrain}'s "
+              "training maps")
+        pixels = V.load_manifest(folder)["pixels"]["train"]
+        c = HT.build({th: V.kind_prior(th, pixels) for th in HT.THEMES}, terrain_dir=terrain)
+        print("On the validation maps' cells (water left out):")
+        print(HT.table(c))
+        print(f"saved {HT.ASSET}")
     elif args.action == "choose":
         print("How well the camera finds obstacles (frame_obstacles, within 20 m) on 16 frames from each of 15 "
               "validation maps:")
@@ -521,9 +535,10 @@ def vision(args) -> None:
         print(f"Drives on the {args.split} maps, {args.trips} per map, against the quickest route the whole map allows"
               + (" (only his 5 m sensor finds obstacles, as in stage 4):" if args.sensor_only else
                  " (his camera looks along his next move, as in stage 4c):" if args.ahead else
-                 " (his camera's lens is 90 degrees, as in stage 4d):" if args.narrow else ":"))
+                 " (his camera's lens is 90 degrees, as in stage 4d):" if args.narrow else
+                 " (unseen ground priced by how common each kind is, as in stages 4e and 4f):" if args.shares else ":"))
         chosen = (V.STAGE4 if args.sensor_only else V.STAGE4C if args.ahead else V.STAGE4D if args.narrow
-                  else V.CHOSEN)
+                  else V.STAGE4E if args.shares else V.CHOSEN)
         rows = V.drive_study(args.split, chosen=chosen, model_path=path, terrain_dir=terrain, vision_dir=folder,
                              trips=args.trips, jobs=args.jobs)
         summary = V.summarize_drives(rows)
@@ -721,7 +736,7 @@ def main() -> None:
     spd.set_defaults(func=speeds)
 
     vi = sub.add_parser("vision", help="Bruce sees the ground with his camera: the frames, the models, the drives")
-    vi.add_argument("action", choices=["build", "check", "train", "choose", "eval"])
+    vi.add_argument("action", choices=["build", "check", "train", "heights", "choose", "eval"])
     vi.add_argument("--dir", default="data/vision-v1", help="the camera frames (default data/vision-v1)")
     vi.add_argument("--terrain", default="data/terrain-v1", help="stage 1's maps (python main.py dataset build)")
     vi.add_argument("--model", help="the models' file (default robotnav/assets/vision.npz)")
@@ -734,6 +749,9 @@ def main() -> None:
                     help="the camera finds obstacles too but doesn't turn (eval: stage 4c's drives)")
     vi.add_argument("--narrow", action="store_true",
                     help="the camera keeps its 90-degree lens (eval: stage 4d's drives)")
+    vi.add_argument("--shares", action="store_true",
+                    help="unseen ground priced by how common each kind is, not guessed from the heights "
+                         "(eval: stage 4e's and 4f's drives)")
     vi.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="maps rendered or driven at once")
     vi.add_argument("--audit", type=int, default=2, help="maps per split rendered again (check)")
     vi.add_argument("--out", help="save the numbers as JSON (choose, eval)")

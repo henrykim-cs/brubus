@@ -185,7 +185,8 @@ def test_viewer_carries_the_turning_camera():
 
 def test_viewer_carries_the_wider_lens():
     """Stage 4e's page data: each model's wider lens from the finals, the finals' numbers for the switch, and the
-    study's numbers as he is now (the lens's test drives where it changed his settings, stage 4d's elsewhere)."""
+    study's numbers as they stood after it (the lens's test drives where it changed his settings, stage 4d's
+    elsewhere; study.shares since stage 4g)."""
     import json
     from robotnav.learn import vision as V
     from robotnav.scene3d import vision_scene
@@ -196,11 +197,12 @@ def test_viewer_carries_the_wider_lens():
     finals = {(f["variant"], f["settings"].get("lens", 128) > 128): f["mean"] for f in card["lens"]["finals"]}
     for eye in vis["lenses"]:
         assert vis["lensStudy"][eye] == dict(trips=90, narrow=finals[eye, False], wide=finals[eye, True])
-        wide = V.CHOSEN[eye].get("lens", 128) > 128
+        wide = V.STAGE4E[eye].get("lens", 128) > 128
         assert wide == (finals[eye, True] < finals[eye, False])                     # the lower mean decided
-        assert V.CHOSEN[eye] == {**V.STAGE4D[eye], **({"lens": vis["lenses"][eye]} if wide else {})}
+        assert V.STAGE4E[eye] == {**V.STAGE4D[eye], **({"lens": vis["lenses"][eye]} if wide else {})}
+        assert V.CHOSEN[eye].get("lens", 128) == V.STAGE4E[eye].get("lens", 128)    # (and still does)
     now = {s["variant"]: s["mean"] for s in card["lens"]["test"]["drives"] if s["theme"] == "all"}
-    assert vis["study"]["mean"] == {v: now[v] for v in V.VARIANTS}
+    assert vis["study"]["shares"] == {v: now[v] for v in V.VARIANTS}
 
 
 def test_viewer_carries_the_value_rule():
@@ -218,12 +220,48 @@ def test_viewer_carries_the_value_rule():
     finals = {(f["variant"], f["settings"].get("turn") == "value"): f for f in card["value"]["finals"]}
     for eye in rules:
         assert vis["valueStudy"][eye] == dict(trips=90, chosen=finals[eye, False]["mean"], value=finals[eye, True]["mean"])
-        assert finals[eye, False]["settings"] == V.STAGE4E[eye] == V.CHOSEN[eye]             # the lower mean decided:
+        assert finals[eye, False]["settings"] == V.STAGE4E[eye]                              # the lower mean decided:
         assert finals[eye, True]["mean"] > finals[eye, False]["mean"]                         # stage 4e's, every time
     for eye in ("truth", "colour"):                             # looking ahead as chosen: the switch turns by the rule
         assert vis["turns"][eye] == rules[eye]
         assert vis["turnStudy"][eye] == dict(trips=90, ahead=finals[eye, False]["mean"], turn=finals[eye, True]["mean"])
-    assert card["value"]["chosen"] == {v: V.CHOSEN[v] for v in rules}
+    assert card["value"]["chosen"] == {v: V.STAGE4E[v] for v in rules}              # (what CHOSEN was until stage 4g)
+
+
+def test_viewer_carries_the_guess_from_the_heights():
+    """Stage 4g's page data: the three networks as committed (32-bit weights, bit for bit), the cells' shares, which
+    kinds of map use their network, and each model's finalist guess: what switching it on and off changes."""
+    import base64
+    import json
+
+    import numpy as np
+    from robotnav.learn import heights as HT
+    from robotnav.learn import vision as V
+    from robotnav.scene3d import vision_scene
+    vis = json.loads(json.dumps(vision_scene([solvable_map("grassland", seed=3, size=48)])))
+    h, models = vis["heights"], HT.models_from()
+    assert (h["sizes"], h["spreads"], h["step"], h["floor"]) == (list(HT.SIZES), list(HT.SPREADS), HT.STEP, HT.FLOOR)
+    for th, m in models.items():
+        t = h["themes"][th]
+        w = np.frombuffer(base64.b64decode(t["data"]), "<f4")
+        flat = np.concatenate([np.asarray(x, np.float32).ravel() for W, b in m.layers for x in (W, b)])
+        assert np.array_equal(w, flat) and t["layers"] == [list(W.shape) for W, _ in m.layers]
+        assert (t["mu"], t["sd"], t["cells"], t["net"]) == (m.mu.tolist(), m.sd.tolist(), m.cell_log_shares().tolist(),
+                                                            m.use_net)
+    for v, over in V.PRIOR_FINALS:
+        if over.get("ground_prior") == "heights":
+            on, off = vis["guesses"][v]["on"], vis["guesses"][v]["off"]
+            assert on["ground_prior"] == "heights" and off.get("ground_prior", "pixels") == "pixels"
+            assert {**V.STAGE4E[v], **{k: x for k, x in on.items() if x is not None}} == over
+    assert set(vis["guesses"]) == {v for v, over in V.PRIOR_FINALS if over.get("ground_prior") == "heights"}
+    card = json.loads(V.ASSET.with_suffix(".card.json").read_text())
+    finals = {(f["variant"], f["settings"].get("ground_prior") == "heights"): f["mean"] for f in card["prior"]["finals"]}
+    for v in vis["guesses"]:                                    # the switch's numbers, and the lower mean decided
+        assert vis["guessStudy"][v] == dict(trips=90, on=finals[v, True], off=finals[v, False])
+        assert (V.CHOSEN[v].get("ground_prior") == "heights") == (finals[v, True] < finals[v, False])
+        assert V.CHOSEN[v] == dict(card["prior"]["chosen"][v]) and vis["guesses"][v]["off"]["ground_prior"] == "pixels"
+    now = {s["variant"]: s["mean"] for s in card["prior"]["test"]["drives"] if s["theme"] == "all"}
+    assert vis["study"]["mean"] == {v: now[v] for v in V.VARIANTS}           # as he is now: stage 4g's test
 
 
 def test_viewer_has_the_camera_mode(tmp_path):
@@ -243,3 +281,5 @@ def test_viewer_has_the_camera_mode(tmp_path):
     assert "c > uEyeCos" in page and "cv.style.aspectRatio" in page                       # (its view, its frames)
     assert 'w === "value"' in page and "function eyesBand(" in page and "if (bt.a > 0.15) {" in page   # stage 4f: the
     assert "width: lens, band: bandOpen };" in page            # value rule (its link word), the band it looks for
+    assert 'id="ey-guess"' in page and 'w === "guess"' in page and 'w === "noguess"' in page   # stage 4g: the guess
+    assert "function eyesGuess(" in page and "} else if (bt.a > 0.06) {" in page              # (and its tint)

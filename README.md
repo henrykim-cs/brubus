@@ -47,9 +47,9 @@ right (colour alone, 84%), and a map that prices unseen ground by the ground rou
 never seen from 11.6% slower than the quickest, driving blind, to 3.9%; his camera finding obstacles too, where it
 sees them meet the ground, long before his 5 m sensor reaches them, takes that to 3.7%, and turning it from side to
 side as he drives, to 3.5%; a wider lens left it there, and so did aiming it where a frame could change his plan
-most. Press **◉ Camera** in the [live demo](https://r0ck574r.github.io/brubus/#desert/p19/camera) to watch him do
-it: each frame from his camera, what the network makes of it, his map filling in as he drives, and the obstacles he
-spots ahead.
+most; guessing the ground he hasn't seen from the heights round it took it to 3.2%. Press **◉ Camera** in the
+[live demo](https://r0ck574r.github.io/brubus/#desert/p19/camera) to watch him do it: each frame from his camera,
+what the network makes of it, his map filling in as he drives, and the obstacles he spots ahead.
 
 ![Watch the search on the desert: Dijkstra (left) spreads out evenly while A* (right) heads for the finish; both find the same 2:25 route, but A* searches 2.5 times fewer cells](docs/search.gif)
 
@@ -77,15 +77,17 @@ spots ahead.
   [`#desert/p19/ai/t10`](https://r0ck574r.github.io/brubus/#desert/p19/ai/t10) after only 10 trips.
 - **◉ Camera** (beside ◆ AI) shows [stage 4](#stage-4-bruce-learns-to-see-the-ground) as it happens: Bruce knows the
   heights, not the ground, and sees it with his camera as he drives. A panel shows each frame beside what the network
-  makes of it, the ground he has seen takes the colour of what he believes it is, obstacles his camera spots ahead go on
-  his map in red, and the stage board races the drive against the same trip with no camera, knowing the ground, and
-  the quickest route there is. [`#desert/p19/camera`](https://r0ck574r.github.io/brubus/#desert/p19/camera) opens it
+  makes of it, the ground he has seen takes the colour of what he believes it is, ground he hasn't seen is tinted with
+  what the heights say it likely is, obstacles his camera spots ahead go on his map in red, and the stage board races
+  the drive against the same trip with no camera, knowing the ground, and the quickest route there is. [`#desert/p19/camera`](https://r0ck574r.github.io/brubus/#desert/p19/camera) opens it
   on the desert's path P19; add `/classic`, `/colour` or `/perfect` to read the camera another way, `/sensoronly`
   to leave finding obstacles to his 5 m sensor, `/ahead` to keep his camera from turning, `/value` to turn it where
-  a frame could change his plan most, or `/narrow` to keep its 90° lens. The tour stops on the desert to show it. See
+  a frame could change his plan most, `/narrow` to keep its 90° lens, or `/noguess` to price unseen ground by how
+  common each kind is. The tour stops on the desert to show it. See
   [Stage 4b](#stage-4b-what-bruce-sees-in-the-live-demo), [4c](#stage-4c-obstacles-from-the-camera),
-  [4d](#stage-4d-a-turning-camera), [4e](#stage-4e-a-wider-lens) and
-  [4f](#stage-4f-a-camera-that-looks-where-a-frame-could-change-his-plan).
+  [4d](#stage-4d-a-turning-camera), [4e](#stage-4e-a-wider-lens),
+  [4f](#stage-4f-a-camera-that-looks-where-a-frame-could-change-his-plan) and
+  [4g](#stage-4g-a-guess-for-the-ground-he-hasnt-seen).
 - **Links to a view**: the address keeps up with what's on screen, so you can copy it and send it.
   [`#desert/p19/search`](https://r0ck574r.github.io/brubus/#desert/p19/search) opens the search replay,
   [`#island/p20/sensor`](https://r0ck574r.github.io/brubus/#island/p20/sensor) the sensor drive,
@@ -187,9 +189,10 @@ Run these from the same terminal, with the virtual environment active.
 | `python main.py vision build` | Stage 4's [camera frames](#stage-4-bruce-learns-to-see-the-ground): 12,960 frames from the learning data's maps, every pixel labelled (about 6 minutes on two cores) |
 | `python main.py vision check` | Checksums, the split by map, and six maps' frames rendered again, bit for bit |
 | `python main.py vision train` | Train the colour model, the classic model and the network again (needs PyTorch; about 17 minutes) |
-| `python main.py vision choose` | The validation runs each way of seeing's drive settings were chosen from: stage 4's 41, stage 4c's 23 and its oracle, stage 4d's 18, stage 4e's 13 and stage 4f's 12, then their finals on all 90 validation trips (about four and a quarter hours on two cores) |
-| `python main.py vision eval` | How well each one labels the test frames, then 90 test trips driven every way of seeing (about 27 minutes on two cores; `--sensor-only`, `--ahead` and `--narrow` drive stage 4's, 4c's and 4d's settings) |
-| `python -m pytest -q` | Run the 397 tests (59 of them hold the C++ core against Python; skipped until it's built) |
+| `python main.py vision heights` | Stage 4g's [guess for the ground he hasn't seen](#stage-4g-a-guess-for-the-ground-he-hasnt-seen): a network per kind of map, trained on the heights round each cell of the training maps and scored on the validation maps' cells (needs PyTorch; under a minute) |
+| `python main.py vision choose` | The validation runs each way of seeing's drive settings were chosen from: stage 4's 41, stage 4c's 23 and its oracle, stage 4d's 18, stage 4e's 13, stage 4f's 12 and stage 4g's 22, then their finals on all 90 validation trips (about five and a half hours on two cores) |
+| `python main.py vision eval` | How well each one labels the test frames, then 90 test trips driven every way of seeing (about 25 minutes on two cores; `--sensor-only`, `--ahead`, `--narrow` and `--shares` drive stage 4's, 4c's, 4d's and 4e's settings) |
+| `python -m pytest -q` | Run the 402 tests (59 of them hold the C++ core against Python; skipped until it's built) |
 | `python main.py demo`, `python main.py benchmark` | The original 2D grid version |
 
 `python main.py course` writes the viewer twice: `output/course_3d.html` to open yourself, and
@@ -888,19 +891,20 @@ eval --sensor-only` this test (about 16 minutes on two cores).
 
 ### Stage 4b: what Bruce sees, in the live demo
 
-![The tour's camera stop on the desert, path P19: the drone camera comes down behind Bruce while a panel in the stage board's place shows each frame from his camera, through a 121° lens, looking ahead, right, ahead and left by turns, beside the network's labels for it (firm sand, soft sand, oasis grass, water, palms, sky), with red where it sees obstacles meet the ground; the ground he has seen takes the colour of the kind he believes it is, the rest dimmed, red squares mark the obstacles his camera spotted ahead, his plan is dashed ahead and the mini-map fills in with his map; then the overview and the board give the numbers: with his camera he took 2:28, 1.7% over the quickest, against 2:47 with no camera, and over 90 test trips the camera cut the average from 11.6% slower than the quickest to 3.5%](docs/camera.gif)
+![The tour's camera stop on the desert, path P19: the drone camera comes down behind Bruce while a panel in the stage board's place shows each frame from his camera, through a 121° lens, looking ahead, right, ahead and left by turns, beside the network's labels for it (firm sand, soft sand, oasis grass, water, palms, sky), with red where it sees obstacles meet the ground; the ground he has seen takes the colour of the kind he believes it is, the rest is dimmed and faintly tinted with what the heights say it likely is, red squares mark the obstacles his camera spotted ahead, his plan is dashed ahead and the mini-map fills in with his map; then the overview and the board give the numbers: with his camera he took 2:27, 1.3% over the quickest, against 2:33 with no camera, and over 90 test trips the camera cut the average from 9.7% slower than the quickest to 3.2%](docs/camera.gif)
 
 Press **◉ Camera** in the [live demo](https://r0ck574r.github.io/brubus/#desert/p19/camera) and Bruce drives the trip
 as in stage 4: he knows the heights, not the ground. A panel shows each frame from his camera beside what the network
 makes of it, pixel by pixel. On the ground, a cell takes the colour of the kind he believes it is as soon as he has
-seen it (dimmed: not seen yet, and priced by the ground round it); the camera's view (90°, or wider since stage 4e)
-and his sensor's 5 m reach are drawn round the tank, and his plan (dashed) changes as he sees more. The mini-map shows his whole map filling in.
+seen it (dimmed: not seen yet, and priced by the ground round it; tinted faintly, since stage 4g, with what the
+heights say it likely is); the camera's view (90°, or wider since stage 4e) and his sensor's 5 m reach are drawn round
+the tank, and his plan (dashed) changes as he sees more. The mini-map shows his whole map filling in.
 The stage board races the drive against the same trip with no camera, knowing the ground, and the quickest route
 there is. **Classic ML**, **Colour** and **Perfect** read the camera the other ways instead, and **Show the truth**
 puts the right labels in the panel and the true ground on the map, to compare. The ▶ Tour stops on the desert to
 show it (above), on the same trip as its race, with the panel in the stage board's place.
 
-![The camera mode on the desert's path P19, in the drone view: the panel shows Bruce's camera frame through its 121° lens, looking ahead, an oasis pool on his left and a palm ahead, beside the network's labels for it (firm sand, oasis grass, water, a tree, sky) with red where the pool and the palm meet the ground, 38 obstacles spotted, 1,137 cells of ground seen and 91% of it believed right; on the ground, the cells he has seen are tinted with the kind he believes they are, with his sensor's reach drawn round the tank; the mini-map shows his map filling in along his trail; the stage board has the drive at 2:28, 1.7% over the quickest (2:25), against 2:47 with no camera](docs/camera.png)
+![The camera mode on the desert's path P19, in the drone view: the panel shows Bruce's camera frame through its 121° lens, looking ahead, an oasis pool ahead with palms round it, beside the network's labels for it (firm sand, oasis grass, water, trees, sky) with red where the pool and the palms meet the ground, 53 obstacles spotted, 1,136 cells of ground seen and 93% of it believed right; on the ground, the cells he has seen are tinted with the kind he believes they are, with his sensor's reach drawn round the tank; the mini-map shows his map filling in along his trail, and the ground he hasn't reached faintly tinted with what the heights say it is; the stage board has the drive at 2:27, 1.3% over the quickest (2:25), against 2:33 with no camera](docs/camera.png)
 
 The browser works all of it out itself, from the same numbers as Python. `robotnav/eyes.js` is a line-for-line port of
 the camera, the three models, the map built from what he sees, and D\* Lite, with the sums in the same order (the
@@ -1233,6 +1237,117 @@ note quotes the finals. `python main.py vision choose` drives the 12 runs and th
 `VALUE_FINALS` in `robotnav/learn/vision.py`; a run with the same settings as an earlier one is driven once), and the
 card keeps them and the breakdown above (`value` in `robotnav/assets/vision.card.json`).
 
+### Stage 4g: a guess for the ground he hasn't seen
+
+![Stage 4g on the desert's path P19, seen from above 11 seconds into the drive with the network: ground he hasn't seen is faintly tinted with the kind the heights round it say it likely is, the dune crests' soft sand pale, rocky ground darker and firm sand between, on the ground beside him and on the mini-map, where the desert's dunes and rocky rises show before his camera reaches them; the panel has the new switch, Unseen: from heights, on; the stage board has the camera drive at 2:27, 1.3% over the quickest, and no camera, which guesses from the heights too, at 2:33, 5.3% over](docs/camera-guess.png)
+
+Stage 4f found where perfect labels' loss lies: about 1.4 of the 2.25 points he loses on the validation trips are
+ground he hasn't seen, and no way of pointing his camera wins them back. Until now he priced ground he hasn't seen by
+one guess for the whole map: how common each kind is in the training frames' pixels. But the maps tie some kinds to
+the shape of the land (`robotnav/terrain.py`): in the desert, soft sand lies on the upper slopes of tall dunes and
+rocky ground on the broad high ground; on the island, sand runs along the shore, from 0.6 to 1.5 m above the sea. He
+knows the heights. So now a small network learns, from the training maps, how likely each kind is at a cell given the
+heights round it, and every cell gets its own guess. The grassland's tall grass lies in patches that have nothing to
+do with the heights.
+
+**The guess.** Ten features of the heights round a cell: its height, its height against the mean of boxes 3, 5, 9,
+17, 33 and 65 cells wide, how much the heights vary in boxes 9 and 17 cells wide, and its slope. A network per kind of
+map (10 → 32 → 32 → each kind, ReLU), trained on the cells of that kind's 120 training maps (water left out), and kept
+only where it beats the training cells' shares on its 15 validation maps' cells:
+
+| Map | Guess | Log-loss | Likeliest kind right | Expected slowdown off (mean square) |
+|---|---|---:|---:|---:|
+| Grassland | the pixels' shares (stages 4 to 4f) | 0.618 | 72.5% | 0.134 |
+| | the training cells' shares (**used**) | 0.588 | 72.5% | 0.128 |
+| | the heights round each cell | 0.589 | 72.5% | 0.128 |
+| Desert | the pixels' shares | 1.125 | 51.3% | 0.317 |
+| | the training cells' shares | 1.123 | 51.3% | 0.316 |
+| | **the heights round each cell (used)** | **0.438** | **81.6%** | **0.141** |
+| Island | the pixels' shares | 0.910 | 63.6% | 0.236 |
+| | the training cells' shares | 0.812 | 63.6% | 0.211 |
+| | **the heights round each cell (used)** | **0.599** | **69.2%** | **0.207** |
+
+In the desert the heights more than halve how far his guess is off. On the island most of the gain is a better share:
+his camera sees little of the shore and of the jungle's floor, so the pixels' shares had sand at 1.3% and jungle at
+18% where the cells have 6% and 30%; the heights add the shore. On the grassland the network learned nothing the
+shares don't know, so there his guess is the shares (which, for the same reason, have more tall grass than the pixels:
+28% against 18%).
+
+Each cell he hasn't seen is priced at its own guess's expected slowdown, and what his camera sees of a cell starts
+from that cell's guess. Where he has seen ground nearby, the beliefs round it pull the guess, as in stage 4 (`spread`);
+the guess counts as so many cells against the cells seen round it, and a guess that knows the land can count for
+more: `guess_weight`. The page computes the same guesses as Python, to the last bit: the features use SciPy's box
+filter and Sobel, which the page already reproduces exactly, the network adds its products in a fixed order, and the
+log-probabilities, which need exp and log, are rounded to a 2⁻²⁰ grid.
+
+**Chosen as before.** A screen of 22 runs on the usual 30 validation trips, on top of each model's stage 4e settings:
+the training cells' shares alone, then the guess from the heights, weighed as 1, 10 or 50 cells in the spread:
+
+| Reads the camera | Stage 4e | Cells' shares | Guess, as 1 cell | as 10 cells | as 50 cells |
+|---|---:|---:|---:|---:|---:|
+| Perfect labels | 1.52% | 1.51% | 1.72% | 1.61% | 1.18% |
+| Network | 3.11% | 2.79% | 2.65% | 2.77% | 1.97% |
+| Classic ML | 3.79% | 3.39% | 3.41% | 3.61% | 3.00% |
+| Colour | 4.75% | 4.79% | 3.40% | – | – |
+| No camera | 9.17% | 9.10% | 8.61% | 8.74% | 8.83% |
+
+Colour spreads no beliefs (stage 4 chose so), so its weight never comes in. Perfect labels also tried 200 cells
+(1.26%), 50 cells with the grassland's shares weighed the same (1.23%), and the spread at 3 cells (1.72%) or none
+(2.05%). Each model's best then met its stage 4e settings on all 90 validation trips, and the lower mean decided (by
+kind of map, the change in points):
+
+| Reads the camera | Stage 4e | With the guess | Trip by trip | Desert | Island | Grassland | Chosen |
+|---|---:|---:|---|---:|---:|---:|---|
+| Perfect labels | 2.25% | 1.98% | 0.27 points quicker (± 0.17): better on 30, worse on 16 | −0.34 | −0.44 | −0.04 | the guess (50 cells) |
+| Network | 4.19% | 3.17% | 1.03 points quicker (± 0.31): better on 44, worse on 23 | −1.96 | −0.63 | −0.48 | the guess (50 cells) |
+| Classic ML | 5.64% | 5.03% | 0.61 points quicker (± 0.64): better on 50, worse on 29 | −2.82 | −0.65 | +1.65 | the guess (50 cells) |
+| Colour | 6.30% | 5.68% | 0.62 points quicker (± 0.42): better on 41, worse on 32 | −2.66 | +1.02 | −0.23 | the guess |
+| No camera | 10.83% | 9.57% | 1.26 points quicker (± 0.57): better on 35, worse on 28 | −3.65 | +0.09 | −0.23 | the guess |
+
+The guess won for every way of seeing, most in the desert, as the scores above said it would. On the grassland only
+the shares changed, and classic ML lost one trip there badly (grassland-1088, from 38% to 76%). For the record, not
+to choose, the training cells' shares alone drove all 90 validation trips too: perfect labels 2.24%, the network
+3.92%, classic ML 6.10%, colour 6.37% and no camera 10.73%. So the gain is mostly the heights': the shares alone
+moved perfect labels, colour and no camera by a tenth of a point at most and cost classic ML that grassland trip,
+though for the network they were worth 0.27 of its 1.03 points, on the grassland and the island.
+
+On the 90 test trips, scored once, every way of seeing came out quicker:
+
+| Bruce... | Mean | Median | Worst | Within 1% | Against stage 4e, trip by trip | Desert | Island | Grassland |
+|---|---:|---:|---:|---:|---|---|---|---|
+| with perfect labels | 1.7% | 0.6% | 17.1% | 62% | 0.40 points quicker (± 0.14): better on 31 trips, worse on 12 | 2.0 → 1.2% | 2.0 → 1.6% | 2.5 → 2.5% |
+| with the network | 3.2% | 1.8% | 25.2% | 36% | 0.28 points quicker (± 0.40): better on 36, worse on 28 | 4.2 → 2.5% | 2.6 → 3.1% | 3.6 → 4.0% |
+| with classic ML | 4.2% | 1.9% | 33.2% | 37% | 0.62 points quicker (± 0.33): better on 37, worse on 34 | 4.5 → 2.9% | 4.2 → 3.7% | 5.7 → 5.9% |
+| with colour only | 5.2% | 2.2% | 37.8% | 33% | 0.45 points quicker (± 0.47): better on 42, worse on 30 | 4.5 → 1.8% | 5.7 → 6.1% | 6.6 → 7.6% |
+| with no camera | 9.7% | 6.5% | 43.7% | 17% | 1.94 points quicker (± 1.01): better on 36, worse on 31 | 15.1 → 7.6% | 12.9 → 14.3% | 6.9 → 7.3% |
+
+Knowing the ground stays at 0.7%. The desert carried it for every model, as on the validation trips: with no camera
+there, his drives went from 15.1% to 7.6% slower than the quickest, and with colour alone from 4.5% to 1.8%. Perfect
+labels gained on the island too, 2.0% to 1.6%; the network gave some back there and on the grassland, so its
+1.03-point lead on the validation trips came back as 0.28 points, within its standard error: the third time a
+network's validation lead has shrunk on the test (stages 4c and 4e were the others).
+
+**What this says.** Where the heights know the ground, guessing it from them pays, on the test trips as on the
+validation ones: on the desert every way of seeing got quicker, and with perfect labels the whole test came out 0.40
+points quicker, nearly three standard errors, the clearest gain on the test of any stage since the camera itself. On
+the validation trips it won back 0.27 of the 1.4 points stage 4f put on ground he hasn't seen, so most of that is
+still there: the guess is right on 82% of the desert's cells, not all of them, and the grassland's tall grass and the
+island's jungle come in patches the shape of the land doesn't show. What might find those is the ground he has seen:
+the spread already prices unseen ground by the ground round it, cell by cell; a network that reads his whole map so
+far, with the heights, could learn where a patch goes on.
+
+**In the live demo.** The panel has a new switch, **Unseen: from heights**, on as chosen; off prices ground he hasn't
+seen by how common each kind is, as before (link word `noguess`). With it on, that ground shows tinted with the kind
+the heights say it likely is, where they are at least 60% sure: on the desert the dune crests' soft sand, the troughs'
+firm sand and the rocky high ground show before he sees them, on the island the shore's sand; the grassland's guess is
+the shares, so nothing shows there. The switch's note quotes the finals. Links:
+[#desert/p19/camera](https://r0ck574r.github.io/brubus/#desert/p19/camera) (the network, guessing) and
+[#desert/p19/camera/noguess](https://r0ck574r.github.io/brubus/#desert/p19/camera/noguess) (pricing by the shares).
+`python main.py vision heights` trains the three networks (PyTorch, under a minute; `robotnav/assets/heights.npz`,
+24 KB, and `heights.card.json`), `python main.py vision choose` drives the 22 runs and the 10 finals again
+(`PRIOR_RUNS` and `PRIOR_FINALS` in `robotnav/learn/vision.py`), and `python main.py vision eval` this test
+(`--shares` drives stage 4e's); the card keeps them all (`prior` in `robotnav/assets/vision.card.json`).
+
 ## The rover
 
 The rover is modelled on the British Mark IV/V "male" tank of 1917–18, at about a quarter scale (1.9 m long):
@@ -1536,9 +1651,9 @@ the C++ tests under AddressSanitizer and UndefinedBehaviorSanitizer.
 | `robotnav/viewer3d.html` | Three.js viewer: maps, sky, water, contour lines, palms and trees, planners, D\* Lite and the air route in the browser, watching the search, the sensor drive, the drone and its watchtowers, the operator console (entities, tasking, timeline, report, command bar), the AI mode (Bruce's network and the hidden world, ported from Python digit for digit), the camera mode (his camera, a model's labels and his map as he drives), MIL-STD-2525 symbols and callsign tags, preset paths, picking, drawing, drone camera and its compass and altitude read-outs, the spiked tank, the tour, links to a view, the frame-rate benchmark |
 | `robotnav/eyes.js` | The camera mode's engine (stage 4b), inlined in the page and run in a Web Worker: the camera, the three models, the map built from what he sees, and D\* Lite, ported from Python; `tools/eyes_check.js` runs it under Node for the tests |
 | `cpp/` | The C++ core: planners, D\* Lite, the air route, the detection field and Monte Carlo trials on a thread pool, map files, the `robotnav` tool, unit tests, the pybind11 module and the WebAssembly build (`cpp/wasm/`, `tools/build_wasm.sh`) ([cpp/README.md](cpp/README.md)) |
-| `robotnav/learn/` | The learning work: the labels (true time to the goal, A\* with a table of estimates, re-expanding A\*), the data set, the baseline, the network's features and inference (`features.py`, `model.py`), training with PyTorch (`train.py`), the benchmark (`evaluate.py`), stage 3's learned terrain speeds (`speeds.py`: the hidden true world, the driving logs, the network and the study), and stage 4's seeing (`camera.py`: the camera and its exact labels; `vision.py`: the frames, the colour and classic baselines, the U-Net and its NumPy inference, the map built from what he sees, the drives and the study; `rng.py`: NumPy's random numbers written out, which the page's camera noise follows) |
+| `robotnav/learn/` | The learning work: the labels (true time to the goal, A\* with a table of estimates, re-expanding A\*), the data set, the baseline, the network's features and inference (`features.py`, `model.py`), training with PyTorch (`train.py`), the benchmark (`evaluate.py`), stage 3's learned terrain speeds (`speeds.py`: the hidden true world, the driving logs, the network and the study), and stage 4's seeing (`camera.py`: the camera and its exact labels; `vision.py`: the frames, the colour and classic baselines, the U-Net and its NumPy inference, the map built from what he sees, the drives and the study; `rng.py`: NumPy's random numbers written out, which the page's camera noise follows; `heights.py`: stage 4g's guess for the ground he hasn't seen, from the heights round each cell) |
 | `robotnav/landmarks.py` | A\* with landmarks (ALT): the landmarks, their fields, the lower bound and the search |
-| `robotnav/assets/heuristic.txt`, `speeds*.txt`, `vision.npz` | The trained networks, with model cards: the A\* estimate, and Bruce's learned speeds (plain text, exact doubles; stage 3c's after 10, 30, 100 and 300 trips, and stage 3's for comparison), and stage 4's three ways of labelling a pixel (the network's weights as 32-bit floats, with the frame they are checked on); `normal-tables.json` is NumPy's ziggurat tables, for the page's camera noise |
+| `robotnav/assets/heuristic.txt`, `speeds*.txt`, `vision.npz`, `heights.npz` | The trained networks, with model cards: the A\* estimate, and Bruce's learned speeds (plain text, exact doubles; stage 3c's after 10, 30, 100 and 300 trips, and stage 3's for comparison), stage 4's three ways of labelling a pixel (the network's weights as 32-bit floats, with the frame they are checked on), and stage 4g's three guesses from the heights (32-bit weights); `normal-tables.json` is NumPy's ziggurat tables, for the page's camera noise |
 | `tools/learn_figure.py` | Draws the learning section's four pictures: the labels and the search, the benchmark, the learning curve, and what the camera sees and what it is worth |
 | `robotnav/assign.py` | Who goes where: the Hungarian method for a survey's assignment, and the nearest-first rule it is compared with |
 | `robotnav/cpp.py`, `parity.py`, `mapfile.py` | Run the C++ core from Python, compare it with the reference, and write the map files it reads |
@@ -1546,7 +1661,7 @@ the C++ tests under AddressSanitizer and UndefinedBehaviorSanitizer.
 | `docs/` | The live demo served by GitHub Pages (`index.html`, built by `python main.py course`), its preview image, and the README's pictures |
 | `robotnav/terrain_bench.py` | Sweeps hill height, slope limit and obstacle density |
 | `robotnav/grid.py`, `visualize.py`, `benchmark.py` | Original 2D grid world, plots and benchmark |
-| `tests/` | 397 checks: stage 4's camera (rays against a fine march, labels against the map, a flat field against geometry) and seeing (the frames reproducible, what a pixel can be, the belief and the fields it spreads to, drives that get there, the committed network to the last bit), stage 4c's obstacles from the camera (where they meet the ground, a mark's price, drives that see them coming), stage 4d's turning camera (where it can look, each rule's headings), stage 4e's wider lens (the 90° frame its middle, byte for byte; drives that see more), stage 4f's value rule (the routes nearly as quick as his, against two plain searches, cell for cell), the page's camera mode against Python under Node (frames byte for byte, the network to the last bit, drives step for step, camera obstacles, every turning rule, the value rule's band cell for cell, and wider lenses too), the tour's camera stop, and NumPy's random numbers step by step, Bruce's learned speeds (the move tables against the planners, the true world, exploring, choosing the network's size, the committed networks' accuracy and routes, and the copies the viewer carries, weight for weight), landmarks (never too high, consistent, the quickest route), the network (its file, its accuracy on fresh maps, the capped search's promise), the learning data's exact labels and split by map, optimality on every map, the shortest route, all 20 presets per map, the desert's oases, grade limit, water, route rules, D\* Lite (legal routes, optimal repairs, roadblocks), the air route (towers, lines of sight, hiding behind a ridge), the C++ core against Python, map rebuilds, the command line, the page head and link previews, the survey's assignment against every pairing, the console look (fonts, map symbols, tags, read-outs), the intro's flag and logo |
+| `tests/` | 402 checks: stage 4's camera (rays against a fine march, labels against the map, a flat field against geometry) and seeing (the frames reproducible, what a pixel can be, the belief and the fields it spreads to, drives that get there, the committed network to the last bit), stage 4c's obstacles from the camera (where they meet the ground, a mark's price, drives that see them coming), stage 4d's turning camera (where it can look, each rule's headings), stage 4e's wider lens (the 90° frame its middle, byte for byte; drives that see more), stage 4f's value rule (the routes nearly as quick as his, against two plain searches, cell for cell), stage 4g's guess from the heights (the features on known shapes, the committed networks' guesses, a belief with a guess for every cell, drives with each prior), the page's camera mode against Python under Node (frames byte for byte, the network to the last bit, drives step for step, camera obstacles, every turning rule, the value rule's band cell for cell, wider lenses, and the heights' guesses bit for bit too), the tour's camera stop, and NumPy's random numbers step by step, Bruce's learned speeds (the move tables against the planners, the true world, exploring, choosing the network's size, the committed networks' accuracy and routes, and the copies the viewer carries, weight for weight), landmarks (never too high, consistent, the quickest route), the network (its file, its accuracy on fresh maps, the capped search's promise), the learning data's exact labels and split by map, optimality on every map, the shortest route, all 20 presets per map, the desert's oases, grade limit, water, route rules, D\* Lite (legal routes, optimal repairs, roadblocks), the air route (towers, lines of sight, hiding behind a ridge), the C++ core against Python, map rebuilds, the command line, the page head and link previews, the survey's assignment against every pairing, the console look (fonts, map symbols, tags, read-outs), the intro's flag and logo |
 
 ## Findings
 
@@ -1624,10 +1739,11 @@ The air route, over each map's 20 preset trips (medians; `python main.py fly` fo
 
 - Wrap the C++ planners as a ROS 2 Nav2 planner plugin
 - Moving obstacles, and a rover sensor blocked by hills (the towers already use line of sight)
-- A better guess for the ground he hasn't seen, from the heights he knows where they tell (dune crests, shores): with
-  perfect labels about 1.4 of the 2.25 points he loses on the validation trips are ground he hasn't seen, and no way
-  of pointing the camera won any of it back, not even frames all round him every step (stage 4f); and finding out why
-  better labels didn't pay in the desert
+- Filling in the ground he hasn't seen from the ground he has seen: most of the 1.4 points stage 4f put on unseen
+  ground are still there after stage 4g's guess from the heights, since the grassland's tall grass and the island's
+  jungle lie in patches the shape of the land doesn't show; a network that reads his map so far, with the heights,
+  could learn where a patch goes on; and finding out why better labels didn't pay in the desert (with the guess,
+  colour alone is quicker there than the network: 1.8% against 2.5% on the test trips)
 - Obstacles from the camera at range: beyond 10 m it finds few of the trees and rocks it shows (a pixel row covers
   metres of ground there), so the trees behind a forest's edge and far rocks still wait for the sensor
 - Exploring by what a sort of move could change in his plans, not only by how rarely he has driven it

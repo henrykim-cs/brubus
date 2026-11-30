@@ -1,0 +1,121 @@
+{
+ "name": "Stage 4g: what the heights say about the ground",
+ "features": [
+  "height",
+  "height - mean 3x3",
+  "height - mean 5x5",
+  "height - mean 9x9",
+  "height - mean 17x17",
+  "height - mean 33x33",
+  "height - mean 65x65",
+  "spread 9x9",
+  "spread 17x17",
+  "slope"
+ ],
+ "sizes": [
+  3,
+  5,
+  9,
+  17,
+  33,
+  65
+ ],
+ "spreads": [
+  9,
+  17
+ ],
+ "network": {
+  "hidden": [
+   32,
+   32
+  ],
+  "steps": 3000,
+  "batch": 8192,
+  "optimiser": "Adam, one-cycle 3e-3"
+ },
+ "kinds": {
+  "grassland": 2,
+  "desert": 4,
+  "island": 3
+ },
+ "shares": {
+  "grassland": [
+   0.717139,
+   0.282861
+  ],
+  "desert": [
+   0.534781,
+   0.235675,
+   0.202317,
+   0.027227
+  ],
+  "island": [
+   0.636425,
+   0.059182,
+   0.304393
+  ]
+ },
+ "use_net": {
+  "grassland": false,
+  "desert": true,
+  "island": true
+ },
+ "step": 9.5367431640625e-07,
+ "floor": -10.0,
+ "val": {
+  "grassland": {
+   "heights": {
+    "log_loss": 0.588997,
+    "right": 0.725239,
+    "slowdown_mse": 0.127822
+   },
+   "cells": {
+    "log_loss": 0.5881,
+    "right": 0.725239,
+    "slowdown_mse": 0.127573
+   },
+   "pixels": {
+    "log_loss": 0.617854,
+    "right": 0.725239,
+    "slowdown_mse": 0.133797
+   },
+   "count": 138240
+  },
+  "desert": {
+   "heights": {
+    "log_loss": 0.438423,
+    "right": 0.815826,
+    "slowdown_mse": 0.140703
+   },
+   "cells": {
+    "log_loss": 1.123141,
+    "right": 0.512659,
+    "slowdown_mse": 0.316448
+   },
+   "pixels": {
+    "log_loss": 1.124922,
+    "right": 0.512659,
+    "slowdown_mse": 0.31679
+   },
+   "count": 133814
+  },
+  "island": {
+   "heights": {
+    "log_loss": 0.598971,
+    "right": 0.691816,
+    "slowdown_mse": 0.207295
+   },
+   "cells": {
+    "log_loss": 0.812415,
+    "right": 0.636063,
+    "slowdown_mse": 0.211363
+   },
+   "pixels": {
+    "log_loss": 0.910316,
+    "right": 0.636063,
+    "slowdown_mse": 0.235837
+   },
+   "count": 69611
+  }
+ }
+}

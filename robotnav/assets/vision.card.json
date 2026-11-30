@@ -19751,5 +19751,5121 @@
     "frames_a_step": 4
    }
   }
+ },
+ "prior": {
+  "name": "Stage 4g: a guess for every cell from the heights",
+  "made_with": [
+   "python main.py vision heights (the guesses: robotnav/assets/heights.npz and heights.card.json)",
+   "python main.py vision choose (PRIOR_RUNS on 30 validation trips, then PRIOR_FINALS on all 90)",
+   "python main.py vision eval --split test"
+  ],
+  "guesses": {
+   "use_net": {
+    "grassland": false,
+    "desert": true,
+    "island": true
+   },
+   "val": {
+    "grassland": {
+     "heights": {
+      "log_loss": 0.588997,
+      "right": 0.725239,
+      "slowdown_mse": 0.127822
+     },
+     "cells": {
+      "log_loss": 0.5881,
+      "right": 0.725239,
+      "slowdown_mse": 0.127573
+     },
+     "pixels": {
+      "log_loss": 0.617854,
+      "right": 0.725239,
+      "slowdown_mse": 0.133797
+     },
+     "count": 138240
+    },
+    "desert": {
+     "heights": {
+      "log_loss": 0.438423,
+      "right": 0.815826,
+      "slowdown_mse": 0.140703
+     },
+     "cells": {
+      "log_loss": 1.123141,
+      "right": 0.512659,
+      "slowdown_mse": 0.316448
+     },
+     "pixels": {
+      "log_loss": 1.124922,
+      "right": 0.512659,
+      "slowdown_mse": 0.31679
+     },
+     "count": 133814
+    },
+    "island": {
+     "heights": {
+      "log_loss": 0.598971,
+      "right": 0.691816,
+      "slowdown_mse": 0.207295
+     },
+     "cells": {
+      "log_loss": 0.812415,
+      "right": 0.636063,
+      "slowdown_mse": 0.211363
+     },
+     "pixels": {
+      "log_loss": 0.910316,
+      "right": 0.636063,
+      "slowdown_mse": 0.235837
+     },
+     "count": 69611
+    }
+   }
+  },
+  "screen": [
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160,
+     "ground_prior": "cells"
+    },
+    "trips": 30,
+    "mean": 0.015133,
+    "median": 0.00521,
+    "worst": 0.059361,
+    "within_1": 0.6,
+    "per_theme": {
+     "grassland": 0.012673,
+     "desert": 0.015614,
+     "island": 0.017113
+    },
+    "seen": 2156.9,
+    "turned": 0,
+    "frames": 1649,
+    "marks": 1265
+   },
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160,
+     "ground_prior": "heights"
+    },
+    "trips": 30,
+    "mean": 0.017193,
+    "median": 0.00521,
+    "worst": 0.078698,
+    "within_1": 0.6,
+    "per_theme": {
+     "grassland": 0.012673,
+     "desert": 0.0218,
+     "island": 0.017108
+    },
+    "seen": 2167.7,
+    "turned": 0,
+    "frames": 1658,
+    "marks": 1279
+   },
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160,
+     "ground_prior": "heights",
+     "spread_weight": 10.0
+    },
+    "trips": 30,
+    "mean": 0.016103,
+    "median": 0.005647,
+    "worst": 0.059324,
+    "within_1": 0.6,
+    "per_theme": {
+     "grassland": 0.012412,
+     "desert": 0.018867,
+     "island": 0.01703
+    },
+    "seen": 2169.0,
+    "turned": 0,
+    "frames": 1656,
+    "marks": 1262
+   },
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160,
+     "ground_prior": "heights",
+     "spread_weight": 50.0
+    },
+    "trips": 30,
+    "mean": 0.012341,
+    "median": 0.00475,
+    "worst": 0.07644,
+    "within_1": 0.7,
+    "per_theme": {
+     "grassland": 0.014218,
+     "desert": 0.010456,
+     "island": 0.012348
+    },
+    "seen": 2146.8,
+    "turned": 0,
+    "frames": 1651,
+    "marks": 1275
+   },
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 3,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160,
+     "ground_prior": "heights"
+    },
+    "trips": 30,
+    "mean": 0.017164,
+    "median": 0.00621,
+    "worst": 0.084474,
+    "within_1": 0.666667,
+    "per_theme": {
+     "grassland": 0.020141,
+     "desert": 0.010577,
+     "island": 0.020773
+    },
+    "seen": 2166.0,
+    "turned": 0,
+    "frames": 1650,
+    "marks": 1280
+   },
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 0,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160,
+     "ground_prior": "heights"
+    },
+    "trips": 30,
+    "mean": 0.020455,
+    "median": 0.003582,
+    "worst": 0.18237,
+    "within_1": 0.666667,
+    "per_theme": {
+     "grassland": 0.024967,
+     "desert": 0.004106,
+     "island": 0.032292
+    },
+    "seen": 2167.2,
+    "turned": 0,
+    "frames": 1661,
+    "marks": 1302
+   },
+   {
+    "variant": "blind",
+    "settings": {
+     "spread": 3,
+     "ground_prior": "cells"
+    },
+    "trips": 30,
+    "mean": 0.090951,
+    "median": 0.073913,
+    "worst": 0.279495,
+    "within_1": 0.133333,
+    "per_theme": {
+     "grassland": 0.065546,
+     "desert": 0.11793,
+     "island": 0.089378
+    },
+    "seen": 0.0,
+    "turned": 0,
+    "frames": 0,
+    "marks": 0
+   },
+   {
+    "variant": "blind",
+    "settings": {
+     "spread": 3,
+     "ground_prior": "heights"
+    },
+    "trips": 30,
+    "mean": 0.086083,
+    "median": 0.073567,
+    "worst": 0.279495,
+    "within_1": 0.133333,
+    "per_theme": {
+     "grassland": 0.065546,
+     "desert": 0.104448,
+     "island": 0.088256
+    },
+    "seen": 0.0,
+    "turned": 0,
+    "frames": 0,
+    "marks": 0
+   },
+   {
+    "variant": "blind",
+    "settings": {
+     "spread": 3,
+     "ground_prior": "heights",
+     "spread_weight": 10.0
+    },
+    "trips": 30,
+    "mean": 0.08737,
+    "median": 0.063012,
+    "worst": 0.279942,
+    "within_1": 0.166667,
+    "per_theme": {
+     "grassland": 0.062795,
+     "desert": 0.081598,
+     "island": 0.117715
+    },
+    "seen": 0.0,
+    "turned": 0,
+    "frames": 0,
+    "marks": 0
+   },
+   {
+    "variant": "pixel",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 2,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "turn": "sweep",
+     "turn_most": 2,
+     "ground_prior": "cells"
+    },
+    "trips": 30,
+    "mean": 0.033906,
+    "median": 0.021675,
+    "worst": 0.205068,
+    "within_1": 0.4,
+    "per_theme": {
+     "grassland": 0.041354,
+     "desert": 0.025184,
+     "island": 0.03518
+    },
+    "seen": 1647.1,
+    "turned": 823,
+    "frames": 1657,
+    "marks": 1544
+   },
+   {
+    "variant": "pixel",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 2,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "turn": "sweep",
+     "turn_most": 2,
+     "ground_prior": "heights"
+    },
+    "trips": 30,
+    "mean": 0.034132,
+    "median": 0.019905,
+    "worst": 0.205068,
+    "within_1": 0.366667,
+    "per_theme": {
+     "grassland": 0.041354,
+     "desert": 0.02614,
+     "island": 0.034902
+    },
+    "seen": 1627.8,
+    "turned": 825,
+    "frames": 1659,
+    "marks": 1549
+   },
+   {
+    "variant": "pixel",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 2,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "turn": "sweep",
+     "turn_most": 2,
+     "ground_prior": "heights",
+     "spread_weight": 10.0
+    },
+    "trips": 30,
+    "mean": 0.036096,
+    "median": 0.018633,
+    "worst": 0.196997,
+    "within_1": 0.4,
+    "per_theme": {
+     "grassland": 0.041568,
+     "desert": 0.031734,
+     "island": 0.034986
+    },
+    "seen": 1653.0,
+    "turned": 831,
+    "frames": 1669,
+    "marks": 1536
+   },
+   {
+    "variant": "colour",
+    "settings": {
+     "lens": 192,
+     "ground_prior": "cells"
+    },
+    "trips": 30,
+    "mean": 0.047904,
+    "median": 0.040632,
+    "worst": 0.23436,
+    "within_1": 0.266667,
+    "per_theme": {
+     "grassland": 0.04866,
+     "desert": 0.045309,
+     "island": 0.049745
+    },
+    "seen": 2414.7,
+    "turned": 0,
+    "frames": 1638,
+    "marks": 0
+   },
+   {
+    "variant": "colour",
+    "settings": {
+     "lens": 192,
+     "ground_prior": "heights"
+    },
+    "trips": 30,
+    "mean": 0.03399,
+    "median": 0.014017,
+    "worst": 0.23436,
+    "within_1": 0.4,
+    "per_theme": {
+     "grassland": 0.04866,
+     "desert": 0.008126,
+     "island": 0.045186
+    },
+    "seen": 2422.1,
+    "turned": 0,
+    "frames": 1662,
+    "marks": 0
+   },
+   {
+    "variant": "net",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "turn": "sweep",
+     "turn_most": 2,
+     "lens": 224,
+     "ground_prior": "cells"
+    },
+    "trips": 30,
+    "mean": 0.027941,
+    "median": 0.014974,
+    "worst": 0.125299,
+    "within_1": 0.433333,
+    "per_theme": {
+     "grassland": 0.023136,
+     "desert": 0.029991,
+     "island": 0.030697
+    },
+    "seen": 1788.3,
+    "turned": 822,
+    "frames": 1656,
+    "marks": 3402
+   },
+   {
+    "variant": "net",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "turn": "sweep",
+     "turn_most": 2,
+     "lens": 224,
+     "ground_prior": "heights"
+    },
+    "trips": 30,
+    "mean": 0.026504,
+    "median": 0.012618,
+    "worst": 0.154275,
+    "within_1": 0.433333,
+    "per_theme": {
+     "grassland": 0.023136,
+     "desert": 0.025633,
+     "island": 0.030742
+    },
+    "seen": 1797.1,
+    "turned": 836,
+    "frames": 1682,
+    "marks": 3428
+   },
+   {
+    "variant": "net",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "turn": "sweep",
+     "turn_most": 2,
+     "lens": 224,
+     "ground_prior": "heights",
+     "spread_weight": 10.0
+    },
+    "trips": 30,
+    "mean": 0.027729,
+    "median": 0.008825,
+    "worst": 0.153571,
+    "within_1": 0.533333,
+    "per_theme": {
+     "grassland": 0.033747,
+     "desert": 0.023468,
+     "island": 0.025972
+    },
+    "seen": 1796.8,
+    "turned": 834,
+    "frames": 1683,
+    "marks": 3466
+   },
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160,
+     "ground_prior": "heights",
+     "guess_weight": 50.0
+    },
+    "trips": 30,
+    "mean": 0.011826,
+    "median": 0.004601,
+    "worst": 0.059361,
+    "within_1": 0.7,
+    "per_theme": {
+     "grassland": 0.012673,
+     "desert": 0.010456,
+     "island": 0.012348
+    },
+    "seen": 2156.0,
+    "turned": 0,
+    "frames": 1648,
+    "marks": 1270
+   },
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160,
+     "ground_prior": "heights",
+     "guess_weight": 200.0
+    },
+    "trips": 30,
+    "mean": 0.012559,
+    "median": 0.004891,
+    "worst": 0.059361,
+    "within_1": 0.7,
+    "per_theme": {
+     "grassland": 0.012673,
+     "desert": 0.006638,
+     "island": 0.018365
+    },
+    "seen": 2163.7,
+    "turned": 0,
+    "frames": 1654,
+    "marks": 1279
+   },
+   {
+    "variant": "blind",
+    "settings": {
+     "spread": 3,
+     "ground_prior": "heights",
+     "guess_weight": 50.0
+    },
+    "trips": 30,
+    "mean": 0.088308,
+    "median": 0.071491,
+    "worst": 0.279495,
+    "within_1": 0.166667,
+    "per_theme": {
+     "grassland": 0.065546,
+     "desert": 0.08012,
+     "island": 0.119259
+    },
+    "seen": 0.0,
+    "turned": 0,
+    "frames": 0,
+    "marks": 0
+   },
+   {
+    "variant": "pixel",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 2,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "turn": "sweep",
+     "turn_most": 2,
+     "ground_prior": "heights",
+     "guess_weight": 50.0
+    },
+    "trips": 30,
+    "mean": 0.030028,
+    "median": 0.014522,
+    "worst": 0.205068,
+    "within_1": 0.433333,
+    "per_theme": {
+     "grassland": 0.041354,
+     "desert": 0.016228,
+     "island": 0.032501
+    },
+    "seen": 1636.8,
+    "turned": 823,
+    "frames": 1656,
+    "marks": 1538
+   },
+   {
+    "variant": "net",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "turn": "sweep",
+     "turn_most": 2,
+     "lens": 224,
+     "ground_prior": "heights",
+     "guess_weight": 50.0
+    },
+    "trips": 30,
+    "mean": 0.019683,
+    "median": 0.009086,
+    "worst": 0.086265,
+    "within_1": 0.533333,
+    "per_theme": {
+     "grassland": 0.023136,
+     "desert": 0.008733,
+     "island": 0.02718
+    },
+    "seen": 1770.1,
+    "turned": 815,
+    "frames": 1647,
+    "marks": 3416
+   }
+  ],
+  "finals": [
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160
+    },
+    "trips": 90,
+    "mean": 0.022512,
+    "median": 0.01208,
+    "worst": 0.121363,
+    "within_1": 0.455556,
+    "per_theme": {
+     "grassland": 0.021598,
+     "desert": 0.022634,
+     "island": 0.023306
+    },
+    "seen": 2157.5,
+    "turned": 0,
+    "frames": 4913,
+    "marks": 3809
+   },
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160,
+     "ground_prior": "heights",
+     "guess_weight": 50.0
+    },
+    "trips": 90,
+    "mean": 0.019766,
+    "median": 0.008884,
+    "worst": 0.116024,
+    "within_1": 0.544444,
+    "per_theme": {
+     "grassland": 0.021228,
+     "desert": 0.019199,
+     "island": 0.018871
+    },
+    "seen": 2149.4,
+    "turned": 0,
+    "frames": 4900,
+    "marks": 3821
+   },
+   {
+    "variant": "net",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "turn": "sweep",
+     "turn_most": 2,
+     "lens": 224
+    },
+    "trips": 90,
+    "mean": 0.041933,
+    "median": 0.026645,
+    "worst": 0.186799,
+    "within_1": 0.277778,
+    "per_theme": {
+     "grassland": 0.044683,
+     "desert": 0.042756,
+     "island": 0.038359
+    },
+    "seen": 1797.5,
+    "turned": 2427,
+    "frames": 4903,
+    "marks": 10471
+   },
+   {
+    "variant": "net",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "turn": "sweep",
+     "turn_most": 2,
+     "lens": 224,
+     "ground_prior": "heights",
+     "guess_weight": 50.0
+    },
+    "trips": 90,
+    "mean": 0.031673,
+    "median": 0.016734,
+    "worst": 0.167487,
+    "within_1": 0.333333,
+    "per_theme": {
+     "grassland": 0.039858,
+     "desert": 0.023107,
+     "island": 0.032055
+    },
+    "seen": 1791.7,
+    "turned": 2420,
+    "frames": 4893,
+    "marks": 10365
+   },
+   {
+    "variant": "pixel",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 2,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "turn": "sweep",
+     "turn_most": 2
+    },
+    "trips": 90,
+    "mean": 0.056386,
+    "median": 0.042266,
+    "worst": 0.376421,
+    "within_1": 0.255556,
+    "per_theme": {
+     "grassland": 0.069795,
+     "desert": 0.054302,
+     "island": 0.045063
+    },
+    "seen": 1641.2,
+    "turned": 2420,
+    "frames": 4892,
+    "marks": 4607
+   },
+   {
+    "variant": "pixel",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 2,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "turn": "sweep",
+     "turn_most": 2,
+     "ground_prior": "heights",
+     "guess_weight": 50.0
+    },
+    "trips": 90,
+    "mean": 0.050311,
+    "median": 0.02321,
+    "worst": 0.754662,
+    "within_1": 0.333333,
+    "per_theme": {
+     "grassland": 0.086272,
+     "desert": 0.026064,
+     "island": 0.038599
+    },
+    "seen": 1641.9,
+    "turned": 2441,
+    "frames": 4930,
+    "marks": 4648
+   },
+   {
+    "variant": "colour",
+    "settings": {
+     "lens": 192
+    },
+    "trips": 90,
+    "mean": 0.063031,
+    "median": 0.045087,
+    "worst": 0.535353,
+    "within_1": 0.2,
+    "per_theme": {
+     "grassland": 0.082156,
+     "desert": 0.053598,
+     "island": 0.053337
+    },
+    "seen": 2391.5,
+    "turned": 0,
+    "frames": 4837,
+    "marks": 0
+   },
+   {
+    "variant": "colour",
+    "settings": {
+     "lens": 192,
+     "ground_prior": "heights"
+    },
+    "trips": 90,
+    "mean": 0.056789,
+    "median": 0.030043,
+    "worst": 0.48059,
+    "within_1": 0.277778,
+    "per_theme": {
+     "grassland": 0.07982,
+     "desert": 0.026971,
+     "island": 0.063575
+    },
+    "seen": 2381.6,
+    "turned": 0,
+    "frames": 4879,
+    "marks": 0
+   },
+   {
+    "variant": "blind",
+    "settings": {
+     "spread": 3
+    },
+    "trips": 90,
+    "mean": 0.108338,
+    "median": 0.082628,
+    "worst": 0.422663,
+    "within_1": 0.111111,
+    "per_theme": {
+     "grassland": 0.082127,
+     "desert": 0.129534,
+     "island": 0.113353
+    },
+    "seen": 0.0,
+    "turned": 0,
+    "frames": 0,
+    "marks": 0
+   },
+   {
+    "variant": "blind",
+    "settings": {
+     "spread": 3,
+     "ground_prior": "heights"
+    },
+    "trips": 90,
+    "mean": 0.095705,
+    "median": 0.07658,
+    "worst": 0.433313,
+    "within_1": 0.133333,
+    "per_theme": {
+     "grassland": 0.079867,
+     "desert": 0.093019,
+     "island": 0.114229
+    },
+    "seen": 0.0,
+    "turned": 0,
+    "frames": 0,
+    "marks": 0
+   }
+  ],
+  "finals_against_stage4e": {
+   "truth": {
+    "trips": 90,
+    "mean": -0.002746,
+    "se": 0.001666,
+    "better": 30,
+    "worse": 16,
+    "same": 44
+   },
+   "net": {
+    "trips": 90,
+    "mean": -0.010259,
+    "se": 0.003079,
+    "better": 44,
+    "worse": 23,
+    "same": 23
+   },
+   "pixel": {
+    "trips": 90,
+    "mean": -0.006075,
+    "se": 0.006396,
+    "better": 50,
+    "worse": 29,
+    "same": 11
+   },
+   "colour": {
+    "trips": 90,
+    "mean": -0.006242,
+    "se": 0.004233,
+    "better": 41,
+    "worse": 32,
+    "same": 17
+   },
+   "blind": {
+    "trips": 90,
+    "mean": -0.012633,
+    "se": 0.005728,
+    "better": 35,
+    "worse": 28,
+    "same": 27
+   }
+  },
+  "chosen": {
+   "truth": {
+    "spread": 10,
+    "obstacles": "camera",
+    "obstacle_votes": 1,
+    "obstacle_range": 20.0,
+    "obstacle_feet": 3,
+    "obstacle_cost": 4.0,
+    "lens": 160,
+    "ground_prior": "heights",
+    "guess_weight": 50.0
+   },
+   "net": {
+    "max_range": 20.0,
+    "spread": 6,
+    "obstacles": "camera",
+    "obstacle_votes": 1,
+    "obstacle_range": 20.0,
+    "obstacle_feet": 3,
+    "obstacle_cost": 4.0,
+    "turn": "sweep",
+    "turn_most": 2,
+    "lens": 224,
+    "ground_prior": "heights",
+    "guess_weight": 50.0
+   },
+   "pixel": {
+    "max_range": 20.0,
+    "spread": 6,
+    "obstacles": "camera",
+    "obstacle_votes": 2,
+    "obstacle_range": 20.0,
+    "obstacle_feet": 3,
+    "turn": "sweep",
+    "turn_most": 2,
+    "ground_prior": "heights",
+    "guess_weight": 50.0
+   },
+   "colour": {
+    "lens": 192,
+    "ground_prior": "heights"
+   },
+   "blind": {
+    "spread": 3,
+    "ground_prior": "heights"
+   }
+  },
+  "control": {
+   "note": "the training cells' shares alone, on all 90 validation trips: a record of what the heights add, not used to choose",
+   "runs": [
+    {
+     "variant": "blind",
+     "settings": {
+      "spread": 3,
+      "ground_prior": "cells"
+     },
+     "trips": 90,
+     "mean": 0.107275,
+     "median": 0.080388,
+     "worst": 0.417217,
+     "within_1": 0.155556,
+     "per_theme": {
+      "grassland": 0.079867,
+      "desert": 0.129535,
+      "island": 0.112422
+     },
+     "seen": 0.0,
+     "turned": 0,
+     "frames": 0,
+     "marks": 0
+    },
+    {
+     "variant": "truth",
+     "settings": {
+      "spread": 10,
+      "obstacles": "camera",
+      "obstacle_votes": 1,
+      "obstacle_range": 20.0,
+      "obstacle_feet": 3,
+      "obstacle_cost": 4.0,
+      "lens": 160,
+      "ground_prior": "cells"
+     },
+     "trips": 90,
+     "mean": 0.022407,
+     "median": 0.012248,
+     "worst": 0.110666,
+     "within_1": 0.444444,
+     "per_theme": {
+      "grassland": 0.021228,
+      "desert": 0.022527,
+      "island": 0.023467
+     },
+     "seen": 2154.8,
+     "turned": 0,
+     "frames": 4916,
+     "marks": 3822
+    },
+    {
+     "variant": "pixel",
+     "settings": {
+      "max_range": 20.0,
+      "spread": 6,
+      "obstacles": "camera",
+      "obstacle_votes": 2,
+      "obstacle_range": 20.0,
+      "obstacle_feet": 3,
+      "turn": "sweep",
+      "turn_most": 2,
+      "ground_prior": "cells"
+     },
+     "trips": 90,
+     "mean": 0.060991,
+     "median": 0.036423,
+     "worst": 0.754662,
+     "within_1": 0.266667,
+     "per_theme": {
+      "grassland": 0.086272,
+      "desert": 0.057195,
+      "island": 0.039505
+     },
+     "seen": 1647.3,
+     "turned": 2439,
+     "frames": 4930,
+     "marks": 4673
+    },
+    {
+     "variant": "colour",
+     "settings": {
+      "lens": 192,
+      "ground_prior": "cells"
+     },
+     "trips": 90,
+     "mean": 0.063652,
+     "median": 0.045068,
+     "worst": 0.48059,
+     "within_1": 0.177778,
+     "per_theme": {
+      "grassland": 0.07982,
+      "desert": 0.05435,
+      "island": 0.056787
+     },
+     "seen": 2392.4,
+     "turned": 0,
+     "frames": 4823,
+     "marks": 0
+    },
+    {
+     "variant": "net",
+     "settings": {
+      "max_range": 20.0,
+      "spread": 6,
+      "obstacles": "camera",
+      "obstacle_votes": 1,
+      "obstacle_range": 20.0,
+      "obstacle_feet": 3,
+      "obstacle_cost": 4.0,
+      "turn": "sweep",
+      "turn_most": 2,
+      "lens": 224,
+      "ground_prior": "cells"
+     },
+     "trips": 90,
+     "mean": 0.039242,
+     "median": 0.02517,
+     "worst": 0.162284,
+     "within_1": 0.266667,
+     "per_theme": {
+      "grassland": 0.039858,
+      "desert": 0.043182,
+      "island": 0.034684
+     },
+     "seen": 1796.8,
+     "turned": 2427,
+     "frames": 4902,
+     "marks": 10356
+    }
+   ]
+  },
+  "test": {
+   "drives": [
+    {
+     "theme": "all",
+     "variant": "map",
+     "name": "knows the ground",
+     "trips": 90,
+     "mean": 0.006961109354944749,
+     "median": 0.0019356296258387085,
+     "worst": 0.08143963621080275,
+     "within_1": 0.7888888888888889,
+     "removed": 1.0,
+     "frames": 0.0,
+     "seen_right": null,
+     "seconds": 0.028999999999999998
+    },
+    {
+     "theme": "all",
+     "variant": "blind",
+     "name": "no camera",
+     "trips": 90,
+     "mean": 0.09702904120692203,
+     "median": 0.06533783520684688,
+     "worst": 0.4367059590192264,
+     "within_1": 0.16666666666666666,
+     "removed": 0.0,
+     "frames": 0.0,
+     "seen_right": null,
+     "seconds": 0.086
+    },
+    {
+     "theme": "all",
+     "variant": "truth",
+     "name": "camera, perfect labels",
+     "trips": 90,
+     "mean": 0.017470925721188052,
+     "median": 0.005604970195648984,
+     "worst": 0.1705694974647587,
+     "within_1": 0.6222222222222222,
+     "removed": 0.8833123382524678,
+     "frames": 51.8,
+     "seen_right": 1.0,
+     "seconds": 4.844111111111111
+    },
+    {
+     "theme": "all",
+     "variant": "colour",
+     "name": "camera + colour only",
+     "trips": 90,
+     "mean": 0.05159294395564998,
+     "median": 0.022211239127692295,
+     "worst": 0.37843761272856313,
+     "within_1": 0.3333333333333333,
+     "removed": 0.5044647558461128,
+     "frames": 51.68888888888889,
+     "seen_right": 0.7925084464492823,
+     "seconds": 5.878777777777777
+    },
+    {
+     "theme": "all",
+     "variant": "pixel",
+     "name": "camera + classic ML",
+     "trips": 90,
+     "mean": 0.04166901747502981,
+     "median": 0.019241772972345417,
+     "worst": 0.332154331136959,
+     "within_1": 0.36666666666666664,
+     "removed": 0.614647439922058,
+     "frames": 51.922222222222224,
+     "seen_right": 0.8866558925561113,
+     "seconds": 3.908222222222223
+    },
+    {
+     "theme": "all",
+     "variant": "net",
+     "name": "camera + network",
+     "trips": 90,
+     "mean": 0.03214019289582572,
+     "median": 0.01773226330474109,
+     "worst": 0.25163034260534833,
+     "within_1": 0.35555555555555557,
+     "removed": 0.7204434139526852,
+     "frames": 52.25555555555555,
+     "seen_right": 0.9503781555117115,
+     "seconds": 17.486000000000004
+    },
+    {
+     "theme": "grassland",
+     "variant": "map",
+     "name": "knows the ground",
+     "trips": 30,
+     "mean": 0.008180411224329717,
+     "median": 0.0052725263388258,
+     "worst": 0.04398084247277256,
+     "within_1": 0.7333333333333333,
+     "removed": 1.0,
+     "frames": 0.0,
+     "seen_right": null,
+     "seconds": 0.02966666666666667
+    },
+    {
+     "theme": "grassland",
+     "variant": "blind",
+     "name": "no camera",
+     "trips": 30,
+     "mean": 0.07253877219377856,
+     "median": 0.05671092421934998,
+     "worst": 0.2568115261863697,
+     "within_1": 0.2,
+     "removed": 0.0,
+     "frames": 0.0,
+     "seen_right": null,
+     "seconds": 0.07666666666666667
+    },
+    {
+     "theme": "grassland",
+     "variant": "truth",
+     "name": "camera, perfect labels",
+     "trips": 30,
+     "mean": 0.02470332390301845,
+     "median": 0.008646450279908846,
+     "worst": 0.1705694974647587,
+     "within_1": 0.5666666666666667,
+     "removed": 0.7432670374167512,
+     "frames": 50.4,
+     "seen_right": 1.0,
+     "seconds": 4.763999999999999
+    },
+    {
+     "theme": "grassland",
+     "variant": "colour",
+     "name": "camera + colour only",
+     "trips": 30,
+     "mean": 0.07578986192861716,
+     "median": 0.04256447781122308,
+     "worst": 0.37843761272856313,
+     "within_1": 0.13333333333333333,
+     "removed": -0.05051542155310475,
+     "frames": 49.6,
+     "seen_right": 0.6975517984008713,
+     "seconds": 5.720666666666667
+    },
+    {
+     "theme": "grassland",
+     "variant": "pixel",
+     "name": "camera + classic ML",
+     "trips": 30,
+     "mean": 0.05856556125754065,
+     "median": 0.03644869866056366,
+     "worst": 0.332154331136959,
+     "within_1": 0.3333333333333333,
+     "removed": 0.21711570533735391,
+     "frames": 50.333333333333336,
+     "seen_right": 0.7900169594438977,
+     "seconds": 3.832
+    },
+    {
+     "theme": "grassland",
+     "variant": "net",
+     "name": "camera + network",
+     "trips": 30,
+     "mean": 0.039967123800693574,
+     "median": 0.027541976751789266,
+     "worst": 0.1744817598524313,
+     "within_1": 0.3333333333333333,
+     "removed": 0.5060981650627627,
+     "frames": 50.96666666666667,
+     "seen_right": 0.9318530878477028,
+     "seconds": 17.100333333333335
+    },
+    {
+     "theme": "desert",
+     "variant": "map",
+     "name": "knows the ground",
+     "trips": 30,
+     "mean": 0.00686220777118951,
+     "median": 0.0002575157841732123,
+     "worst": 0.08143963621080275,
+     "within_1": 0.8,
+     "removed": 1.0,
+     "frames": 0.0,
+     "seen_right": null,
+     "seconds": 0.02866666666666667
+    },
+    {
+     "theme": "desert",
+     "variant": "blind",
+     "name": "no camera",
+     "trips": 30,
+     "mean": 0.07567420979285713,
+     "median": 0.05147548253960832,
+     "worst": 0.4367059590192264,
+     "within_1": 0.16666666666666666,
+     "removed": 0.0,
+     "frames": 0.0,
+     "seen_right": null,
+     "seconds": 0.09266666666666666
+    },
+    {
+     "theme": "desert",
+     "variant": "truth",
+     "name": "camera, perfect labels",
+     "trips": 30,
+     "mean": 0.012034226483674611,
+     "median": 0.004639030947615974,
+     "worst": 0.08142884778498582,
+     "within_1": 0.6666666666666666,
+     "removed": 0.9248384211978525,
+     "frames": 54.03333333333333,
+     "seen_right": 1.0,
+     "seconds": 4.934333333333332
+    },
+    {
+     "theme": "desert",
+     "variant": "colour",
+     "name": "camera + colour only",
+     "trips": 30,
+     "mean": 0.018264793829210712,
+     "median": 0.0037243352287191778,
+     "worst": 0.18590144006525344,
+     "within_1": 0.6333333333333333,
+     "removed": 0.8342936446692724,
+     "frames": 54.13333333333333,
+     "seen_right": 0.8312571559422944,
+     "seconds": 5.881
+    },
+    {
+     "theme": "desert",
+     "variant": "pixel",
+     "name": "camera + classic ML",
+     "trips": 30,
+     "mean": 0.029207752957356205,
+     "median": 0.014485451272956307,
+     "worst": 0.1843484078627804,
+     "within_1": 0.43333333333333335,
+     "removed": 0.6752667481011453,
+     "frames": 54.2,
+     "seen_right": 0.9227455374391469,
+     "seconds": 3.914
+    },
+    {
+     "theme": "desert",
+     "variant": "net",
+     "name": "camera + network",
+     "trips": 30,
+     "mean": 0.025338751190136666,
+     "median": 0.012841681751025513,
+     "worst": 0.11253503249091512,
+     "within_1": 0.43333333333333335,
+     "removed": 0.7314924304465196,
+     "frames": 54.5,
+     "seen_right": 0.945111975089281,
+     "seconds": 17.67666666666667
+    },
+    {
+     "theme": "island",
+     "variant": "map",
+     "name": "knows the ground",
+     "trips": 30,
+     "mean": 0.00584070906931502,
+     "median": 0.0022050775976691916,
+     "worst": 0.028615411090019194,
+     "within_1": 0.8333333333333334,
+     "removed": 1.0,
+     "frames": 0.0,
+     "seen_right": null,
+     "seconds": 0.02866666666666667
+    },
+    {
+     "theme": "island",
+     "variant": "blind",
+     "name": "no camera",
+     "trips": 30,
+     "mean": 0.14287414163413042,
+     "median": 0.1422671459599879,
+     "worst": 0.3450136176167824,
+     "within_1": 0.13333333333333333,
+     "removed": 0.0,
+     "frames": 0.0,
+     "seen_right": null,
+     "seconds": 0.08866666666666667
+    },
+    {
+     "theme": "island",
+     "variant": "truth",
+     "name": "camera, perfect labels",
+     "trips": 30,
+     "mean": 0.015675226776871092,
+     "median": 0.0024101330304255875,
+     "worst": 0.08214878602383946,
+     "within_1": 0.6333333333333333,
+     "removed": 0.9282327128242633,
+     "frames": 50.96666666666667,
+     "seen_right": 1.0,
+     "seconds": 4.8340000000000005
+    },
+    {
+     "theme": "island",
+     "variant": "colour",
+     "name": "camera + colour only",
+     "trips": 30,
+     "mean": 0.06072417610912209,
+     "median": 0.022211239127692295,
+     "worst": 0.37368900533002325,
+     "within_1": 0.23333333333333334,
+     "removed": 0.5994884896877428,
+     "frames": 51.333333333333336,
+     "seen_right": 0.8782521747825217,
+     "seconds": 6.034666666666666
+    },
+    {
+     "theme": "island",
+     "variant": "pixel",
+     "name": "camera + classic ML",
+     "trips": 30,
+     "mean": 0.03723373821019258,
+     "median": 0.016349524742557797,
+     "worst": 0.29164889036479225,
+     "within_1": 0.3333333333333333,
+     "removed": 0.7709097075560085,
+     "frames": 51.233333333333334,
+     "seen_right": 0.9490563037997684,
+     "seconds": 3.9786666666666664
+    },
+    {
+     "theme": "island",
+     "variant": "net",
+     "name": "camera + network",
+     "trips": 30,
+     "mean": 0.031114703696646907,
+     "median": 0.018073488476938016,
+     "worst": 0.25163034260534833,
+     "within_1": 0.3,
+     "removed": 0.8155632960928894,
+     "frames": 51.3,
+     "seen_right": 0.9766651563207974,
+     "seconds": 17.680999999999997
+    }
+   ],
+   "trips": [
+    {
+     "map": "grassland-1009",
+     "theme": "grassland",
+     "trip": 0,
+     "start": [
+      65,
+      78
+     ],
+     "goal": [
+      10,
+      76
+     ],
+     "optimal": 72.139218,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.0,
+      "truth": 0.0,
+      "colour": 0.013106,
+      "pixel": 0.05136,
+      "net": 0.0
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 55,
+      "colour": 56,
+      "pixel": 55,
+      "net": 55
+     },
+     "seen": {
+      "truth": 1581,
+      "colour": 1879,
+      "pixel": 1574,
+      "net": 1682
+     },
+     "turned": {
+      "pixel": 27,
+      "net": 27
+     }
+    },
+    {
+     "map": "grassland-1009",
+     "theme": "grassland",
+     "trip": 1,
+     "start": [
+      15,
+      18
+     ],
+     "goal": [
+      38,
+      58
+     ],
+     "optimal": 57.96563,
+     "extra": {
+      "map": 0.008126,
+      "blind": 0.008837,
+      "truth": 0.002015,
+      "colour": 0.03586,
+      "pixel": 0.00755,
+      "net": 0.002015
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 42,
+      "colour": 43,
+      "pixel": 43,
+      "net": 42
+     },
+     "seen": {
+      "truth": 2699,
+      "colour": 2991,
+      "pixel": 1278,
+      "net": 1443
+     },
+     "turned": {
+      "pixel": 21,
+      "net": 21
+     }
+    },
+    {
+     "map": "grassland-1019",
+     "theme": "grassland",
+     "trip": 0,
+     "start": [
+      34,
+      61
+     ],
+     "goal": [
+      43,
+      8
+     ],
+     "optimal": 98.925808,
+     "extra": {
+      "map": 0.003407,
+      "blind": 0.102259,
+      "truth": 0.098761,
+      "colour": 0.042086,
+      "pixel": 0.332154,
+      "net": 0.114305
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 56,
+      "colour": 54,
+      "pixel": 63,
+      "net": 59
+     },
+     "seen": {
+      "truth": 2430,
+      "colour": 3020,
+      "pixel": 1905,
+      "net": 2375
+     },
+     "turned": {
+      "pixel": 31,
+      "net": 29
+     }
+    },
+    {
+     "map": "grassland-1019",
+     "theme": "grassland",
+     "trip": 1,
+     "start": [
+      82,
+      30
+     ],
+     "goal": [
+      41,
+      82
+     ],
+     "optimal": 92.02934,
+     "extra": {
+      "map": 0.014769,
+      "blind": 0.108929,
+      "truth": 0.007445,
+      "colour": 0.027167,
+      "pixel": 0.007492,
+      "net": 0.063514
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 57,
+      "colour": 59,
+      "pixel": 57,
+      "net": 63
+     },
+     "seen": {
+      "truth": 2780,
+      "colour": 2691,
+      "pixel": 1909,
+      "net": 2233
+     },
+     "turned": {
+      "pixel": 28,
+      "net": 31
+     }
+    },
+    {
+     "map": "grassland-1029",
+     "theme": "grassland",
+     "trip": 0,
+     "start": [
+      28,
+      68
+     ],
+     "goal": [
+      76,
+      22
+     ],
+     "optimal": 97.341007,
+     "extra": {
+      "map": 0.006037,
+      "blind": 0.015789,
+      "truth": 0.004788,
+      "colour": 0.004788,
+      "pixel": 0.005501,
+      "net": 0.004788
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 59,
+      "colour": 59,
+      "pixel": 59,
+      "net": 59
+     },
+     "seen": {
+      "truth": 3109,
+      "colour": 3699,
+      "pixel": 1758,
+      "net": 1848
+     },
+     "turned": {
+      "pixel": 29,
+      "net": 29
+     }
+    },
+    {
+     "map": "grassland-1029",
+     "theme": "grassland",
+     "trip": 1,
+     "start": [
+      22,
+      42
+     ],
+     "goal": [
+      72,
+      15
+     ],
+     "optimal": 86.283865,
+     "extra": {
+      "map": 0.00026,
+      "blind": 0.079875,
+      "truth": 0.007539,
+      "colour": 0.032757,
+      "pixel": 0.070313,
+      "net": 0.014619
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 52,
+      "colour": 53,
+      "pixel": 53,
+      "net": 53
+     },
+     "seen": {
+      "truth": 2319,
+      "colour": 2736,
+      "pixel": 1976,
+      "net": 2252
+     },
+     "turned": {
+      "pixel": 26,
+      "net": 26
+     }
+    },
+    {
+     "map": "grassland-1039",
+     "theme": "grassland",
+     "trip": 0,
+     "start": [
+      40,
+      8
+     ],
+     "goal": [
+      45,
+      63
+     ],
+     "optimal": 83.805456,
+     "extra": {
+      "map": 0.007811,
+      "blind": 0.045045,
+      "truth": 0.007811,
+      "colour": 0.041892,
+      "pixel": 0.029066,
+      "net": 0.038128
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 59,
+      "colour": 56,
+      "pixel": 60,
+      "net": 59
+     },
+     "seen": {
+      "truth": 2549,
+      "colour": 2964,
+      "pixel": 1699,
+      "net": 1953
+     },
+     "turned": {
+      "pixel": 30,
+      "net": 29
+     }
+    },
+    {
+     "map": "grassland-1039",
+     "theme": "grassland",
+     "trip": 1,
+     "start": [
+      5,
+      37
+     ],
+     "goal": [
+      59,
+      4
+     ],
+     "optimal": 94.831588,
+     "extra": {
+      "map": 0.001552,
+      "blind": 0.054367,
+      "truth": 0.008883,
+      "colour": 0.075705,
+      "pixel": 0.102481,
+      "net": 0.060786
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 58,
+      "colour": 60,
+      "pixel": 63,
+      "net": 57
+     },
+     "seen": {
+      "truth": 2805,
+      "colour": 2613,
+      "pixel": 1643,
+      "net": 2022
+     },
+     "turned": {
+      "pixel": 31,
+      "net": 28
+     }
+    },
+    {
+     "map": "grassland-1049",
+     "theme": "grassland",
+     "trip": 0,
+     "start": [
+      16,
+      83
+     ],
+     "goal": [
+      71,
+      61
+     ],
+     "optimal": 91.303307,
+     "extra": {
+      "map": 0.008342,
+      "blind": 0.010859,
+      "truth": 0.010066,
+      "colour": 0.028306,
+      "pixel": 0.035628,
+      "net": 0.026734
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 56,
+      "colour": 56,
+      "pixel": 55,
+      "net": 56
+     },
+     "seen": {
+      "truth": 2399,
+      "colour": 2837,
+      "pixel": 1841,
+      "net": 2014
+     },
+     "turned": {
+      "pixel": 27,
+      "net": 28
+     }
+    },
+    {
+     "map": "grassland-1049",
+     "theme": "grassland",
+     "trip": 1,
+     "start": [
+      11,
+      15
+     ],
+     "goal": [
+      61,
+      26
+     ],
+     "optimal": 76.688295,
+     "extra": {
+      "map": 5.1e-05,
+      "blind": 0.086561,
+      "truth": 0.04554,
+      "colour": 0.082832,
+      "pixel": 0.085476,
+      "net": 0.047175
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 53,
+      "colour": 50,
+      "pixel": 50,
+      "net": 53
+     },
+     "seen": {
+      "truth": 1774,
+      "colour": 2017,
+      "pixel": 1607,
+      "net": 1740
+     },
+     "turned": {
+      "pixel": 25,
+      "net": 26
+     }
+    },
+    {
+     "map": "grassland-1059",
+     "theme": "grassland",
+     "trip": 0,
+     "start": [
+      27,
+      54
+     ],
+     "goal": [
+      83,
+      44
+     ],
+     "optimal": 94.251132,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.086642,
+      "truth": 0.001239,
+      "colour": 0.106834,
+      "pixel": 0.089562,
+      "net": 0.061652
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 59,
+      "colour": 60,
+      "pixel": 59,
+      "net": 65
+     },
+     "seen": {
+      "truth": 1950,
+      "colour": 2687,
+      "pixel": 1761,
+      "net": 2332
+     },
+     "turned": {
+      "pixel": 29,
+      "net": 32
+     }
+    },
+    {
+     "map": "grassland-1059",
+     "theme": "grassland",
+     "trip": 1,
+     "start": [
+      90,
+      69
+     ],
+     "goal": [
+      61,
+      21
+     ],
+     "optimal": 80.475367,
+     "extra": {
+      "map": 0.008409,
+      "blind": 0.037361,
+      "truth": 0.00841,
+      "colour": 0.019799,
+      "pixel": 0.011762,
+      "net": 0.008468
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 57,
+      "colour": 53,
+      "pixel": 53,
+      "net": 57
+     },
+     "seen": {
+      "truth": 2703,
+      "colour": 3381,
+      "pixel": 1738,
+      "net": 1865
+     },
+     "turned": {
+      "pixel": 26,
+      "net": 28
+     }
+    },
+    {
+     "map": "grassland-1069",
+     "theme": "grassland",
+     "trip": 0,
+     "start": [
+      62,
+      16
+     ],
+     "goal": [
+      23,
+      36
+     ],
+     "optimal": 65.570062,
+     "extra": {
+      "map": 0.02835,
+      "blind": 0.202099,
+      "truth": 0.033638,
+      "colour": 0.205523,
+      "pixel": 0.0,
+      "net": 0.02835
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 45,
+      "colour": 44,
+      "pixel": 43,
+      "net": 45
+     },
+     "seen": {
+      "truth": 3080,
+      "colour": 3619,
+      "pixel": 1660,
+      "net": 1807
+     },
+     "turned": {
+      "pixel": 21,
+      "net": 22
+     }
+    },
+    {
+     "map": "grassland-1069",
+     "theme": "grassland",
+     "trip": 1,
+     "start": [
+      86,
+      79
+     ],
+     "goal": [
+      73,
+      32
+     ],
+     "optimal": 73.348126,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.017725,
+      "truth": 0.0,
+      "colour": 0.005708,
+      "pixel": 0.0,
+      "net": 0.033948
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 48,
+      "colour": 48,
+      "pixel": 48,
+      "net": 48
+     },
+     "seen": {
+      "truth": 1589,
+      "colour": 1966,
+      "pixel": 1416,
+      "net": 1485
+     },
+     "turned": {
+      "pixel": 24,
+      "net": 24
+     }
+    },
+    {
+     "map": "grassland-1079",
+     "theme": "grassland",
+     "trip": 0,
+     "start": [
+      13,
+      70
+     ],
+     "goal": [
+      43,
+      36
+     ],
+     "optimal": 92.958902,
+     "extra": {
+      "map": 0.015474,
+      "blind": 0.069341,
+      "truth": 0.062059,
+      "colour": 0.057912,
+      "pixel": 0.071433,
+      "net": 0.084202
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 43,
+      "colour": 43,
+      "pixel": 44,
+      "net": 45
+     },
+     "seen": {
+      "truth": 2837,
+      "colour": 3329,
+      "pixel": 1506,
+      "net": 1627
+     },
+     "turned": {
+      "pixel": 22,
+      "net": 22
+     }
+    },
+    {
+     "map": "grassland-1079",
+     "theme": "grassland",
+     "trip": 1,
+     "start": [
+      47,
+      10
+     ],
+     "goal": [
+      69,
+      61
+     ],
+     "optimal": 94.282621,
+     "extra": {
+      "map": 0.043981,
+      "blind": 0.002088,
+      "truth": 0.011309,
+      "colour": 0.015607,
+      "pixel": 0.08255,
+      "net": 0.01605
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 52,
+      "colour": 52,
+      "pixel": 54,
+      "net": 52
+     },
+     "seen": {
+      "truth": 3513,
+      "colour": 4009,
+      "pixel": 2016,
+      "net": 1848
+     },
+     "turned": {
+      "pixel": 27,
+      "net": 26
+     }
+    },
+    {
+     "map": "grassland-1089",
+     "theme": "grassland",
+     "trip": 0,
+     "start": [
+      78,
+      28
+     ],
+     "goal": [
+      38,
+      42
+     ],
+     "optimal": 79.878826,
+     "extra": {
+      "map": 0.017806,
+      "blind": 0.059055,
+      "truth": 0.063802,
+      "colour": 0.065996,
+      "pixel": 0.078252,
+      "net": 0.002079
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 42,
+      "colour": 40,
+      "pixel": 40,
+      "net": 40
+     },
+     "seen": {
+      "truth": 1617,
+      "colour": 1521,
+      "pixel": 1152,
+      "net": 1423
+     },
+     "turned": {
+      "pixel": 20,
+      "net": 20
+     }
+    },
+    {
+     "map": "grassland-1089",
+     "theme": "grassland",
+     "trip": 1,
+     "start": [
+      56,
+      55
+     ],
+     "goal": [
+      84,
+      24
+     ],
+     "optimal": 60.689232,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.256812,
+      "truth": 0.023458,
+      "colour": 0.378438,
+      "pixel": 0.295155,
+      "net": 0.005489
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 46,
+      "colour": 42,
+      "pixel": 41,
+      "net": 47
+     },
+     "seen": {
+      "truth": 1837,
+      "colour": 2244,
+      "pixel": 1623,
+      "net": 1716
+     },
+     "turned": {
+      "pixel": 20,
+      "net": 23
+     }
+    },
+    {
+     "map": "grassland-1099",
+     "theme": "grassland",
+     "trip": 0,
+     "start": [
+      89,
+      7
+     ],
+     "goal": [
+      71,
+      49
+     ],
+     "optimal": 54.452832,
+     "extra": {
+      "map": 0.002905,
+      "blind": 0.010269,
+      "truth": 0.024741,
+      "colour": 0.051087,
+      "pixel": 0.037269,
+      "net": 0.037526
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 42,
+      "colour": 43,
+      "pixel": 42,
+      "net": 42
+     },
+     "seen": {
+      "truth": 2016,
+      "colour": 2599,
+      "pixel": 1445,
+      "net": 1537
+     },
+     "turned": {
+      "pixel": 21,
+      "net": 21
+     }
+    },
+    {
+     "map": "grassland-1099",
+     "theme": "grassland",
+     "trip": 1,
+     "start": [
+      68,
+      31
+     ],
+     "goal": [
+      39,
+      66
+     ],
+     "optimal": 68.138411,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.115229,
+      "truth": 0.043048,
+      "colour": 0.232994,
+      "pixel": 0.002694,
+      "net": 0.000947
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 43,
+      "colour": 40,
+      "pixel": 39,
+      "net": 39
+     },
+     "seen": {
+      "truth": 2323,
+      "colour": 3171,
+      "pixel": 1575,
+      "net": 1746
+     },
+     "turned": {
+      "pixel": 19,
+      "net": 19
+     }
+    },
+    {
+     "map": "grassland-1109",
+     "theme": "grassland",
+     "trip": 0,
+     "start": [
+      81,
+      91
+     ],
+     "goal": [
+      38,
+      90
+     ],
+     "optimal": 84.841292,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.0,
+      "truth": 0.004871,
+      "colour": 0.002859,
+      "pixel": 0.006947,
+      "net": 0.017991
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 43,
+      "colour": 43,
+      "pixel": 43,
+      "net": 43
+     },
+     "seen": {
+      "truth": 1338,
+      "colour": 1948,
+      "pixel": 765,
+      "net": 820
+     },
+     "turned": {
+      "pixel": 21,
+      "net": 21
+     }
+    },
+    {
+     "map": "grassland-1109",
+     "theme": "grassland",
+     "trip": 1,
+     "start": [
+      23,
+      87
+     ],
+     "goal": [
+      74,
+      65
+     ],
+     "optimal": 75.23865,
+     "extra": {
+      "map": 0.01495,
+      "blind": 0.236207,
+      "truth": 0.000162,
+      "colour": 0.000251,
+      "pixel": 0.0,
+      "net": 0.003337
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 51,
+      "colour": 52,
+      "pixel": 51,
+      "net": 51
+     },
+     "seen": {
+      "truth": 2254,
+      "colour": 2622,
+      "pixel": 1829,
+      "net": 1858
+     },
+     "turned": {
+      "pixel": 25,
+      "net": 25
+     }
+    },
+    {
+     "map": "grassland-1119",
+     "theme": "grassland",
+     "trip": 0,
+     "start": [
+      9,
+      52
+     ],
+     "goal": [
+      58,
+      89
+     ],
+     "optimal": 78.321287,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.025998,
+      "truth": 0.004185,
+      "colour": 0.02798,
+      "pixel": 0.007582,
+      "net": 0.001016
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 55,
+      "colour": 55,
+      "pixel": 56,
+      "net": 55
+     },
+     "seen": {
+      "truth": 2340,
+      "colour": 2611,
+      "pixel": 1866,
+      "net": 1874
+     },
+     "turned": {
+      "pixel": 28,
+      "net": 27
+     }
+    },
+    {
+     "map": "grassland-1119",
+     "theme": "grassland",
+     "trip": 1,
+     "start": [
+      24,
+      53
+     ],
+     "goal": [
+      69,
+      16
+     ],
+     "optimal": 75.855181,
+     "extra": {
+      "map": 0.005468,
+      "blind": 0.22914,
+      "truth": 0.170569,
+      "colour": 0.274557,
+      "pixel": 0.0,
+      "net": 0.174482
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 53,
+      "colour": 47,
+      "pixel": 53,
+      "net": 52
+     },
+     "seen": {
+      "truth": 2041,
+      "colour": 2268,
+      "pixel": 1493,
+      "net": 1609
+     },
+     "turned": {
+      "pixel": 26,
+      "net": 26
+     }
+    },
+    {
+     "map": "grassland-1129",
+     "theme": "grassland",
+     "trip": 0,
+     "start": [
+      90,
+      85
+     ],
+     "goal": [
+      55,
+      54
+     ],
+     "optimal": 85.127353,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.068326,
+      "truth": 0.00418,
+      "colour": 0.098441,
+      "pixel": 0.019425,
+      "net": 0.00418
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 41,
+      "colour": 37,
+      "pixel": 40,
+      "net": 41
+     },
+     "seen": {
+      "truth": 1992,
+      "colour": 2280,
+      "pixel": 1379,
+      "net": 1578
+     },
+     "turned": {
+      "pixel": 20,
+      "net": 20
+     }
+    },
+    {
+     "map": "grassland-1129",
+     "theme": "grassland",
+     "trip": 1,
+     "start": [
+      85,
+      47
+     ],
+     "goal": [
+      77,
+      93
+     ],
+     "optimal": 74.900979,
+     "extra": {
+      "map": 0.022537,
+      "blind": 0.048668,
+      "truth": 0.043236,
+      "colour": 0.043236,
+      "pixel": 0.040347,
+      "net": 0.040336
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 46,
+      "colour": 46,
+      "pixel": 49,
+      "net": 49
+     },
+     "seen": {
+      "truth": 1551,
+      "colour": 1707,
+      "pixel": 1314,
+      "net": 1591
+     },
+     "turned": {
+      "pixel": 24,
+      "net": 24
+     }
+    },
+    {
+     "map": "grassland-1139",
+     "theme": "grassland",
+     "trip": 0,
+     "start": [
+      50,
+      72
+     ],
+     "goal": [
+      53,
+      31
+     ],
+     "optimal": 93.76904,
+     "extra": {
+      "map": 0.005077,
+      "blind": 0.005752,
+      "truth": 0.009638,
+      "colour": 0.02971,
+      "pixel": 0.024937,
+      "net": 0.093508
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 41,
+      "colour": 41,
+      "pixel": 41,
+      "net": 43
+     },
+     "seen": {
+      "truth": 1424,
+      "colour": 1630,
+      "pixel": 1378,
+      "net": 1439
+     },
+     "turned": {
+      "pixel": 20,
+      "net": 21
+     }
+    },
+    {
+     "map": "grassland-1139",
+     "theme": "grassland",
+     "trip": 1,
+     "start": [
+      93,
+      40
+     ],
+     "goal": [
+      39,
+      26
+     ],
+     "optimal": 126.121838,
+     "extra": {
+      "map": 0.023394,
+      "blind": 0.105505,
+      "truth": 0.032986,
+      "colour": 0.099954,
+      "pixel": 0.13602,
+      "net": 0.075426
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 54,
+      "colour": 54,
+      "pixel": 54,
+      "net": 54
+     },
+     "seen": {
+      "truth": 2466,
+      "colour": 2997,
+      "pixel": 1677,
+      "net": 1711
+     },
+     "turned": {
+      "pixel": 27,
+      "net": 27
+     }
+    },
+    {
+     "map": "grassland-1149",
+     "theme": "grassland",
+     "trip": 0,
+     "start": [
+      23,
+      53
+     ],
+     "goal": [
+      50,
+      86
+     ],
+     "optimal": 71.155728,
+     "extra": {
+      "map": 0.005733,
+      "blind": 0.005733,
+      "truth": 0.005733,
+      "colour": 0.043043,
+      "pixel": 0.040776,
+      "net": 0.016002
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 37,
+      "colour": 39,
+      "pixel": 39,
+      "net": 39
+     },
+     "seen": {
+      "truth": 1933,
+      "colour": 3302,
+      "pixel": 1172,
+      "net": 1351
+     },
+     "turned": {
+      "pixel": 19,
+      "net": 19
+     }
+    },
+    {
+     "map": "grassland-1149",
+     "theme": "grassland",
+     "trip": 1,
+     "start": [
+      26,
+      12
+     ],
+     "goal": [
+      36,
+      75
+     ],
+     "optimal": 112.550471,
+     "extra": {
+      "map": 0.000973,
+      "blind": 0.081692,
+      "truth": 0.000986,
+      "colour": 0.12927,
+      "pixel": 0.085235,
+      "net": 0.12196
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 67,
+      "colour": 63,
+      "pixel": 63,
+      "net": 66
+     },
+     "seen": {
+      "truth": 3754,
+      "colour": 3456,
+      "pixel": 1806,
+      "net": 1960
+     },
+     "turned": {
+      "pixel": 31,
+      "net": 33
+     }
+    },
+    {
+     "map": "desert-1009",
+     "theme": "desert",
+     "trip": 0,
+     "start": [
+      29,
+      17
+     ],
+     "goal": [
+      59,
+      49
+     ],
+     "optimal": 54.604595,
+     "extra": {
+      "map": 0.006423,
+      "blind": 0.03224,
+      "truth": 0.006272,
+      "colour": 0.006369,
+      "pixel": 0.041019,
+      "net": 0.012892
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 38,
+      "colour": 38,
+      "pixel": 38,
+      "net": 39
+     },
+     "seen": {
+      "truth": 2752,
+      "colour": 3010,
+      "pixel": 1607,
+      "net": 1916
+     },
+     "turned": {
+      "pixel": 19,
+      "net": 19
+     }
+    },
+    {
+     "map": "desert-1009",
+     "theme": "desert",
+     "trip": 1,
+     "start": [
+      95,
+      48
+     ],
+     "goal": [
+      56,
+      35
+     ],
+     "optimal": 49.425949,
+     "extra": {
+      "map": 0.0,
+      "blind": 4.2e-05,
+      "truth": 0.000121,
+      "colour": 0.000155,
+      "pixel": 0.00019,
+      "net": 0.000121
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 39,
+      "colour": 39,
+      "pixel": 39,
+      "net": 39
+     },
+     "seen": {
+      "truth": 2046,
+      "colour": 2311,
+      "pixel": 1021,
+      "net": 1251
+     },
+     "turned": {
+      "pixel": 19,
+      "net": 19
+     }
+    },
+    {
+     "map": "desert-1019",
+     "theme": "desert",
+     "trip": 0,
+     "start": [
+      73,
+      76
+     ],
+     "goal": [
+      32,
+      79
+     ],
+     "optimal": 78.660497,
+     "extra": {
+      "map": 0.036725,
+      "blind": 0.12435,
+      "truth": 0.024389,
+      "colour": 0.036725,
+      "pixel": 0.042108,
+      "net": 0.097086
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 48,
+      "colour": 51,
+      "pixel": 49,
+      "net": 52
+     },
+     "seen": {
+      "truth": 2590,
+      "colour": 2898,
+      "pixel": 1446,
+      "net": 1599
+     },
+     "turned": {
+      "pixel": 24,
+      "net": 26
+     }
+    },
+    {
+     "map": "desert-1019",
+     "theme": "desert",
+     "trip": 1,
+     "start": [
+      29,
+      41
+     ],
+     "goal": [
+      83,
+      5
+     ],
+     "optimal": 108.823069,
+     "extra": {
+      "map": 0.01591,
+      "blind": 0.146587,
+      "truth": 0.01264,
+      "colour": 0.029018,
+      "pixel": 0.013238,
+      "net": 0.018164
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 58,
+      "colour": 60,
+      "pixel": 58,
+      "net": 59
+     },
+     "seen": {
+      "truth": 2633,
+      "colour": 3136,
+      "pixel": 2152,
+      "net": 2397
+     },
+     "turned": {
+      "pixel": 29,
+      "net": 29
+     }
+    },
+    {
+     "map": "desert-1029",
+     "theme": "desert",
+     "trip": 0,
+     "start": [
+      76,
+      90
+     ],
+     "goal": [
+      42,
+      52
+     ],
+     "optimal": 87.453184,
+     "extra": {
+      "map": 0.000497,
+      "blind": 0.101767,
+      "truth": 0.005926,
+      "colour": 0.009658,
+      "pixel": 0.013851,
+      "net": 0.022285
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 52,
+      "colour": 52,
+      "pixel": 53,
+      "net": 52
+     },
+     "seen": {
+      "truth": 3401,
+      "colour": 3862,
+      "pixel": 1670,
+      "net": 1747
+     },
+     "turned": {
+      "pixel": 26,
+      "net": 26
+     }
+    },
+    {
+     "map": "desert-1029",
+     "theme": "desert",
+     "trip": 1,
+     "start": [
+      36,
+      86
+     ],
+     "goal": [
+      88,
+      76
+     ],
+     "optimal": 86.421879,
+     "extra": {
+      "map": 0.004424,
+      "blind": 0.052471,
+      "truth": 0.015694,
+      "colour": 0.004424,
+      "pixel": 0.033341,
+      "net": 0.012791
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 57,
+      "colour": 57,
+      "pixel": 56,
+      "net": 56
+     },
+     "seen": {
+      "truth": 3136,
+      "colour": 3345,
+      "pixel": 2088,
+      "net": 2238
+     },
+     "turned": {
+      "pixel": 28,
+      "net": 28
+     }
+    },
+    {
+     "map": "desert-1039",
+     "theme": "desert",
+     "trip": 0,
+     "start": [
+      58,
+      89
+     ],
+     "goal": [
+      2,
+      76
+     ],
+     "optimal": 91.169761,
+     "extra": {
+      "map": 0.011191,
+      "blind": 0.003883,
+      "truth": 0.0,
+      "colour": 0.000337,
+      "pixel": 0.007973,
+      "net": 0.007969
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 60,
+      "colour": 60,
+      "pixel": 58,
+      "net": 58
+     },
+     "seen": {
+      "truth": 1795,
+      "colour": 1719,
+      "pixel": 1426,
+      "net": 1583
+     },
+     "turned": {
+      "pixel": 29,
+      "net": 29
+     }
+    },
+    {
+     "map": "desert-1039",
+     "theme": "desert",
+     "trip": 1,
+     "start": [
+      63,
+      5
+     ],
+     "goal": [
+      65,
+      48
+     ],
+     "optimal": 57.749206,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.082837,
+      "truth": 0.023544,
+      "colour": 0.185901,
+      "pixel": 0.098978,
+      "net": 0.112535
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 43,
+      "colour": 43,
+      "pixel": 43,
+      "net": 44
+     },
+     "seen": {
+      "truth": 2647,
+      "colour": 2882,
+      "pixel": 1616,
+      "net": 1896
+     },
+     "turned": {
+      "pixel": 21,
+      "net": 22
+     }
+    },
+    {
+     "map": "desert-1049",
+     "theme": "desert",
+     "trip": 0,
+     "start": [
+      33,
+      93
+     ],
+     "goal": [
+      61,
+      35
+     ],
+     "optimal": 87.930392,
+     "extra": {
+      "map": 0.08144,
+      "blind": 0.05048,
+      "truth": 0.081429,
+      "colour": 0.001061,
+      "pixel": 0.007197,
+      "net": 0.002127
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 61,
+      "colour": 62,
+      "pixel": 62,
+      "net": 62
+     },
+     "seen": {
+      "truth": 3685,
+      "colour": 3876,
+      "pixel": 2190,
+      "net": 2273
+     },
+     "turned": {
+      "pixel": 31,
+      "net": 31
+     }
+    },
+    {
+     "map": "desert-1049",
+     "theme": "desert",
+     "trip": 1,
+     "start": [
+      63,
+      36
+     ],
+     "goal": [
+      17,
+      51
+     ],
+     "optimal": 92.945685,
+     "extra": {
+      "map": 0.007983,
+      "blind": 0.237008,
+      "truth": 0.038346,
+      "colour": 0.007999,
+      "pixel": 0.184348,
+      "net": 0.050402
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 56,
+      "colour": 60,
+      "pixel": 49,
+      "net": 56
+     },
+     "seen": {
+      "truth": 3392,
+      "colour": 3480,
+      "pixel": 1822,
+      "net": 2361
+     },
+     "turned": {
+      "pixel": 24,
+      "net": 28
+     }
+    },
+    {
+     "map": "desert-1059",
+     "theme": "desert",
+     "trip": 0,
+     "start": [
+      36,
+      31
+     ],
+     "goal": [
+      60,
+      79
+     ],
+     "optimal": 86.963998,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.017843,
+      "truth": 0.0,
+      "colour": 0.000547,
+      "pixel": 0.000105,
+      "net": 0.000536
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 48,
+      "colour": 48,
+      "pixel": 48,
+      "net": 48
+     },
+     "seen": {
+      "truth": 2388,
+      "colour": 2796,
+      "pixel": 1675,
+      "net": 1940
+     },
+     "turned": {
+      "pixel": 24,
+      "net": 24
+     }
+    },
+    {
+     "map": "desert-1059",
+     "theme": "desert",
+     "trip": 1,
+     "start": [
+      70,
+      74
+     ],
+     "goal": [
+      15,
+      57
+     ],
+     "optimal": 127.526804,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.033665,
+      "truth": 0.005477,
+      "colour": 0.031156,
+      "pixel": 0.031909,
+      "net": 0.02678
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 59,
+      "colour": 59,
+      "pixel": 59,
+      "net": 59
+     },
+     "seen": {
+      "truth": 3599,
+      "colour": 4317,
+      "pixel": 1988,
+      "net": 2211
+     },
+     "turned": {
+      "pixel": 29,
+      "net": 29
+     }
+    },
+    {
+     "map": "desert-1069",
+     "theme": "desert",
+     "trip": 0,
+     "start": [
+      60,
+      79
+     ],
+     "goal": [
+      60,
+      22
+     ],
+     "optimal": 79.176268,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.436706,
+      "truth": 0.01489,
+      "colour": 0.000703,
+      "pixel": 0.030537,
+      "net": 0.010207
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 59,
+      "colour": 58,
+      "pixel": 59,
+      "net": 58
+     },
+     "seen": {
+      "truth": 3384,
+      "colour": 3978,
+      "pixel": 2159,
+      "net": 2414
+     },
+     "turned": {
+      "pixel": 29,
+      "net": 29
+     }
+    },
+    {
+     "map": "desert-1069",
+     "theme": "desert",
+     "trip": 1,
+     "start": [
+      81,
+      66
+     ],
+     "goal": [
+      14,
+      77
+     ],
+     "optimal": 109.666725,
+     "extra": {
+      "map": 0.010807,
+      "blind": 0.048219,
+      "truth": 0.030334,
+      "colour": 0.010828,
+      "pixel": 0.01512,
+      "net": 0.03093
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 75,
+      "colour": 74,
+      "pixel": 73,
+      "net": 75
+     },
+     "seen": {
+      "truth": 2720,
+      "colour": 3102,
+      "pixel": 2394,
+      "net": 2510
+     },
+     "turned": {
+      "pixel": 36,
+      "net": 37
+     }
+    },
+    {
+     "map": "desert-1079",
+     "theme": "desert",
+     "trip": 0,
+     "start": [
+      94,
+      55
+     ],
+     "goal": [
+      50,
+      1
+     ],
+     "optimal": 109.048819,
+     "extra": {
+      "map": 0.001636,
+      "blind": 0.150638,
+      "truth": 0.001636,
+      "colour": 0.001875,
+      "pixel": 0.056373,
+      "net": 0.073676
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 66,
+      "colour": 66,
+      "pixel": 75,
+      "net": 76
+     },
+     "seen": {
+      "truth": 3187,
+      "colour": 3538,
+      "pixel": 2278,
+      "net": 2422
+     },
+     "turned": {
+      "pixel": 37,
+      "net": 38
+     }
+    },
+    {
+     "map": "desert-1079",
+     "theme": "desert",
+     "trip": 1,
+     "start": [
+      38,
+      6
+     ],
+     "goal": [
+      79,
+      0
+     ],
+     "optimal": 49.464399,
+     "extra": {
+      "map": 0.0,
+      "blind": 3.9e-05,
+      "truth": 0.0,
+      "colour": 0.002536,
+      "pixel": 0.0,
+      "net": 0.0
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 41,
+      "colour": 41,
+      "pixel": 41,
+      "net": 41
+     },
+     "seen": {
+      "truth": 829,
+      "colour": 922,
+      "pixel": 815,
+      "net": 852
+     },
+     "turned": {
+      "pixel": 20,
+      "net": 20
+     }
+    },
+    {
+     "map": "desert-1089",
+     "theme": "desert",
+     "trip": 0,
+     "start": [
+      93,
+      25
+     ],
+     "goal": [
+      30,
+      3
+     ],
+     "optimal": 105.168895,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.013751,
+      "truth": 0.004405,
+      "colour": 0.003025,
+      "pixel": 0.00743,
+      "net": 0.006405
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 64,
+      "colour": 63,
+      "pixel": 63,
+      "net": 64
+     },
+     "seen": {
+      "truth": 2148,
+      "colour": 2330,
+      "pixel": 1611,
+      "net": 1654
+     },
+     "turned": {
+      "pixel": 31,
+      "net": 32
+     }
+    },
+    {
+     "map": "desert-1089",
+     "theme": "desert",
+     "trip": 1,
+     "start": [
+      94,
+      85
+     ],
+     "goal": [
+      57,
+      57
+     ],
+     "optimal": 71.934011,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.062172,
+      "truth": 0.004873,
+      "colour": 0.015098,
+      "pixel": 0.020377,
+      "net": 0.016197
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 53,
+      "colour": 53,
+      "pixel": 52,
+      "net": 52
+     },
+     "seen": {
+      "truth": 3645,
+      "colour": 4067,
+      "pixel": 1544,
+      "net": 1728
+     },
+     "turned": {
+      "pixel": 26,
+      "net": 26
+     }
+    },
+    {
+     "map": "desert-1099",
+     "theme": "desert",
+     "trip": 0,
+     "start": [
+      14,
+      23
+     ],
+     "goal": [
+      56,
+      71
+     ],
+     "optimal": 111.02074,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.029892,
+      "truth": 0.000385,
+      "colour": 0.002836,
+      "pixel": 0.030352,
+      "net": 0.030352
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 63,
+      "colour": 64,
+      "pixel": 68,
+      "net": 68
+     },
+     "seen": {
+      "truth": 3844,
+      "colour": 4483,
+      "pixel": 2626,
+      "net": 2778
+     },
+     "turned": {
+      "pixel": 34,
+      "net": 34
+     }
+    },
+    {
+     "map": "desert-1099",
+     "theme": "desert",
+     "trip": 1,
+     "start": [
+      73,
+      92
+     ],
+     "goal": [
+      23,
+      94
+     ],
+     "optimal": 67.559993,
+     "extra": {
+      "map": 0.000966,
+      "blind": 0.002222,
+      "truth": 0.0,
+      "colour": 0.002376,
+      "pixel": 9.8e-05,
+      "net": 9.8e-05
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 50,
+      "colour": 50,
+      "pixel": 50,
+      "net": 50
+     },
+     "seen": {
+      "truth": 1555,
+      "colour": 1706,
+      "pixel": 1140,
+      "net": 1174
+     },
+     "turned": {
+      "pixel": 25,
+      "net": 25
+     }
+    },
+    {
+     "map": "desert-1109",
+     "theme": "desert",
+     "trip": 0,
+     "start": [
+      12,
+      41
+     ],
+     "goal": [
+      51,
+      84
+     ],
+     "optimal": 87.762003,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.048637,
+      "truth": 0.001585,
+      "colour": 9e-06,
+      "pixel": 0.000626,
+      "net": 0.000626
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 47,
+      "colour": 47,
+      "pixel": 47,
+      "net": 47
+     },
+     "seen": {
+      "truth": 2726,
+      "colour": 3198,
+      "pixel": 1613,
+      "net": 1815
+     },
+     "turned": {
+      "pixel": 23,
+      "net": 23
+     }
+    },
+    {
+     "map": "desert-1109",
+     "theme": "desert",
+     "trip": 1,
+     "start": [
+      60,
+      59
+     ],
+     "goal": [
+      7,
+      74
+     ],
+     "optimal": 104.397005,
+     "extra": {
+      "map": 0.001475,
+      "blind": 0.098038,
+      "truth": 0.067337,
+      "colour": 0.053755,
+      "pixel": 0.074757,
+      "net": 0.082758
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 66,
+      "colour": 65,
+      "pixel": 67,
+      "net": 67
+     },
+     "seen": {
+      "truth": 2790,
+      "colour": 3151,
+      "pixel": 2345,
+      "net": 2597
+     },
+     "turned": {
+      "pixel": 33,
+      "net": 33
+     }
+    },
+    {
+     "map": "desert-1119",
+     "theme": "desert",
+     "trip": 0,
+     "start": [
+      56,
+      41
+     ],
+     "goal": [
+      46,
+      0
+     ],
+     "optimal": 57.854397,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.0,
+      "truth": 8e-05,
+      "colour": 0.0,
+      "pixel": 0.004694,
+      "net": 0.0
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 41,
+      "colour": 41,
+      "pixel": 41,
+      "net": 41
+     },
+     "seen": {
+      "truth": 1272,
+      "colour": 1396,
+      "pixel": 903,
+      "net": 958
+     },
+     "turned": {
+      "pixel": 20,
+      "net": 20
+     }
+    },
+    {
+     "map": "desert-1119",
+     "theme": "desert",
+     "trip": 1,
+     "start": [
+      39,
+      6
+     ],
+     "goal": [
+      27,
+      59
+     ],
+     "optimal": 81.828757,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.071236,
+      "truth": 0.0,
+      "colour": 0.025988,
+      "pixel": 0.008829,
+      "net": 9.2e-05
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 55,
+      "colour": 54,
+      "pixel": 54,
+      "net": 55
+     },
+     "seen": {
+      "truth": 1958,
+      "colour": 2226,
+      "pixel": 1780,
+      "net": 1905
+     },
+     "turned": {
+      "pixel": 27,
+      "net": 27
+     }
+    },
+    {
+     "map": "desert-1129",
+     "theme": "desert",
+     "trip": 0,
+     "start": [
+      61,
+      20
+     ],
+     "goal": [
+      4,
+      51
+     ],
+     "optimal": 100.521325,
+     "extra": {
+      "map": 0.002273,
+      "blind": 0.120499,
+      "truth": 0.013624,
+      "colour": 0.079515,
+      "pixel": 0.004692,
+      "net": 0.002913
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 64,
+      "colour": 63,
+      "pixel": 65,
+      "net": 65
+     },
+     "seen": {
+      "truth": 1953,
+      "colour": 2184,
+      "pixel": 1588,
+      "net": 1812
+     },
+     "turned": {
+      "pixel": 32,
+      "net": 32
+     }
+    },
+    {
+     "map": "desert-1129",
+     "theme": "desert",
+     "trip": 1,
+     "start": [
+      35,
+      64
+     ],
+     "goal": [
+      92,
+      37
+     ],
+     "optimal": 111.306827,
+     "extra": {
+      "map": 1.8e-05,
+      "blind": 0.04128,
+      "truth": 0.005195,
+      "colour": 0.016424,
+      "pixel": 0.10199,
+      "net": 0.017589
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 61,
+      "colour": 59,
+      "pixel": 62,
+      "net": 59
+     },
+     "seen": {
+      "truth": 2221,
+      "colour": 2180,
+      "pixel": 1678,
+      "net": 1723
+     },
+     "turned": {
+      "pixel": 31,
+      "net": 29
+     }
+    },
+    {
+     "map": "desert-1139",
+     "theme": "desert",
+     "trip": 0,
+     "start": [
+      39,
+      24
+     ],
+     "goal": [
+      21,
+      61
+     ],
+     "optimal": 54.075653,
+     "extra": {
+      "map": 0.016991,
+      "blind": 0.06235,
+      "truth": 0.000225,
+      "colour": 0.016991,
+      "pixel": 0.020565,
+      "net": 0.008779
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 38,
+      "colour": 38,
+      "pixel": 38,
+      "net": 37
+     },
+     "seen": {
+      "truth": 2265,
+      "colour": 2537,
+      "pixel": 1350,
+      "net": 1422
+     },
+     "turned": {
+      "pixel": 19,
+      "net": 18
+     }
+    },
+    {
+     "map": "desert-1139",
+     "theme": "desert",
+     "trip": 1,
+     "start": [
+      93,
+      35
+     ],
+     "goal": [
+      58,
+      72
+     ],
+     "optimal": 102.114674,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.110804,
+      "truth": 5e-06,
+      "colour": 5e-06,
+      "pixel": 4.4e-05,
+      "net": 0.037708
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 62,
+      "colour": 62,
+      "pixel": 62,
+      "net": 59
+     },
+     "seen": {
+      "truth": 2769,
+      "colour": 2967,
+      "pixel": 1982,
+      "net": 2121
+     },
+     "turned": {
+      "pixel": 31,
+      "net": 29
+     }
+    },
+    {
+     "map": "desert-1149",
+     "theme": "desert",
+     "trip": 0,
+     "start": [
+      3,
+      41
+     ],
+     "goal": [
+      47,
+      44
+     ],
+     "optimal": 61.336592,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.068655,
+      "truth": 9.1e-05,
+      "colour": 8.9e-05,
+      "pixel": 0.017084,
+      "net": 0.076538
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 44,
+      "colour": 44,
+      "pixel": 44,
+      "net": 44
+     },
+     "seen": {
+      "truth": 3491,
+      "colour": 3897,
+      "pixel": 1735,
+      "net": 1893
+     },
+     "turned": {
+      "pixel": 22,
+      "net": 22
+     }
+    },
+    {
+     "map": "desert-1149",
+     "theme": "desert",
+     "trip": 1,
+     "start": [
+      58,
+      58
+     ],
+     "goal": [
+      46,
+      6
+     ],
+     "optimal": 70.86476,
+     "extra": {
+      "map": 0.007107,
+      "blind": 0.021915,
+      "truth": 0.002525,
+      "colour": 0.002542,
+      "pixel": 0.008405,
+      "net": 0.001605
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 53,
+      "colour": 53,
+      "pixel": 53,
+      "net": 53
+     },
+     "seen": {
+      "truth": 1709,
+      "colour": 1846,
+      "pixel": 1522,
+      "net": 1653
+     },
+     "turned": {
+      "pixel": 26,
+      "net": 26
+     }
+    },
+    {
+     "map": "island-1009",
+     "theme": "island",
+     "trip": 0,
+     "start": [
+      78,
+      50
+     ],
+     "goal": [
+      25,
+      52
+     ],
+     "optimal": 73.198871,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.00106,
+      "truth": 0.0,
+      "colour": 0.013111,
+      "pixel": 0.002363,
+      "net": 0.002428
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 53,
+      "colour": 53,
+      "pixel": 53,
+      "net": 53
+     },
+     "seen": {
+      "truth": 1844,
+      "colour": 1858,
+      "pixel": 1661,
+      "net": 1872
+     },
+     "turned": {
+      "pixel": 26,
+      "net": 26
+     }
+    },
+    {
+     "map": "island-1009",
+     "theme": "island",
+     "trip": 1,
+     "start": [
+      60,
+      82
+     ],
+     "goal": [
+      54,
+      32
+     ],
+     "optimal": 74.505733,
+     "extra": {
+      "map": 0.009443,
+      "blind": 0.1777,
+      "truth": 0.058771,
+      "colour": 0.127981,
+      "pixel": 0.08576,
+      "net": 0.143386
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 51,
+      "colour": 52,
+      "pixel": 50,
+      "net": 52
+     },
+     "seen": {
+      "truth": 1433,
+      "colour": 1415,
+      "pixel": 1314,
+      "net": 1412
+     },
+     "turned": {
+      "pixel": 25,
+      "net": 26
+     }
+    },
+    {
+     "map": "island-1019",
+     "theme": "island",
+     "trip": 0,
+     "start": [
+      5,
+      50
+     ],
+     "goal": [
+      42,
+      13
+     ],
+     "optimal": 84.019685,
+     "extra": {
+      "map": 0.00063,
+      "blind": 0.27909,
+      "truth": 0.016065,
+      "colour": 0.024783,
+      "pixel": 0.016612,
+      "net": 0.020518
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 50,
+      "colour": 49,
+      "pixel": 48,
+      "net": 49
+     },
+     "seen": {
+      "truth": 1818,
+      "colour": 1631,
+      "pixel": 1257,
+      "net": 1443
+     },
+     "turned": {
+      "pixel": 24,
+      "net": 24
+     }
+    },
+    {
+     "map": "island-1019",
+     "theme": "island",
+     "trip": 1,
+     "start": [
+      19,
+      30
+     ],
+     "goal": [
+      68,
+      59
+     ],
+     "optimal": 82.586085,
+     "extra": {
+      "map": 0.003199,
+      "blind": 0.129695,
+      "truth": 0.0,
+      "colour": 0.017876,
+      "pixel": 0.026591,
+      "net": 0.017876
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 53,
+      "colour": 53,
+      "pixel": 52,
+      "net": 53
+     },
+     "seen": {
+      "truth": 1932,
+      "colour": 1919,
+      "pixel": 1633,
+      "net": 1803
+     },
+     "turned": {
+      "pixel": 26,
+      "net": 26
+     }
+    },
+    {
+     "map": "island-1029",
+     "theme": "island",
+     "trip": 0,
+     "start": [
+      66,
+      18
+     ],
+     "goal": [
+      19,
+      62
+     ],
+     "optimal": 105.322944,
+     "extra": {
+      "map": 0.005404,
+      "blind": 0.174136,
+      "truth": 0.000164,
+      "colour": 0.026403,
+      "pixel": 0.003611,
+      "net": 0.023152
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 61,
+      "colour": 64,
+      "pixel": 64,
+      "net": 60
+     },
+     "seen": {
+      "truth": 1962,
+      "colour": 2013,
+      "pixel": 1792,
+      "net": 1815
+     },
+     "turned": {
+      "pixel": 32,
+      "net": 30
+     }
+    },
+    {
+     "map": "island-1029",
+     "theme": "island",
+     "trip": 1,
+     "start": [
+      13,
+      39
+     ],
+     "goal": [
+      69,
+      50
+     ],
+     "optimal": 79.055504,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.018075,
+      "truth": 0.000359,
+      "colour": 0.004582,
+      "pixel": 0.033943,
+      "net": 0.011209
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 56,
+      "colour": 56,
+      "pixel": 56,
+      "net": 56
+     },
+     "seen": {
+      "truth": 2061,
+      "colour": 2139,
+      "pixel": 1916,
+      "net": 1835
+     },
+     "turned": {
+      "pixel": 28,
+      "net": 28
+     }
+    },
+    {
+     "map": "island-1039",
+     "theme": "island",
+     "trip": 0,
+     "start": [
+      71,
+      70
+     ],
+     "goal": [
+      61,
+      30
+     ],
+     "optimal": 58.902829,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.004901,
+      "truth": 0.001509,
+      "colour": 0.001509,
+      "pixel": 5.4e-05,
+      "net": 0.001509
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 40,
+      "colour": 40,
+      "pixel": 40,
+      "net": 40
+     },
+     "seen": {
+      "truth": 1776,
+      "colour": 1701,
+      "pixel": 1422,
+      "net": 1586
+     },
+     "turned": {
+      "pixel": 20,
+      "net": 20
+     }
+    },
+    {
+     "map": "island-1039",
+     "theme": "island",
+     "trip": 1,
+     "start": [
+      31,
+      67
+     ],
+     "goal": [
+      61,
+      40
+     ],
+     "optimal": 55.965824,
+     "extra": {
+      "map": 0.000215,
+      "blind": 0.152914,
+      "truth": 0.000215,
+      "colour": 0.005863,
+      "pixel": 0.000286,
+      "net": 0.000286
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 39,
+      "colour": 39,
+      "pixel": 39,
+      "net": 39
+     },
+     "seen": {
+      "truth": 1754,
+      "colour": 1785,
+      "pixel": 1574,
+      "net": 1711
+     },
+     "turned": {
+      "pixel": 19,
+      "net": 19
+     }
+    },
+    {
+     "map": "island-1049",
+     "theme": "island",
+     "trip": 0,
+     "start": [
+      51,
+      34
+     ],
+     "goal": [
+      24,
+      64
+     ],
+     "optimal": 48.431008,
+     "extra": {
+      "map": 0.009147,
+      "blind": 0.014199,
+      "truth": 0.001351,
+      "colour": 0.003896,
+      "pixel": 0.019058,
+      "net": 0.002444
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 32,
+      "colour": 33,
+      "pixel": 31,
+      "net": 31
+     },
+     "seen": {
+      "truth": 1096,
+      "colour": 1130,
+      "pixel": 1001,
+      "net": 1171
+     },
+     "turned": {
+      "pixel": 15,
+      "net": 15
+     }
+    },
+    {
+     "map": "island-1049",
+     "theme": "island",
+     "trip": 1,
+     "start": [
+      40,
+      25
+     ],
+     "goal": [
+      82,
+      55
+     ],
+     "optimal": 76.383228,
+     "extra": {
+      "map": 0.00655,
+      "blind": 0.245864,
+      "truth": 0.082149,
+      "colour": 0.241977,
+      "pixel": 0.254809,
+      "net": 0.085002
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 50,
+      "colour": 48,
+      "pixel": 49,
+      "net": 49
+     },
+     "seen": {
+      "truth": 1540,
+      "colour": 1337,
+      "pixel": 1171,
+      "net": 1626
+     },
+     "turned": {
+      "pixel": 24,
+      "net": 24
+     }
+    },
+    {
+     "map": "island-1059",
+     "theme": "island",
+     "trip": 0,
+     "start": [
+      67,
+      51
+     ],
+     "goal": [
+      67,
+      7
+     ],
+     "optimal": 64.755249,
+     "extra": {
+      "map": 0.02024,
+      "blind": 0.233826,
+      "truth": 0.040791,
+      "colour": 0.011712,
+      "pixel": 0.003042,
+      "net": 0.02024
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 46,
+      "colour": 46,
+      "pixel": 46,
+      "net": 47
+     },
+     "seen": {
+      "truth": 798,
+      "colour": 817,
+      "pixel": 944,
+      "net": 1154
+     },
+     "turned": {
+      "pixel": 23,
+      "net": 23
+     }
+    },
+    {
+     "map": "island-1059",
+     "theme": "island",
+     "trip": 1,
+     "start": [
+      49,
+      34
+     ],
+     "goal": [
+      86,
+      56
+     ],
+     "optimal": 53.656442,
+     "extra": {
+      "map": 0.024615,
+      "blind": 0.257042,
+      "truth": 0.009221,
+      "colour": 0.373689,
+      "pixel": 0.066152,
+      "net": 0.018271
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 45,
+      "colour": 40,
+      "pixel": 45,
+      "net": 44
+     },
+     "seen": {
+      "truth": 1365,
+      "colour": 1213,
+      "pixel": 1247,
+      "net": 1279
+     },
+     "turned": {
+      "pixel": 22,
+      "net": 22
+     }
+    },
+    {
+     "map": "island-1069",
+     "theme": "island",
+     "trip": 0,
+     "start": [
+      20,
+      34
+     ],
+     "goal": [
+      63,
+      40
+     ],
+     "optimal": 85.748884,
+     "extra": {
+      "map": 0.017698,
+      "blind": 0.051461,
+      "truth": 0.0,
+      "colour": 0.069407,
+      "pixel": 0.060638,
+      "net": 0.01079
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 44,
+      "colour": 44,
+      "pixel": 44,
+      "net": 44
+     },
+     "seen": {
+      "truth": 1595,
+      "colour": 1703,
+      "pixel": 1450,
+      "net": 1696
+     },
+     "turned": {
+      "pixel": 22,
+      "net": 22
+     }
+    },
+    {
+     "map": "island-1069",
+     "theme": "island",
+     "trip": 1,
+     "start": [
+      67,
+      42
+     ],
+     "goal": [
+      16,
+      58
+     ],
+     "optimal": 106.709616,
+     "extra": {
+      "map": 0.002203,
+      "blind": 0.093335,
+      "truth": 0.0,
+      "colour": 0.019129,
+      "pixel": 0.010518,
+      "net": 0.057572
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 52,
+      "colour": 52,
+      "pixel": 52,
+      "net": 53
+     },
+     "seen": {
+      "truth": 1648,
+      "colour": 1750,
+      "pixel": 1543,
+      "net": 1938
+     },
+     "turned": {
+      "pixel": 26,
+      "net": 26
+     }
+    },
+    {
+     "map": "island-1079",
+     "theme": "island",
+     "trip": 0,
+     "start": [
+      12,
+      63
+     ],
+     "goal": [
+      49,
+      84
+     ],
+     "optimal": 95.125299,
+     "extra": {
+      "map": 0.002207,
+      "blind": 0.154796,
+      "truth": 0.002207,
+      "colour": 0.020945,
+      "pixel": 0.006869,
+      "net": 0.007676
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 40,
+      "colour": 41,
+      "pixel": 39,
+      "net": 39
+     },
+     "seen": {
+      "truth": 1284,
+      "colour": 1369,
+      "pixel": 1231,
+      "net": 1320
+     },
+     "turned": {
+      "pixel": 19,
+      "net": 19
+     }
+    },
+    {
+     "map": "island-1079",
+     "theme": "island",
+     "trip": 1,
+     "start": [
+      54,
+      17
+     ],
+     "goal": [
+      39,
+      66
+     ],
+     "optimal": 99.544536,
+     "extra": {
+      "map": 7.6e-05,
+      "blind": 0.039105,
+      "truth": 0.021385,
+      "colour": 0.172981,
+      "pixel": 0.028295,
+      "net": 0.024602
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 50,
+      "colour": 59,
+      "pixel": 50,
+      "net": 50
+     },
+     "seen": {
+      "truth": 2444,
+      "colour": 2580,
+      "pixel": 2154,
+      "net": 2286
+     },
+     "turned": {
+      "pixel": 25,
+      "net": 25
+     }
+    },
+    {
+     "map": "island-1089",
+     "theme": "island",
+     "trip": 0,
+     "start": [
+      70,
+      83
+     ],
+     "goal": [
+      54,
+      15
+     ],
+     "optimal": 114.083053,
+     "extra": {
+      "map": 0.001668,
+      "blind": 0.089594,
+      "truth": 0.015971,
+      "colour": 0.041592,
+      "pixel": 0.026321,
+      "net": 0.025299
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 68,
+      "colour": 68,
+      "pixel": 68,
+      "net": 68
+     },
+     "seen": {
+      "truth": 1875,
+      "colour": 1985,
+      "pixel": 1681,
+      "net": 1786
+     },
+     "turned": {
+      "pixel": 34,
+      "net": 34
+     }
+    },
+    {
+     "map": "island-1089",
+     "theme": "island",
+     "trip": 1,
+     "start": [
+      44,
+      91
+     ],
+     "goal": [
+      33,
+      32
+     ],
+     "optimal": 94.366125,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.243054,
+      "truth": 0.0,
+      "colour": 0.015088,
+      "pixel": 0.010692,
+      "net": 0.01015
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 59,
+      "colour": 59,
+      "pixel": 59,
+      "net": 59
+     },
+     "seen": {
+      "truth": 1995,
+      "colour": 1984,
+      "pixel": 1785,
+      "net": 1944
+     },
+     "turned": {
+      "pixel": 29,
+      "net": 29
+     }
+    },
+    {
+     "map": "island-1099",
+     "theme": "island",
+     "trip": 0,
+     "start": [
+      13,
+      48
+     ],
+     "goal": [
+      75,
+      46
+     ],
+     "optimal": 102.675752,
+     "extra": {
+      "map": 0.005734,
+      "blind": 0.345014,
+      "truth": 0.006482,
+      "colour": 0.020733,
+      "pixel": 0.020036,
+      "net": 0.020036
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 62,
+      "colour": 62,
+      "pixel": 62,
+      "net": 62
+     },
+     "seen": {
+      "truth": 1799,
+      "colour": 1653,
+      "pixel": 1582,
+      "net": 1779
+     },
+     "turned": {
+      "pixel": 31,
+      "net": 31
+     }
+    },
+    {
+     "map": "island-1099",
+     "theme": "island",
+     "trip": 1,
+     "start": [
+      43,
+      71
+     ],
+     "goal": [
+      58,
+      15
+     ],
+     "optimal": 79.940339,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.005047,
+      "truth": 0.002614,
+      "colour": 0.005047,
+      "pixel": 0.0,
+      "net": 0.002614
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 57,
+      "colour": 57,
+      "pixel": 59,
+      "net": 57
+     },
+     "seen": {
+      "truth": 1141,
+      "colour": 1362,
+      "pixel": 1297,
+      "net": 1476
+     },
+     "turned": {
+      "pixel": 29,
+      "net": 28
+     }
+    },
+    {
+     "map": "island-1109",
+     "theme": "island",
+     "trip": 0,
+     "start": [
+      68,
+      79
+     ],
+     "goal": [
+      55,
+      35
+     ],
+     "optimal": 94.970224,
+     "extra": {
+      "map": 0.028615,
+      "blind": 0.13162,
+      "truth": 0.051391,
+      "colour": 0.033934,
+      "pixel": 0.040912,
+      "net": 0.051391
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 48,
+      "colour": 45,
+      "pixel": 45,
+      "net": 48
+     },
+     "seen": {
+      "truth": 1729,
+      "colour": 1700,
+      "pixel": 1523,
+      "net": 1662
+     },
+     "turned": {
+      "pixel": 22,
+      "net": 24
+     }
+    },
+    {
+     "map": "island-1109",
+     "theme": "island",
+     "trip": 1,
+     "start": [
+      8,
+      51
+     ],
+     "goal": [
+      57,
+      44
+     ],
+     "optimal": 107.657005,
+     "extra": {
+      "map": 0.003002,
+      "blind": 0.029632,
+      "truth": 0.0,
+      "colour": 0.01203,
+      "pixel": 0.01203,
+      "net": 0.01203
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 51,
+      "colour": 55,
+      "pixel": 55,
+      "net": 55
+     },
+     "seen": {
+      "truth": 1965,
+      "colour": 2063,
+      "pixel": 1469,
+      "net": 1576
+     },
+     "turned": {
+      "pixel": 27,
+      "net": 27
+     }
+    },
+    {
+     "map": "island-1119",
+     "theme": "island",
+     "trip": 0,
+     "start": [
+      45,
+      29
+     ],
+     "goal": [
+      85,
+      42
+     ],
+     "optimal": 56.32379,
+     "extra": {
+      "map": 0.024355,
+      "blind": 0.024663,
+      "truth": 0.024355,
+      "colour": 0.024355,
+      "pixel": 0.020123,
+      "net": 0.024355
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 41,
+      "colour": 41,
+      "pixel": 42,
+      "net": 41
+     },
+     "seen": {
+      "truth": 699,
+      "colour": 735,
+      "pixel": 844,
+      "net": 887
+     },
+     "turned": {
+      "pixel": 21,
+      "net": 20
+     }
+    },
+    {
+     "map": "island-1119",
+     "theme": "island",
+     "trip": 1,
+     "start": [
+      26,
+      30
+     ],
+     "goal": [
+      69,
+      83
+     ],
+     "optimal": 119.330877,
+     "extra": {
+      "map": 0.00036,
+      "blind": 0.314132,
+      "truth": 0.029082,
+      "colour": 0.30118,
+      "pixel": 0.291649,
+      "net": 0.25163
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 73,
+      "colour": 66,
+      "pixel": 65,
+      "net": 66
+     },
+     "seen": {
+      "truth": 2095,
+      "colour": 2029,
+      "pixel": 1959,
+      "net": 2082
+     },
+     "turned": {
+      "pixel": 32,
+      "net": 33
+     }
+    },
+    {
+     "map": "island-1129",
+     "theme": "island",
+     "trip": 0,
+     "start": [
+      28,
+      73
+     ],
+     "goal": [
+      39,
+      31
+     ],
+     "optimal": 65.163141,
+     "extra": {
+      "map": 0.000233,
+      "blind": 0.263067,
+      "truth": 0.000233,
+      "colour": 0.000498,
+      "pixel": 0.0,
+      "net": 0.000233
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 44,
+      "colour": 44,
+      "pixel": 44,
+      "net": 44
+     },
+     "seen": {
+      "truth": 1107,
+      "colour": 1579,
+      "pixel": 1087,
+      "net": 1136
+     },
+     "turned": {
+      "pixel": 22,
+      "net": 22
+     }
+    },
+    {
+     "map": "island-1129",
+     "theme": "island",
+     "trip": 1,
+     "start": [
+      24,
+      28
+     ],
+     "goal": [
+      70,
+      76
+     ],
+     "optimal": 114.953901,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.245005,
+      "truth": 0.060026,
+      "colour": 0.024094,
+      "pixel": 0.016087,
+      "net": 0.010615
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 67,
+      "colour": 80,
+      "pixel": 81,
+      "net": 81
+     },
+     "seen": {
+      "truth": 1743,
+      "colour": 2034,
+      "pixel": 2089,
+      "net": 2198
+     },
+     "turned": {
+      "pixel": 40,
+      "net": 40
+     }
+    },
+    {
+     "map": "island-1139",
+     "theme": "island",
+     "trip": 0,
+     "start": [
+      26,
+      64
+     ],
+     "goal": [
+      55,
+      13
+     ],
+     "optimal": 102.678107,
+     "extra": {
+      "map": 0.00682,
+      "blind": 0.020746,
+      "truth": 0.0,
+      "colour": 0.00424,
+      "pixel": 0.013338,
+      "net": 0.003257
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 53,
+      "colour": 53,
+      "pixel": 54,
+      "net": 53
+     },
+     "seen": {
+      "truth": 1436,
+      "colour": 1441,
+      "pixel": 1404,
+      "net": 1597
+     },
+     "turned": {
+      "pixel": 27,
+      "net": 26
+     }
+    },
+    {
+     "map": "island-1139",
+     "theme": "island",
+     "trip": 1,
+     "start": [
+      23,
+      48
+     ],
+     "goal": [
+      55,
+      7
+     ],
+     "optimal": 58.895058,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.001002,
+      "truth": 0.0,
+      "colour": 0.035673,
+      "pixel": 0.000118,
+      "net": 0.000108
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 43,
+      "colour": 46,
+      "pixel": 43,
+      "net": 43
+     },
+     "seen": {
+      "truth": 1534,
+      "colour": 1724,
+      "pixel": 1401,
+      "net": 1529
+     },
+     "turned": {
+      "pixel": 21,
+      "net": 21
+     }
+    },
+    {
+     "map": "island-1149",
+     "theme": "island",
+     "trip": 0,
+     "start": [
+      75,
+      27
+     ],
+     "goal": [
+      49,
+      79
+     ],
+     "optimal": 83.252276,
+     "extra": {
+      "map": 0.0,
+      "blind": 0.292518,
+      "truth": 0.004775,
+      "colour": 0.023477,
+      "pixel": 0.0,
+      "net": 0.024944
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 53,
+      "colour": 53,
+      "pixel": 53,
+      "net": 53
+     },
+     "seen": {
+      "truth": 1390,
+      "colour": 1531,
+      "pixel": 1240,
+      "net": 1482
+     },
+     "turned": {
+      "pixel": 26,
+      "net": 26
+     }
+    },
+    {
+     "map": "island-1149",
+     "theme": "island",
+     "trip": 1,
+     "start": [
+      26,
+      78
+     ],
+     "goal": [
+      62,
+      45
+     ],
+     "optimal": 96.587422,
+     "extra": {
+      "map": 0.002808,
+      "blind": 0.253931,
+      "truth": 0.041139,
+      "colour": 0.143941,
+      "pixel": 0.047103,
+      "net": 0.049817
+     },
+     "frames": {
+      "map": 0,
+      "blind": 0,
+      "truth": 48,
+      "colour": 42,
+      "pixel": 49,
+      "net": 50
+     },
+     "seen": {
+      "truth": 1895,
+      "colour": 1825,
+      "pixel": 1358,
+      "net": 1473
+     },
+     "turned": {
+      "pixel": 24,
+      "net": 25
+     }
+    }
+   ],
+   "against_stage4e": {
+    "truth": {
+     "trips": 90,
+     "mean": -0.004022,
+     "se": 0.001383,
+     "better": 31,
+     "worse": 12,
+     "same": 47
+    },
+    "net": {
+     "trips": 90,
+     "mean": -0.002778,
+     "se": 0.004001,
+     "better": 36,
+     "worse": 28,
+     "same": 26
+    },
+    "pixel": {
+     "trips": 90,
+     "mean": -0.006231,
+     "se": 0.003343,
+     "better": 37,
+     "worse": 34,
+     "same": 19
+    },
+    "colour": {
+     "trips": 90,
+     "mean": -0.004526,
+     "se": 0.004715,
+     "better": 42,
+     "worse": 30,
+     "same": 18
+    },
+    "blind": {
+     "trips": 90,
+     "mean": -0.019418,
+     "se": 0.010125,
+     "better": 36,
+     "worse": 31,
+     "same": 23
+    }
+   }
+  }
  }
 }

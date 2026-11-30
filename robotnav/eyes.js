@@ -99,7 +99,7 @@ const EYES = (() => {
   }
   const SQRT2 = Math.SQRT2, TWO32 = 4294967296;
   let V = null, K = 0, GROUND = 0, ROCK_C = 0, TREE_C = 0, WATER_C = 0, SKY_C = 0, CW = 0, CH = 0, NPIX = 0;
-  let FWD = null, RIGHT = null, UP = null, TS = null, NET = null, ZIG = null, COLOURS = null;
+  let FWD = null, RIGHT = null, UP = null, TS = null, NET = null, ZIG = null, COLOURS = null, HP = null;
 
   // ---------------------------------------------------------------- setting up: constants, rays, weights
   function hexRGB(s) { return [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16) / 255); }
@@ -143,6 +143,17 @@ const EYES = (() => {
       o += n;
     }
     ZIG = { r: V.normal.r, inv: V.normal.inv_r, wi: Float64Array.from(V.normal.wi), ki: Float64Array.from(V.normal.ki), fi: Float64Array.from(V.normal.fi) };
+    HP = {};                                                     // what the heights say about the ground (stage 4g)
+    for (const [th, m] of Object.entries((V.heights || {}).themes || {})) {
+      const w = decode(m.data, Float32Array), layers = [];
+      let at = 0;
+      for (const [out, inp] of m.layers) {
+        const W = Float64Array.from(w.subarray(at, at + out * inp)); at += out * inp;
+        const b = Float64Array.from(w.subarray(at, at + out)); at += out;
+        layers.push({ W, b, out, inp });
+      }
+      HP[th] = { mu: Float64Array.from(m.mu), sd: Float64Array.from(m.sd), layers, cells: Float64Array.from(m.cells), net: !!m.net };
+    }
     COLOURS = V.label_colors.map(c => c.map(v => Math.round(v * 255)));
   }
 
@@ -537,6 +548,43 @@ const EYES = (() => {
     pass(a, t, !alongCols, true); pass(t, out, alongCols, false);
     return out;
   }
+  function heightFeatures(H, R, C) {                             // heights.features: the heights round each cell
+    const out = [Float64Array.from(H)];
+    for (const s of V.heights.sizes) { const m = uniform2d(H, R, C, s, true); out.push(H.map((v, i) => v - m[i])); }
+    for (const s of V.heights.spreads) {
+      const m = uniform2d(H, R, C, s, true), q = uniform2d(H.map(v => v * v), R, C, s, true);
+      out.push(m.map((v, i) => Math.sqrt(Math.max(q[i] - v * v, 0.0))));
+    }
+    const gx = sobel(H, R, C, true), gy = sobel(H, R, C, false);
+    out.push(gx.map((v, i) => { const x = v / 8.0, y = gy[i] / 8.0; return Math.sqrt(x * x + y * y); }));
+    return out;
+  }
+  function heightPrior(sc, kind) {                               // HeightPrior.log_probs (cells x kinds), or the cells' shares
+    const m = HP[sc.theme], N = sc.N, nk = sc.costs.length, STEP = V.heights.step, FLOOR = V.heights.floor;
+    if (kind !== "heights" && kind !== "cells") throw new Error("the prior is heights or cells");
+    if (kind === "cells" || !m.net) return m.cells;               // (where the heights tell nothing: the cells' shares)
+    let x = heightFeatures(sc.H, sc.R, sc.C).map((f, i) => f.map(v => (v - m.mu[i]) / m.sd[i]));
+    m.layers.forEach((L, j) => {                                 // every product and sum one at a time, as Python
+      const z = [];
+      for (let o = 0; o < L.out; o++) {
+        const acc = new Float64Array(N).fill(L.b[o]);
+        for (let i = 0; i < L.inp; i++) { const w = L.W[o * L.inp + i], xi = x[i]; for (let c = 0; c < N; c++) acc[c] = acc[c] + w * xi[c]; }
+        if (j < m.layers.length - 1) for (let c = 0; c < N; c++) acc[c] = Math.max(acc[c], 0.0);
+        z.push(acc);
+      }
+      x = z;
+    });
+    const out = new Float64Array(N * nk);
+    for (let c = 0; c < N; c++) {
+      let mx = -Infinity;
+      for (let k = 0; k < nk; k++) if (x[k][c] > mx) mx = x[k][c];
+      let s = Math.exp(x[0][c] - mx);
+      for (let k = 1; k < nk; k++) s = s + Math.exp(x[k][c] - mx);
+      const ls = Math.log(s);
+      for (let k = 0; k < nk; k++) out[c * nk + k] = rint(Math.max(x[k][c] - mx - ls, FLOOR) / STEP) * STEP;
+    }
+    return out;
+  }
   function pixelLogProbs(frame, dcode, theme) {                  // PixelModel: logistic regression on 11 hand-made features
     const M = V.pixel, h = CH, w = CW, n = NPIX, F = new Array(11);
     const ch = k => Float64Array.from({ length: n }, (_, i) => frame.image[i * 3 + k] / 255.0);
@@ -626,16 +674,34 @@ const EYES = (() => {
       this.sc = sc; this.R = sc.R; this.C = sc.C; this.N = sc.N; this.costs = sc.costs; this.nk = sc.costs.length;
       this.cell = 1.0; this.maxGrade = sc.maxGrade; this.uphill = sc.uphill; this.H = sc.H;
       this.logPrior = Float64Array.from(prior); this.mode = o.mode; this.temper = o.temper; this.hyst = o.hysteresis;
+      this.perCell = this.logPrior.length !== this.nk;           // a prior for every cell (stage 4g), or one for all
       this.spread = o.spread | 0; this.spreadW = o.spread_weight == null ? 1.0 : o.spread_weight;
+      this.guessW = o.guess_weight == null ? null : o.guess_weight;   // a cell's own guess's weight in the spread (4g)
       this.evidence = new Float64Array(this.N * this.nk); this.seen = new Uint8Array(this.N); this.felt = new Uint8Array(this.N);
       this.blk = new Uint8Array(this.N); this.kind = new Int8Array(this.N).fill(-1);
       this.checked = new Uint8Array(this.N); this.votes = new Int32Array(this.N);   // the sensor's cells; the camera's votes
       this.mark = new Uint8Array(this.N); this.markCost = Infinity; this.markCorners = false;   // the camera's obstacles, not yet checked
-      const mx = Math.max(...this.logPrior), p = this.logPrior.map(v => Math.exp(v - mx)), ps = p.reduce((a, b) => a + b, 0);
-      this.pPrior = p.map(v => v / ps);
-      let dot = 0;
-      for (let k = 0; k < this.nk; k++) dot += p[k] * this.costs[k];
-      this.S = new Float64Array(this.N).fill(o.unseen === "fastest" ? Math.min(...this.costs) : dot / ps);
+      if (!this.perCell) {
+        const mx = Math.max(...this.logPrior), p = this.logPrior.map(v => Math.exp(v - mx)), ps = p.reduce((a, b) => a + b, 0);
+        this.pPrior = p.map(v => v / ps);
+        let dot = 0;
+        for (let k = 0; k < this.nk; k++) dot += p[k] * this.costs[k];
+        this.S = new Float64Array(this.N).fill(o.unseen === "fastest" ? Math.min(...this.costs) : dot / ps);
+      } else {
+        const nk = this.nk, lp = this.logPrior, p = new Float64Array(nk), fastest = Math.min(...this.costs);
+        if (lp.length !== this.N * nk) throw new Error("a prior for every cell is cells x kinds");
+        this.pPrior = new Float64Array(this.N * nk); this.S = new Float64Array(this.N);
+        for (let i = 0; i < this.N; i++) {
+          const o2 = i * nk;
+          let mx = -Infinity;
+          for (let k = 0; k < nk; k++) if (lp[o2 + k] > mx) mx = lp[o2 + k];
+          for (let k = 0; k < nk; k++) p[k] = rint(Math.exp(lp[o2 + k] - mx) * 1048576) / 1048576;   // (2**-20 grid)
+          let ps = p[0], dot = p[0] * this.costs[0];
+          for (let k = 1; k < nk; k++) { ps = ps + p[k]; dot = dot + p[k] * this.costs[k]; }
+          for (let k = 0; k < nk; k++) this.pPrior[o2 + k] = p[k] / ps;
+          this.S[i] = o.unseen === "fastest" ? fastest : dot / ps;
+        }
+      }
     }
     cost(u, v, dr, dc) {
       const blk = this.blk, C = this.C;
@@ -654,7 +720,8 @@ const EYES = (() => {
     posterior(cell, out) {
       const nk = this.nk, o = cell * nk;
       let mx = -Infinity;
-      for (let k = 0; k < nk; k++) { out[k] = this.logPrior[k] + this.evidence[o + k]; if (out[k] > mx) mx = out[k]; }
+      const lo = this.perCell ? o : 0;
+      for (let k = 0; k < nk; k++) { out[k] = this.logPrior[lo + k] + this.evidence[o + k]; if (out[k] > mx) mx = out[k]; }
       let s = 0;
       for (let k = 0; k < nk; k++) { out[k] = Math.exp(out[k] - mx); s += out[k]; }
       for (let k = 0; k < nk; k++) out[k] /= s;
@@ -692,10 +759,11 @@ const EYES = (() => {
       }
       const n = uniform2d(known, R, C, size, false), s = [], one = new Float64Array(N);
       for (let k = 0; k < nk; k++) { for (let i = 0; i < N; i++) one[i] = post[i * nk + k]; s.push(uniform2d(one, R, C, size, false)); }
-      const changed = [], area = size ** 2;
+      const changed = [], area = size ** 2, w = this.perCell && this.guessW !== null ? this.guessW : this.spreadW;
       for (let i = 0; i < N; i++) {
         if (!(n[i] * area > 0.5) || known[i]) continue;
-        for (let k = 0; k < nk; k++) p[k] = (this.spreadW * this.pPrior[k] + s[k][i] * area) / (this.spreadW + n[i] * area);
+        const po = this.perCell ? i * nk : 0;
+        for (let k = 0; k < nk; k++) p[k] = (w * this.pPrior[po + k] + s[k][i] * area) / (w + n[i] * area);
         const nw = this.price(p), old = this.S[i];
         if (Math.abs(nw - old) > this.hyst * old) { this.S[i] = nw; changed.push(i); }
       }
@@ -831,7 +899,8 @@ const EYES = (() => {
   // and the model.
   function* drive(sc, si, gi, eye, look, o) {
     let busy = 0, t0 = Date.now(), seeing = 0;                   // time spent driving (not waiting between steps), and seeing
-    const C = sc.C, N = sc.N, b = new Belief(sc, V.prior[sc.theme], o), nk = sc.costs.length;
+    const gp = o.ground_prior || "pixels";                       // what he expects of ground he hasn't seen (4g)
+    const C = sc.C, N = sc.N, b = new Belief(sc, gp === "pixels" ? V.prior[sc.theme] : heightPrior(sc, gp), o), nk = sc.costs.length;
     const maxRange = o.max_range == null ? Infinity : o.max_range, kinds = sc.kinds, offs = [], L = V.lidar, n = Math.floor(L);
     for (let dr = -n; dr <= n; dr++) for (let dc = -n; dc <= n; dc++) if (dr * dr + dc * dc <= L * L) offs.push([dr, dc]);
     if (eye === "map") for (let x = 0; x < N; x++) { b.felt[x] = 1; b.kind[x] = sc.surface[x]; b.S[x] = sc.costs[sc.surface[x]]; }
@@ -993,7 +1062,7 @@ const EYES = (() => {
     return { found: cur === gi, driven, frames, work, seen, seenRight: ok, marks, wrong, doubts, heads, turned, ms: busy - seeing, seeMs: seeing };
   }
 
-  return { init, useLens, planBand, makeScene, render, encodeDist, netLogits, logProbs, frameEvidence, frameObstacles, Belief, DStar, drive, PCG, seedState,
+  return { init, useLens, planBand, heightFeatures, heightPrior, makeScene, render, encodeDist, netLogits, logProbs, frameEvidence, frameObstacles, Belief, DStar, drive, PCG, seedState,
            hash01, vnoise, uniform2d, sobel, colours: () => COLOURS, classes: () => V.classes };
 })();
 

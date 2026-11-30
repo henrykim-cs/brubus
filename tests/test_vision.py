@@ -332,8 +332,8 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path, m
     (tools/eyes_check.js): the camera's frames byte for byte, sensor noise included; the network's scores to the last
     bit (the card's checksum); the other models' to rounding, with the same likeliest class for every pixel; and a
     seeing drive's first steps, every way of seeing, step for step, with the camera finding obstacles (its marks
-    dearer to cross, or blocked outright) for each model, and turning by each rule (the value rule's band, cell for
-    cell)."""
+    dearer to cross, or blocked outright) for each model, turning by each rule (the value rule's band, cell for cell),
+    and with a guess for every cell from the heights (the guesses and their features bit for bit)."""
     import base64
     import subprocess
     from pathlib import Path
@@ -361,7 +361,10 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path, m
                ("truth", dict(turn="value", turn_slack=0.05)), ("net", dict(turn="value", turn_slack=0.1, turn_most=2))]
     lensed = [("truth", dict(lens=224)), ("net", dict(lens=192)), ("pixel", dict(lens=224, turn="ahead")),
               ("colour", dict(lens=160)), ("truth", dict(lens=224, turn="unseen", turn_width=4, turn_most=4))]
-    runs = [(eye, {}, steps) for eye in V.VARIANTS] + [(eye, over, 20) for eye, over in found + turning + lensed]
+    guessed = [("truth", dict(ground_prior="heights")), ("net", dict(ground_prior="heights")),   # stage 4g: a guess
+               ("blind", dict(ground_prior="heights")), ("pixel", dict(ground_prior="heights", spread_weight=10.0)),
+               ("colour", dict(ground_prior="cells")), ("truth", dict(ground_prior="heights", guess_weight=50.0))]
+    runs = [(eye, {}, steps) for eye in V.VARIANTS] + [(eye, over, 20) for eye, over in found + turning + lensed + guessed]
     bands, plan_band = [], V.plan_band
 
     def spy(b, start, goal, slack):                  # each frame the value rule looks by: the band's unseen cells
@@ -383,6 +386,7 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path, m
                               label=b64(a["reference.label"])) for e in eyes]
                  + [dict(eye=e, theme="desert", image=b64(wide.image), dcode=b64(V.encode_dist(wide.dem_dist)),
                          label=b64(wide.label), lens=224) for e in eyes],
+                 priors=[dict(map="desert", kind=k) for k in ("heights", "cells")],
                  drives=[dict(map="desert", si=s[0] * t.cols + s[1], gi=g[0] * t.cols + g[1], eye=eye, look=page_look(looks[0]),
                               settings={**vis["settings"], **vis["chosen"].get(eye, {}), **page(over), "max_steps": n})
                          for eye, over, n in runs])
@@ -413,6 +417,10 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path, m
         assert ((js["frames"], js["work"], js["seen"], js["seenRight"], js["marks"], js["wrong"], js["doubts"])
                 == (py["frames"], py["work"], py["seen"], py["seen_right"], py["marks"], py["wrong"], py["doubts"])), (eye, over)
         assert js["heads"] == py["heads"] and js["turned"] == py["turned"], (eye, over)   # where the camera looked
+    from robotnav.learn import heights as HT
+    for kind, js in zip(("heights", "cells"), out["priors"]):                 # the guesses, bit for bit
+        assert np.array_equal(dec(js["lp"], "<f8"), np.ravel(HT.prior_for("desert", t.height, kind))), kind
+        assert all(np.array_equal(dec(f, "<f8"), F) for f, F in zip(js["features"], HT.features(t.height).T))
     for (eye, over, n), band, js in zip(runs, bands, out["drives"]):
         assert js["bands"] == band and (len(band) > 0) == (over.get("turn") == "value"), (eye, over)
     assert all(py["marks"] > 0 for py in drives[len(V.VARIANTS):len(V.VARIANTS) + len(found)])
