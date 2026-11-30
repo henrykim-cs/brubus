@@ -155,6 +155,33 @@ def test_viewer_carries_bruces_camera_exactly(tmp_path):
     assert len(vis["normal"]["wi"]) == len(vis["normal"]["ki"]) == len(vis["normal"]["fi"]) == 256   # NumPy's ziggurat
 
 
+def test_viewer_carries_the_turning_camera():
+    """Stage 4d's page data: the sixteen headings, each model's rule from the finals, and the numbers the panel quotes,
+    from the card (the finals on the validation trips; the test drives as he is now, stage 4c's looking ahead)."""
+    import json
+    import math
+    from robotnav.learn import vision as V
+    from robotnav.scene3d import vision_scene
+    vis = json.loads(json.dumps(vision_scene([solvable_map("grassland", seed=3, size=48)])))
+    assert len(vis["heads"]) == len(V.HEADS) == 16
+    for k, (c, s) in enumerate(vis["heads"]):
+        assert (c, s) == (math.cos(V.head_angle(k)), math.sin(V.head_angle(k)))
+    assert all(h in vis["heads"] for h in vis["headings"])     # his eight moves among them, bit for bit: "ahead" is 4c's
+    assert vis["turns"] == {"truth": dict(turn="plan", turn_reach=6), "net": dict(turn="sweep", turn_most=2),
+                            "pixel": dict(turn="sweep", turn_most=2), "colour": dict(turn="sweep", turn_most=2)}
+    for eye, over in V.CHOSEN.items():                          # turning where chosen, and only there
+        assert (over.get("turn", "ahead") != "ahead") == (eye in ("net", "pixel"))
+    card = json.loads(V.ASSET.with_suffix(".card.json").read_text())
+    finals = {(f["variant"], f["settings"].get("turn", "ahead") != "ahead"): f["mean"] for f in card["turning"]["finals"]}
+    for eye in ("truth", "net", "pixel", "colour"):
+        assert vis["turnStudy"][eye] == dict(trips=90, ahead=finals[eye, False], turn=finals[eye, True])
+        assert (finals[eye, True] < finals[eye, False]) == (eye in ("net", "pixel"))   # the lower mean decided
+    test = {s["variant"]: s["mean"] for s in card["turning"]["test"]["drives"] if s["theme"] == "all"}
+    ahead = {s["variant"]: s["mean"] for s in card["obstacles"]["test"]["drives"] if s["theme"] == "all"}
+    assert vis["study"]["mean"] == {v: test[v] for v in V.VARIANTS} and vis["study"]["ahead"] == {v: ahead[v] for v in V.VARIANTS}
+    assert vis["study"]["mean"]["net"] < vis["study"]["ahead"]["net"]
+
+
 def test_viewer_has_the_camera_mode(tmp_path):
     from robotnav.scene3d import eyes_js
     page = _page(tmp_path)
@@ -166,3 +193,5 @@ def test_viewer_has_the_camera_mode(tmp_path):
     assert 'w === "camera"' in page and 'pixel: "classic"' in page             # #desert/p19/camera, /classic for classic ML
     assert 'id="ey-spot"' in page and 'id="ey-obs"' in page and 'w === "sensoronly"' in page   # stage 4c: what it spotted,
     assert "else if (bt.a > 0.3) {" in page and "frame.feet = Int32Array.from(feetAt);" in page   # the toggle, its marks
+    assert 'id="ey-turn"' in page and 'id="ey-cam-cap"' in page and 'w === "ahead"' in page   # stage 4d: the camera turns
+    assert "rover.look(" in page and "VIS.heads[shown.frame.heading]" in page                # (its head on the tank, its view)

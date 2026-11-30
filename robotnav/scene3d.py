@@ -144,6 +144,11 @@ def vision_scene(maps: list[Terrain]) -> dict:
         looks[theme] = dict(looks=out, wind=[math.cos(sc.wind), math.sin(sc.wind)])
     summary = {s["variant"]: s for s in card["test"]["drives"] if s["theme"] == "all"}       # only his sensor finds obstacles
     found = {s["variant"]: s for s in card.get("obstacles", {}).get("test", {}).get("drives", []) if s["theme"] == "all"}
+    turning = {s["variant"]: s for s in card.get("turning", {}).get("test", {}).get("drives", []) if s["theme"] == "all"}
+    turn_study = {}                                                  # the turning camera's finals, on the validation trips
+    for f in card.get("turning", {}).get("finals", []):
+        turn_study.setdefault(f["variant"], {"trips": f["trips"]})["turn" if f["settings"].get("turn", "ahead") != "ahead"
+                                                                    else "ahead"] = f["mean"]
     page = lambda over: {k: (None if isinstance(x, float) and math.isinf(x) else x) for k, x in over.items()}  # noqa: E731
     zig = RN.tables()
     return dict(
@@ -152,6 +157,7 @@ def vision_scene(maps: list[Terrain]) -> dict:
                     focal=c.focal, pixel_angle=c.pixel_angle, cos_pitch=math.cos(p), sin_pitch=math.sin(p)),
         dist=dict(near=V.NEAR, far=V.FAR, log=math.log(V.FAR / V.NEAR)),           # the distance byte's scale
         headings=[[math.cos(math.atan2(dc, -dr)), math.sin(math.atan2(dc, -dr))] for dr, dc in zip(NB_R, NB_C)],
+        heads=[[math.cos(V.head_angle(k)), math.sin(V.head_angle(k))] for k in range(len(V.HEADS))],   # the turning camera's
         rock_r=cam.ROCK_R, trees=cam.TREES, palm=cam.PALM, texture=cam.TEXTURE, palette=cam.PALETTE,
         label_colors=[[float(v) for v in col] for col in cam.label_colors()],
         allowed={th: [bool(v) for v in V.allowed(th)] for th in THEMES},
@@ -163,10 +169,15 @@ def vision_scene(maps: list[Terrain]) -> dict:
         pixel=dict(mean=pixel.mean.tolist(), scale=pixel.scale.tolist(), W=pixel.W.tolist(), b=pixel.b.tolist()),
         settings=dict(V.SETTINGS, max_range=None, hysteresis=0.01), sure=V.SURE, lidar=V.LIDAR,
         chosen={v: page(over) for v, over in V.CHOSEN.items()},        # (JSON has no infinity: the page reads null so)
+        turns={v: {k: x for k, x in over.items() if k.startswith("turn")} for v, over in V.TURN_FINALS
+               if over.get("turn", "ahead") != "ahead"},                # how each model's camera turns, if asked to
+        turnStudy=turn_study,
         names=V.VARIANT_NAMES, looks=looks,
         normal=dict(r=zig["r"], inv_r=zig["inv_r"], wi=zig["wi"], ki=zig["ki"], fi=zig["fi"]),
-        study=dict(trips=summary["net"]["trips"], mean={v: (found.get(v) or summary[v])["mean"] for v in V.VARIANTS},
+        study=dict(trips=summary["net"]["trips"],
+                   mean={v: (turning.get(v) or found.get(v) or summary[v])["mean"] for v in V.VARIANTS},   # as he is now
                    sensor={v: summary[v]["mean"] for v in V.VARIANTS},   # stage 4: only the 5 m sensor finds obstacles
+                   ahead={v: (found.get(v) or summary[v])["mean"] for v in V.VARIANTS},   # 4c: the camera too, looking ahead
                    ground={k: card["test"]["pixels"][k]["ground_accuracy"] for k in ("colour", "pixel", "net")}),
     )
 

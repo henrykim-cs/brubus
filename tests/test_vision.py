@@ -182,6 +182,37 @@ def test_the_seeing_drive_with_the_camera_finding_obstacles(desert):
         V.see_drive(t, sc, s, g, "blind", look, prior, obstacles="camera")
 
 
+def test_where_the_turning_camera_can_look():
+    """Sixteen headings, the eight along the neighbours as the camera always took them; what a frame along each
+    shows (90 degrees, 2 to 20 cells); and the order he tries them in, from along his move outwards."""
+    from robotnav.replan import NB_C, NB_R
+    for dr, dc in zip(NB_R, NB_C):
+        assert V.head_angle(V.HEADS.index((dr, dc))) == math.atan2(dc, -dr)
+    up, right = set(V.view_offsets(0)), set(V.view_offsets(4))
+    assert (-10, 0) in up and (-10, 10) in up and (-10, 11) not in up and (0, 10) not in up and (-1, 0) not in up
+    assert (-20, 0) in up and (-21, 0) not in up and right == {(dc, -dr) for dr, dc in up}   # a quarter turn on
+    assert [len(V.view_offsets(k)) for k in range(16)] == [325, 318, 331, 318] * 4
+    assert V.turn_order(0, 2) == [0, 1, 15, 2, 14] and V.turn_order(3, 8)[-1] == 11 and len(V.turn_order(3, 8)) == 16
+
+
+def test_the_camera_turns_by_its_rule(desert):
+    t, sc = desert
+    s, g = (70, 20), (25, 60)
+    prior = np.log(np.full(len(t.surface_names), 1 / len(t.surface_names)))
+    look = cam.random_look(np.random.default_rng(1))
+    ahead = V.see_drive(t, sc, s, g, "truth", look, prior, spread=10)              # (turn="ahead": as before stage 4d)
+    moves = {V.HEADS.index((dr, dc)) for dr in (-1, 0, 1) for dc in (-1, 0, 1) if dr or dc}
+    assert ahead["turned"] == 0 and set(ahead["heads"]) <= moves and len(ahead["heads"]) == ahead["frames"]
+    sweep = V.see_drive(t, sc, s, g, "truth", look, prior, spread=10, turn="sweep", turn_most=2)
+    assert sweep["turned"] == sum(1 for n in range(sweep["frames"]) if n % 4 in (1, 3)) and sweep["seen"] > ahead["seen"]
+    for rule in ("plan", "unseen"):
+        r = V.see_drive(t, sc, s, g, "truth", look, prior, spread=10, turn=rule)
+        assert r["found"] and len(r["heads"]) == r["frames"] and 0 < r["turned"] < r["frames"]
+        assert all(not t.blocked[divmod(x, t.cols)] for x in r["driven"])
+    with pytest.raises(ValueError):
+        V.see_drive(t, sc, s, g, "truth", look, prior, turn="around")
+
+
 # ---------------------------------------------------------------- the committed models (robotnav/assets/vision.npz)
 @pytest.fixture(scope="module")
 def committed():
@@ -229,8 +260,8 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path):
     """robotnav/eyes.js, the page's copy of the camera, the models and the seeing drive, run under Node
     (tools/eyes_check.js): the camera's frames byte for byte, sensor noise included; the network's scores to the last
     bit (the card's checksum); the other models' to rounding, with the same likeliest class for every pixel; and a
-    seeing drive's first steps, every way of seeing, step for step, and with the camera finding obstacles (its marks
-    dearer to cross, or blocked outright) for each model."""
+    seeing drive's first steps, every way of seeing, step for step, with the camera finding obstacles (its marks
+    dearer to cross, or blocked outright) for each model, and turning by each rule."""
     import base64
     import subprocess
     from pathlib import Path
@@ -249,7 +280,10 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path):
                                                 obstacle_cost=math.inf)),
                                  ("truth", dict(obstacles="camera", obstacle_range=20.0, obstacle_votes=1, obstacle_feet=2,
                                                 obstacle_cost=4.0, obstacle_corners=True))]
-    runs = [(eye, {}, steps) for eye in V.VARIANTS] + [(eye, over, 20) for eye, over in found]
+    turning = [("truth", dict(turn="plan", turn_reach=6)), ("truth", dict(turn="sweep", turn_most=2)),
+               ("truth", dict(turn="unseen", turn_width=4, turn_most=4)), ("net", dict(turn="plan", turn_reach=8)),
+               ("net", dict(turn="ahead")), ("colour", dict(turn="sweep", turn_most=2))]   # (the network sweeps as chosen)
+    runs = [(eye, {}, steps) for eye in V.VARIANTS] + [(eye, over, 20) for eye, over in found + turning]
     drives = [V.see_drive(t, sc, s, g, models.get(eye, eye), looks[0], prior, max_steps=n,
                           **{**V.SETTINGS, **V.CHOSEN.get(eye, {}), **over}) for eye, over, n in runs]
     page = lambda over: {k: (None if v == math.inf else v) for k, v in over.items()}   # noqa: E731 (JSON has no inf)
@@ -285,4 +319,7 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path):
         assert js["driven"] == py["driven"] and len(py["driven"]) == n + 1, (eye, over)
         assert ((js["frames"], js["work"], js["seen"], js["seenRight"], js["marks"], js["wrong"], js["doubts"])
                 == (py["frames"], py["work"], py["seen"], py["seen_right"], py["marks"], py["wrong"], py["doubts"])), (eye, over)
-    assert all(py["marks"] > 0 for py in drives[len(V.VARIANTS):])
+        assert js["heads"] == py["heads"] and js["turned"] == py["turned"], (eye, over)   # where the camera looked
+    assert all(py["marks"] > 0 for py in drives[len(V.VARIANTS):len(V.VARIANTS) + len(found)])
+    for (eye, over, n), py in zip(runs, drives):                    # the camera turned where its rule says, only there
+        assert (py["turned"] > 0) == ({**V.CHOSEN.get(eye, {}), **over}.get("turn", "ahead") != "ahead"), (eye, over)

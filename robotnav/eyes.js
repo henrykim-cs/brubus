@@ -14,6 +14,23 @@ const EYES = (() => {
   const NOTHING = 0, HIT_GROUND = 1, HIT_WATER = 2, HIT_TREE = 3, HIT_ROCK = 4;
   const ROCK = 1, TREE = 2, WATER = 3;                        // obstacles (robotnav.terrain)
   const NB_R = [-1, 1, 0, 0, -1, -1, 1, 1], NB_C = [0, 0, -1, 1, -1, 1, -1, 1];
+  const HEADS = [[-1, 0], [-2, 1], [-1, 1], [-1, 2], [0, 1], [1, 2], [1, 1], [2, 1],     // where the camera can look
+                 [1, 0], [2, -1], [1, -1], [1, -2], [0, -1], [-1, -2], [-1, -1], [-2, -1]];
+  const VIEW_NEAR = 2, VIEW_FAR = 20;
+  const headOf = (dr, dc) => HEADS.findIndex(h => h[0] === dr && h[1] === dc);
+  const VIEWS = HEADS.map(([hr, hc]) => {                       // view_offsets: in whole numbers, as in Python
+    const hh = hr * hr + hc * hc, out = [];
+    for (let dr = -VIEW_FAR; dr <= VIEW_FAR; dr++) for (let dc = -VIEW_FAR; dc <= VIEW_FAR; dc++) {
+      const oo = dr * dr + dc * dc, dot = dr * hr + dc * hc;
+      if (VIEW_NEAR * VIEW_NEAR <= oo && oo <= VIEW_FAR * VIEW_FAR && dot > 0 && 2 * dot * dot >= oo * hh) out.push(dr, dc);
+    }
+    return out;
+  });
+  function turnOrder(t, most) {                                // turn_order: along his move, then outwards
+    const out = [t];
+    for (let j = 1; j <= most; j++) for (const k of [(t + j) % 16, (t - j + 16) % 16]) if (!out.includes(k)) out.push(k);
+    return out;
+  }
   const SQRT2 = Math.SQRT2, TWO32 = 4294967296;
   let V = null, K = 0, GROUND = 0, ROCK_C = 0, TREE_C = 0, WATER_C = 0, SKY_C = 0, CW = 0, CH = 0, NPIX = 0;
   let FWD = null, RIGHT = null, UP = null, TS = null, NET = null, ZIG = null, COLOURS = null;
@@ -496,9 +513,9 @@ const EYES = (() => {
     return { cells, ev };
   }
 
-  function frameObstacles(lp, demDist, r0, c0, hk, kinds, R, C, maxRange, pin, push, feet, shown) {   // frame_obstacles
+  function frameObstacles(lp, demDist, r0, c0, head, kinds, R, C, maxRange, pin, push, feet, shown) {   // frame_obstacles
     // (shown, if given, collects the feet it kept as pixel indices: the obstacle's pixel, for the screen)
-    const [ch, sh] = V.headings[hk], nk = kinds.length, ground = new Uint8Array(NPIX), obstacle = new Uint8Array(NPIX);
+    const [ch, sh] = V.heads[head], nk = kinds.length, ground = new Uint8Array(NPIX), obstacle = new Uint8Array(NPIX);
     for (let i = 0; i < NPIX; i++) {                             // ground, or an obstacle (rock, tree, water): over 1/2
       let pg = 0.0, po = 0.0;
       for (let j = 0; j < nk; j++) pg += Math.exp(lp[i * K + kinds[j]]);
@@ -744,6 +761,48 @@ const EYES = (() => {
     const obs = o.obstacles === "camera", obsRange = o.obstacle_range == null ? 20.0 : o.obstacle_range;
     const obsVotes = o.obstacle_votes || 1, pin = o.obstacle_pin == null ? 1.5 : o.obstacle_pin, push = o.obstacle_push == null ? 0.5 : o.obstacle_push;
     const obsFeet = o.obstacle_feet || 1;
+    const turn = o.turn || "ahead", most = o.turn_most == null ? 4 : o.turn_most;
+    const reach = o.turn_reach == null ? 8 : o.turn_reach, width = o.turn_width == null ? 2 : o.turn_width;
+    if (!["ahead", "plan", "sweep", "unseen"].includes(turn)) throw new Error("turn is ahead, plan, sweep or unseen");
+    const heads = [], alongs = [];                              // where each frame looked; his move
+    const where = (at, plan, nframe) => {                       // where the camera looks this step (see_drive's where)
+      const r = (at / C) | 0, c = at % C, t = headOf(((plan[1] / C) | 0) - r, plan[1] % C - c);
+      alongs.push(t);
+      if (turn === "ahead") return t;
+      if (turn === "sweep") return [t, (t + most) % 16, t, (t - most + 16) % 16][nframe % 4];
+      const order = turnOrder(t, most);
+      if (turn === "plan") {
+        let tr = (plan[plan.length - 1] / C) | 0, tc = plan[plan.length - 1] % C;
+        for (let q = 1; q < plan.length; q++) {
+          const pr = (plan[q] / C) | 0, pc = plan[q] % C;
+          if ((pr - r) * (pr - r) + (pc - c) * (pc - c) >= reach * reach) { tr = pr; tc = pc; break; }
+        }
+        let best = t, score = -Infinity;
+        for (const k of order) {
+          const [hr, hc] = HEADS[k], s = ((tr - r) * hr + (tc - c) * hc) / Math.sqrt(hr * hr + hc * hc);
+          if (s > score) { best = k; score = s; }
+        }
+        return best;
+      }
+      const want = new Uint8Array(N), lim = (VIEW_FAR + width) * (VIEW_FAR + width);   // "unseen": round his plan
+      for (const x of plan) {
+        const pr = (x / C) | 0, pc = x % C;
+        if ((pr - r) * (pr - r) + (pc - c) * (pc - c) > lim) continue;
+        for (let rr = Math.max(pr - width, 0); rr <= Math.min(pr + width, sc.R - 1); rr++)
+          for (let cc = Math.max(pc - width, 0); cc <= Math.min(pc + width, C - 1); cc++) want[rr * C + cc] = 1;
+      }
+      let best = t, score = 0;
+      for (const k of order) {
+        const v = VIEWS[k];
+        let s = 0;
+        for (let q = 0; q < v.length; q += 2) {
+          const rr = r + v[q], cc = c + v[q + 1];
+          if (rr >= 0 && rr < sc.R && cc >= 0 && cc < C) { const x = rr * C + cc; if (want[x] && !b.seen[x] && !b.felt[x]) s++; }
+        }
+        if (s > score) { best = k; score = s; }
+      }
+      return best;
+    };
     b.markCost = o.obstacle_cost == null ? Infinity : o.obstacle_cost; b.markCorners = !!o.obstacle_corners;
     let marks = 0, wrong = 0, doubts = 0, obsDelta = [];
     const marked = new Uint8Array(N);                            // cells the camera has marked (for the screen)
@@ -794,23 +853,23 @@ const EYES = (() => {
     const first = { k: 0, cell: si, plan, map: mapDelta(eye === "map" ? Array.from({ length: N }, (_, i) => i) : [si]), work, seen: 0, right: 0 };
     busy += Date.now() - t0; yield first; t0 = Date.now();
     while (plan.length && cur !== gi && driven.length <= limit) {
-      const ahead = plan[1], at = cur;
+      const at = cur;
       let changed = [], frame = null, observed = [];
-      if (camera) {                                              // a frame towards the next step of the plan
-        const r = (cur / C) | 0, c = cur % C, dr = ((ahead / C) | 0) - r, dc = (ahead % C) - c;
-        const hk = NB_R.findIndex((v, k) => v === dr && NB_C[k] === dc);
-        const ts = Date.now(), f = render(sc, r, c, hk, look, look.seed + driven.length), dcode = encodeDist(f.demDist);
+      if (camera) {                                              // a frame, where the camera looks this step
+        const r = (cur / C) | 0, c = cur % C, head = where(cur, plan, frames);
+        heads.push(head);
+        const ts = Date.now(), f = render(sc, r, c, V.heads[head], look, look.seed + driven.length), dcode = encodeDist(f.demDist);
         const lp = logProbs(eye, f, dcode, sc.theme);
         seeing += Date.now() - ts;                               // the camera and the model: the rest is thinking
         const ev = frameEvidence(lp, f, kinds, maxRange);
         changed = b.observe(ev.cells, ev.ev); observed = ev.cells;
         const pred = new Uint8Array(NPIX);
         for (let i = 0; i < NPIX; i++) { let best = 0; for (let k = 1; k < K; k++) if (lp[i * K + k] > lp[i * K + best]) best = k; pred[i] = best; }
-        frame = { image: f.image, label: f.label, pred, heading: hk };
+        frame = { image: f.image, label: f.label, pred, heading: head, along: alongs[alongs.length - 1] };
         frames++;
         if (obs) {                                               // where the obstacles it shows stand
           const feetAt = [];
-          const nw = b.spot(frameObstacles(lp, f.demDist, r, c, hk, kinds, sc.R, C, obsRange, pin, push, obsFeet, feetAt), obsVotes, gi);
+          const nw = b.spot(frameObstacles(lp, f.demDist, r, c, head, kinds, sc.R, C, obsRange, pin, push, obsFeet, feetAt), obsVotes, gi);
           frame.feet = Int32Array.from(feetAt);
           marks += nw.length;
           for (const x of nw) { if (!sc.blocked[x]) wrong++; marked[x] = 1; obsDelta.push(x, 1); }
@@ -837,7 +896,8 @@ const EYES = (() => {
     }
     const [seen, ok] = right();
     busy += Date.now() - t0;
-    return { found: cur === gi, driven, frames, work, seen, seenRight: ok, marks, wrong, doubts, ms: busy - seeing, seeMs: seeing };
+    const turned = heads.reduce((n, h, q) => n + (h !== alongs[q] ? 1 : 0), 0);
+    return { found: cur === gi, driven, frames, work, seen, seenRight: ok, marks, wrong, doubts, heads, turned, ms: busy - seeing, seeMs: seeing };
   }
 
   return { init, makeScene, render, encodeDist, netLogits, logProbs, frameEvidence, frameObstacles, Belief, DStar, drive, PCG, seedState,
