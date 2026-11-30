@@ -167,15 +167,16 @@ def test_viewer_carries_the_turning_camera():
     for k, (c, s) in enumerate(vis["heads"]):
         assert (c, s) == (math.cos(V.head_angle(k)), math.sin(V.head_angle(k)))
     assert all(h in vis["heads"] for h in vis["headings"])     # his eight moves among them, bit for bit: "ahead" is 4c's
-    assert vis["turns"] == {"truth": dict(turn="plan", turn_reach=6), "net": dict(turn="sweep", turn_most=2),
-                            "pixel": dict(turn="sweep", turn_most=2), "colour": dict(turn="sweep", turn_most=2)}
+    assert {eye: vis["turns"][eye] for eye in ("net", "pixel")} == {"net": dict(turn="sweep", turn_most=2),
+                                                                   "pixel": dict(turn="sweep", turn_most=2)}
     for eye, over in V.CHOSEN.items():                          # turning where chosen, and only there
         assert (over.get("turn", "ahead") != "ahead") == (eye in ("net", "pixel"))
     card = json.loads(V.ASSET.with_suffix(".card.json").read_text())
     finals = {(f["variant"], f["settings"].get("turn", "ahead") != "ahead"): f["mean"] for f in card["turning"]["finals"]}
     for eye in ("truth", "net", "pixel", "colour"):
-        assert vis["turnStudy"][eye] == dict(trips=90, ahead=finals[eye, False], turn=finals[eye, True])
         assert (finals[eye, True] < finals[eye, False]) == (eye in ("net", "pixel"))   # the lower mean decided
+    for eye in ("net", "pixel"):                                # (perfect labels' and colour's switch: stage 4f's rule)
+        assert vis["turnStudy"][eye] == dict(trips=90, ahead=finals[eye, False], turn=finals[eye, True])
     test = {s["variant"]: s["mean"] for s in card["turning"]["test"]["drives"] if s["theme"] == "all"}
     ahead = {s["variant"]: s["mean"] for s in card["obstacles"]["test"]["drives"] if s["theme"] == "all"}
     assert vis["study"]["narrow"] == {v: test[v] for v in V.VARIANTS} and vis["study"]["ahead"] == {v: ahead[v] for v in V.VARIANTS}
@@ -202,6 +203,29 @@ def test_viewer_carries_the_wider_lens():
     assert vis["study"]["mean"] == {v: now[v] for v in V.VARIANTS}
 
 
+def test_viewer_carries_the_value_rule():
+    """Stage 4f's page data: each model's value rule from the finals, and the finals' numbers for the switch. It was
+    chosen for none of them, so the models whose camera looks ahead turn by it when asked to (the turning switch),
+    the others keep their sweep (the link word "value" swaps it in), and the study's numbers stay stage 4e's."""
+    import json
+    from robotnav.learn import vision as V
+    from robotnav.scene3d import vision_scene
+    vis = json.loads(json.dumps(vision_scene([solvable_map("grassland", seed=3, size=48)])))
+    rules = {v: {k: x for k, x in over.items() if k.startswith("turn")} for v, over in V.VALUE_FINALS
+             if over.get("turn") == "value"}
+    assert vis["valueRules"] == rules and set(rules) == {"truth", "net", "pixel", "colour"}
+    card = json.loads(V.ASSET.with_suffix(".card.json").read_text())
+    finals = {(f["variant"], f["settings"].get("turn") == "value"): f for f in card["value"]["finals"]}
+    for eye in rules:
+        assert vis["valueStudy"][eye] == dict(trips=90, chosen=finals[eye, False]["mean"], value=finals[eye, True]["mean"])
+        assert finals[eye, False]["settings"] == V.STAGE4E[eye] == V.CHOSEN[eye]             # the lower mean decided:
+        assert finals[eye, True]["mean"] > finals[eye, False]["mean"]                         # stage 4e's, every time
+    for eye in ("truth", "colour"):                             # looking ahead as chosen: the switch turns by the rule
+        assert vis["turns"][eye] == rules[eye]
+        assert vis["turnStudy"][eye] == dict(trips=90, ahead=finals[eye, False]["mean"], turn=finals[eye, True]["mean"])
+    assert card["value"]["chosen"] == {v: V.CHOSEN[v] for v in rules}
+
+
 def test_viewer_has_the_camera_mode(tmp_path):
     from robotnav.scene3d import eyes_js
     page = _page(tmp_path)
@@ -217,3 +241,5 @@ def test_viewer_has_the_camera_mode(tmp_path):
     assert "rover.look(" in page and "VIS.heads[shown.frame.heading]" in page                # (its head on the tank, its view)
     assert 'id="ey-lens"' in page and 'w === "wide"' in page and 'w === "narrow"' in page   # stage 4e: a wider lens
     assert "c > uEyeCos" in page and "cv.style.aspectRatio" in page                       # (its view, its frames)
+    assert 'w === "value"' in page and "function eyesBand(" in page and "if (bt.a > 0.15) {" in page   # stage 4f: the
+    assert "width: lens, band: bandOpen };" in page            # value rule (its link word), the band it looks for

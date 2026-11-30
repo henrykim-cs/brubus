@@ -146,10 +146,26 @@ def vision_scene(maps: list[Terrain]) -> dict:
     found = {s["variant"]: s for s in card.get("obstacles", {}).get("test", {}).get("drives", []) if s["theme"] == "all"}
     turning = {s["variant"]: s for s in card.get("turning", {}).get("test", {}).get("drives", []) if s["theme"] == "all"}
     lensed = {s["variant"]: s for s in card.get("lens", {}).get("test", {}).get("drives", []) if s["theme"] == "all"}
-    turn_study = {}                                                  # the turning camera's finals, on the validation trips
-    for f in card.get("turning", {}).get("finals", []):
-        turn_study.setdefault(f["variant"], {"trips": f["trips"]})["turn" if f["settings"].get("turn", "ahead") != "ahead"
-                                                                    else "ahead"] = f["mean"]
+    rule = lambda over: {k: x for k, x in over.items() if k.startswith("turn")}                         # noqa: E731
+    turners = lambda finals: {v: rule(over) for v, over in finals if over.get("turn", "ahead") != "ahead"}  # noqa: E731
+    value_rules, finalists, turns = turners(V.VALUE_FINALS), turners(V.TURN_FINALS), {}   # 4f's finalists, then 4d's
+    for v in V.VARIANTS:                     # what the turning switch turns on: the chosen rule, else the latest finalist
+        if V.CHOSEN.get(v, {}).get("turn", "ahead") != "ahead":
+            turns[v] = rule(V.CHOSEN[v])
+        elif v in value_rules or v in finalists:
+            turns[v] = value_rules.get(v) or finalists[v]
+    turn_study = {}                          # the switch's two sides, from the latest finals that drove both of them
+    for sec in ("value", "turning"):
+        fs = card.get(sec, {}).get("finals", [])
+        for v, r in turns.items():
+            on = [f for f in fs if f["variant"] == v and rule(f["settings"]) == r]
+            off = [f for f in fs if f["variant"] == v and f["settings"].get("turn", "ahead") == "ahead"]
+            if v not in turn_study and on and off:
+                turn_study[v] = dict(trips=on[0]["trips"], turn=on[0]["mean"], ahead=off[0]["mean"])
+    value_study = {}                                                 # the value rule's finals, against stage 4e's
+    for f in card.get("value", {}).get("finals", []):
+        value_study.setdefault(f["variant"], {"trips": f["trips"]})["value" if f["settings"].get("turn") == "value"
+                                                                     else "chosen"] = f["mean"]
     lens_study = {}                                                  # the wider lens's finals, on the validation trips
     for f in card.get("lens", {}).get("finals", []):
         lens_study.setdefault(f["variant"], {"trips": f["trips"]})["wide" if f["settings"].get("lens", c.width) > c.width
@@ -174,9 +190,8 @@ def vision_scene(maps: list[Terrain]) -> dict:
         pixel=dict(mean=pixel.mean.tolist(), scale=pixel.scale.tolist(), W=pixel.W.tolist(), b=pixel.b.tolist()),
         settings=dict(V.SETTINGS, max_range=None, hysteresis=0.01), sure=V.SURE, lidar=V.LIDAR,
         chosen={v: page(over) for v, over in V.CHOSEN.items()},        # (JSON has no infinity: the page reads null so)
-        turns={v: {k: x for k, x in over.items() if k.startswith("turn")} for v, over in V.TURN_FINALS
-               if over.get("turn", "ahead") != "ahead"},                # how each model's camera turns, if asked to
-        turnStudy=turn_study,
+        turns=turns, turnStudy=turn_study,                              # how each model's camera turns, if asked to
+        valueRules=value_rules, valueStudy=value_study,                 # ... and by stage 4f's rule (the link word)
         lenses={v: over["lens"] for v, over in V.LENS_FINALS if over.get("lens", c.width) > c.width},   # each model's wider
         lensStudy=lens_study,                                                                         # lens, if asked
         names=V.VARIANT_NAMES, looks=looks,

@@ -18972,5 +18972,784 @@
     }
    }
   }
+ },
+ "value": {
+  "name": "Stage 4f: the camera looks where a frame could change his plan most",
+  "made_with": [
+   "python main.py vision choose (VALUE_RUNS on 30 validation trips, then VALUE_FINALS on all 90)",
+   "drive_study on all 90 validation trips with the ground or the obstacles in view known (where)",
+   "where's four-frame rows: see_drive with its one frame a step made four 90-degree frames, a quarter turn apart (a one-off check of how much any way of pointing one camera could win, not a setting)"
+  ],
+  "screen": [
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160,
+     "turn": "value",
+     "turn_slack": 0.05
+    },
+    "trips": 30,
+    "mean": 0.015039,
+    "median": 0.005647,
+    "worst": 0.059361,
+    "within_1": 0.6,
+    "per_theme": {
+     "grassland": 0.012291,
+     "desert": 0.017475,
+     "island": 0.015352
+    },
+    "seen": 2047.2,
+    "turned": 285,
+    "frames": 1646,
+    "marks": 1225
+   },
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160,
+     "turn": "value",
+     "turn_slack": 0.02
+    },
+    "trips": 30,
+    "mean": 0.014809,
+    "median": 0.005799,
+    "worst": 0.059361,
+    "within_1": 0.6,
+    "per_theme": {
+     "grassland": 0.012274,
+     "desert": 0.016485,
+     "island": 0.015669
+    },
+    "seen": 2081.5,
+    "turned": 159,
+    "frames": 1648,
+    "marks": 1245
+   },
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160,
+     "turn": "value",
+     "turn_slack": 0.1
+    },
+    "trips": 30,
+    "mean": 0.014031,
+    "median": 0.005673,
+    "worst": 0.059361,
+    "within_1": 0.6,
+    "per_theme": {
+     "grassland": 0.012567,
+     "desert": 0.015323,
+     "island": 0.014202
+    },
+    "seen": 1998.7,
+    "turned": 534,
+    "frames": 1652,
+    "marks": 1198
+   },
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160,
+     "turn": "value",
+     "turn_slack": 0.2
+    },
+    "trips": 30,
+    "mean": 0.018228,
+    "median": 0.005647,
+    "worst": 0.17184,
+    "within_1": 0.6,
+    "per_theme": {
+     "grassland": 0.012293,
+     "desert": 0.028545,
+     "island": 0.013845
+    },
+    "seen": 1990.0,
+    "turned": 771,
+    "frames": 1658,
+    "marks": 1184
+   },
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160,
+     "turn": "value",
+     "turn_slack": 0.05,
+     "turn_most": 2
+    },
+    "trips": 30,
+    "mean": 0.015039,
+    "median": 0.005647,
+    "worst": 0.059361,
+    "within_1": 0.6,
+    "per_theme": {
+     "grassland": 0.012291,
+     "desert": 0.017474,
+     "island": 0.015352
+    },
+    "seen": 2058.2,
+    "turned": 287,
+    "frames": 1646,
+    "marks": 1226
+   },
+   {
+    "variant": "net",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "turn": "value",
+     "turn_most": 2,
+     "lens": 224,
+     "turn_slack": 0.05
+    },
+    "trips": 30,
+    "mean": 0.045707,
+    "median": 0.019954,
+    "worst": 0.243167,
+    "within_1": 0.4,
+    "per_theme": {
+     "grassland": 0.036703,
+     "desert": 0.031642,
+     "island": 0.068777
+    },
+    "seen": 1555.2,
+    "turned": 232,
+    "frames": 1707,
+    "marks": 3236
+   },
+   {
+    "variant": "net",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "turn": "value",
+     "turn_most": 2,
+     "lens": 224,
+     "turn_slack": 0.1
+    },
+    "trips": 30,
+    "mean": 0.047654,
+    "median": 0.015707,
+    "worst": 0.283688,
+    "within_1": 0.4,
+    "per_theme": {
+     "grassland": 0.056065,
+     "desert": 0.030318,
+     "island": 0.056578
+    },
+    "seen": 1528.0,
+    "turned": 428,
+    "frames": 1675,
+    "marks": 3195
+   },
+   {
+    "variant": "net",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "turn": "value",
+     "turn_most": 2,
+     "lens": 224,
+     "turn_slack": 0.05
+    },
+    "trips": 30,
+    "mean": 0.045707,
+    "median": 0.019954,
+    "worst": 0.243167,
+    "within_1": 0.4,
+    "per_theme": {
+     "grassland": 0.036703,
+     "desert": 0.031642,
+     "island": 0.068777
+    },
+    "seen": 1555.2,
+    "turned": 232,
+    "frames": 1707,
+    "marks": 3236
+   },
+   {
+    "variant": "pixel",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 2,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "turn": "value",
+     "turn_most": 2,
+     "turn_slack": 0.05
+    },
+    "trips": 30,
+    "mean": 0.043928,
+    "median": 0.037356,
+    "worst": 0.199826,
+    "within_1": 0.3,
+    "per_theme": {
+     "grassland": 0.050778,
+     "desert": 0.02928,
+     "island": 0.051727
+    },
+    "seen": 1289.1,
+    "turned": 445,
+    "frames": 1664,
+    "marks": 1374
+   },
+   {
+    "variant": "pixel",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 2,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "turn": "value",
+     "turn_most": 2,
+     "turn_slack": 0.1
+    },
+    "trips": 30,
+    "mean": 0.042787,
+    "median": 0.037433,
+    "worst": 0.165663,
+    "within_1": 0.266667,
+    "per_theme": {
+     "grassland": 0.058604,
+     "desert": 0.030017,
+     "island": 0.03974
+    },
+    "seen": 1252.1,
+    "turned": 681,
+    "frames": 1670,
+    "marks": 1402
+   },
+   {
+    "variant": "colour",
+    "settings": {
+     "lens": 192,
+     "turn": "value",
+     "turn_slack": 0.05
+    },
+    "trips": 30,
+    "mean": 0.049439,
+    "median": 0.037016,
+    "worst": 0.194704,
+    "within_1": 0.266667,
+    "per_theme": {
+     "grassland": 0.052682,
+     "desert": 0.045019,
+     "island": 0.050615
+    },
+    "seen": 2312.8,
+    "turned": 239,
+    "frames": 1639,
+    "marks": 0
+   },
+   {
+    "variant": "colour",
+    "settings": {
+     "lens": 192,
+     "turn": "value",
+     "turn_slack": 0.1
+    },
+    "trips": 30,
+    "mean": 0.048302,
+    "median": 0.035558,
+    "worst": 0.155074,
+    "within_1": 0.233333,
+    "per_theme": {
+     "grassland": 0.04919,
+     "desert": 0.047062,
+     "island": 0.048653
+    },
+    "seen": 2278.0,
+    "turned": 438,
+    "frames": 1643,
+    "marks": 0
+   }
+  ],
+  "finals": [
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160
+    },
+    "trips": 90,
+    "mean": 0.022512,
+    "median": 0.01208,
+    "worst": 0.121363,
+    "within_1": 0.455556,
+    "per_theme": {
+     "grassland": 0.021598,
+     "desert": 0.022634,
+     "island": 0.023306
+    },
+    "seen": 2157.5,
+    "turned": 0,
+    "frames": 4913,
+    "marks": 3809
+   },
+   {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160,
+     "turn": "value",
+     "turn_slack": 0.1
+    },
+    "trips": 90,
+    "mean": 0.023034,
+    "median": 0.011972,
+    "worst": 0.148462,
+    "within_1": 0.433333,
+    "per_theme": {
+     "grassland": 0.021298,
+     "desert": 0.025135,
+     "island": 0.022669
+    },
+    "seen": 1989.0,
+    "turned": 1720,
+    "frames": 4931,
+    "marks": 3564
+   },
+   {
+    "variant": "net",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "turn": "sweep",
+     "turn_most": 2,
+     "lens": 224
+    },
+    "trips": 90,
+    "mean": 0.041933,
+    "median": 0.026645,
+    "worst": 0.186799,
+    "within_1": 0.277778,
+    "per_theme": {
+     "grassland": 0.044683,
+     "desert": 0.042756,
+     "island": 0.038359
+    },
+    "seen": 1797.5,
+    "turned": 2427,
+    "frames": 4903,
+    "marks": 10471
+   },
+   {
+    "variant": "net",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "turn": "value",
+     "turn_most": 2,
+     "lens": 224,
+     "turn_slack": 0.05
+    },
+    "trips": 90,
+    "mean": 0.04802,
+    "median": 0.0315,
+    "worst": 0.243167,
+    "within_1": 0.255556,
+    "per_theme": {
+     "grassland": 0.048304,
+     "desert": 0.045769,
+     "island": 0.049987
+    },
+    "seen": 1571.9,
+    "turned": 767,
+    "frames": 4956,
+    "marks": 9790
+   },
+   {
+    "variant": "pixel",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 2,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "turn": "sweep",
+     "turn_most": 2
+    },
+    "trips": 90,
+    "mean": 0.056386,
+    "median": 0.042266,
+    "worst": 0.376421,
+    "within_1": 0.255556,
+    "per_theme": {
+     "grassland": 0.069795,
+     "desert": 0.054302,
+     "island": 0.045063
+    },
+    "seen": 1641.2,
+    "turned": 2420,
+    "frames": 4892,
+    "marks": 4607
+   },
+   {
+    "variant": "pixel",
+    "settings": {
+     "max_range": 20.0,
+     "spread": 6,
+     "obstacles": "camera",
+     "obstacle_votes": 2,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "turn": "value",
+     "turn_most": 2,
+     "turn_slack": 0.1
+    },
+    "trips": 90,
+    "mean": 0.058424,
+    "median": 0.043932,
+    "worst": 0.2188,
+    "within_1": 0.233333,
+    "per_theme": {
+     "grassland": 0.071344,
+     "desert": 0.059049,
+     "island": 0.044879
+    },
+    "seen": 1250.8,
+    "turned": 1982,
+    "frames": 4926,
+    "marks": 4286
+   },
+   {
+    "variant": "colour",
+    "settings": {
+     "lens": 192
+    },
+    "trips": 90,
+    "mean": 0.063031,
+    "median": 0.045087,
+    "worst": 0.535353,
+    "within_1": 0.2,
+    "per_theme": {
+     "grassland": 0.082156,
+     "desert": 0.053598,
+     "island": 0.053337
+    },
+    "seen": 2391.5,
+    "turned": 0,
+    "frames": 4837,
+    "marks": 0
+   },
+   {
+    "variant": "colour",
+    "settings": {
+     "lens": 192,
+     "turn": "value",
+     "turn_slack": 0.1
+    },
+    "trips": 90,
+    "mean": 0.068783,
+    "median": 0.051621,
+    "worst": 0.524773,
+    "within_1": 0.166667,
+    "per_theme": {
+     "grassland": 0.083937,
+     "desert": 0.054995,
+     "island": 0.067416
+    },
+    "seen": 2248.1,
+    "turned": 1374,
+    "frames": 4824,
+    "marks": 0
+   }
+  ],
+  "finals_against_stage4e": {
+   "truth": {
+    "trips": 90,
+    "mean": 0.000522,
+    "se": 0.001239,
+    "better": 29,
+    "worse": 25,
+    "same": 36
+   },
+   "net": {
+    "trips": 90,
+    "mean": 0.006087,
+    "se": 0.003296,
+    "better": 33,
+    "worse": 41,
+    "same": 16
+   },
+   "pixel": {
+    "trips": 90,
+    "mean": 0.002037,
+    "se": 0.004452,
+    "better": 33,
+    "worse": 43,
+    "same": 14
+   },
+   "colour": {
+    "trips": 90,
+    "mean": 0.005752,
+    "se": 0.003538,
+    "better": 34,
+    "worse": 33,
+    "same": 23
+   }
+  },
+  "chosen": {
+   "truth": {
+    "spread": 10,
+    "obstacles": "camera",
+    "obstacle_votes": 1,
+    "obstacle_range": 20.0,
+    "obstacle_feet": 3,
+    "obstacle_cost": 4.0,
+    "lens": 160
+   },
+   "net": {
+    "max_range": 20.0,
+    "spread": 6,
+    "obstacles": "camera",
+    "obstacle_votes": 1,
+    "obstacle_range": 20.0,
+    "obstacle_feet": 3,
+    "obstacle_cost": 4.0,
+    "turn": "sweep",
+    "turn_most": 2,
+    "lens": 224
+   },
+   "pixel": {
+    "max_range": 20.0,
+    "spread": 6,
+    "obstacles": "camera",
+    "obstacle_votes": 2,
+    "obstacle_range": 20.0,
+    "obstacle_feet": 3,
+    "turn": "sweep",
+    "turn_most": 2
+   },
+   "colour": {
+    "lens": 192
+   }
+  },
+  "where": {
+   "perfect labels, as chosen": {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160
+    },
+    "trips": 90,
+    "mean": 0.022512,
+    "median": 0.01208,
+    "worst": 0.121363,
+    "within_1": 0.455556,
+    "per_theme": {
+     "grassland": 0.021598,
+     "desert": 0.022634,
+     "island": 0.023306
+    },
+    "seen": 2157.5,
+    "turned": 0,
+    "frames": 4913,
+    "marks": 3809
+   },
+   "perfect labels, every obstacle in view known": {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "oracle",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160
+    },
+    "trips": 90,
+    "mean": 0.019932,
+    "median": 0.008728,
+    "worst": 0.169287,
+    "within_1": 0.533333,
+    "per_theme": {
+     "grassland": 0.015457,
+     "desert": 0.019899,
+     "island": 0.02444
+    },
+    "seen": 2152.0,
+    "turned": 0,
+    "frames": 4891,
+    "marks": 0
+   },
+   "knows the ground, the camera finds obstacles": {
+    "variant": "map",
+    "settings": {
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 160,
+     "obstacle_eye": "truth"
+    },
+    "trips": 90,
+    "mean": 0.008448,
+    "median": 0.002249,
+    "worst": 0.171634,
+    "within_1": 0.766667,
+    "per_theme": {
+     "grassland": 0.007189,
+     "desert": 0.002966,
+     "island": 0.015189
+    },
+    "seen": 0.0,
+    "turned": 0,
+    "frames": 4969,
+    "marks": 3858
+   },
+   "knows the ground, every obstacle in view known": {
+    "variant": "map",
+    "settings": {
+     "obstacles": "oracle",
+     "obstacle_range": 20.0,
+     "lens": 160
+    },
+    "trips": 90,
+    "mean": 0.001866,
+    "median": 0.0,
+    "worst": 0.029612,
+    "within_1": 0.955556,
+    "per_theme": {
+     "grassland": 0.001353,
+     "desert": 0.00164,
+     "island": 0.002605
+    },
+    "seen": 0.0,
+    "turned": 0,
+    "frames": 4923,
+    "marks": 0
+   },
+   "perfect labels, four 90-degree frames a step: all round him": {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 128
+    },
+    "trips": 90,
+    "mean": 0.022991,
+    "median": 0.011449,
+    "worst": 0.19057,
+    "within_1": 0.477778,
+    "per_theme": {
+     "grassland": 0.020303,
+     "desert": 0.027324,
+     "island": 0.021347
+    },
+    "seen": 3468.6,
+    "turned": 4193,
+    "frames": 4927,
+    "marks": 5827,
+    "frames_a_step": 4
+   },
+   "perfect labels, four 90-degree frames a step for the ground, obstacles from the one ahead": {
+    "variant": "truth",
+    "settings": {
+     "spread": 10,
+     "obstacles": "camera",
+     "obstacle_votes": 1,
+     "obstacle_range": 20.0,
+     "obstacle_feet": 3,
+     "obstacle_cost": 4.0,
+     "lens": 128
+    },
+    "trips": 90,
+    "mean": 0.023135,
+    "median": 0.011606,
+    "worst": 0.174765,
+    "within_1": 0.466667,
+    "per_theme": {
+     "grassland": 0.020303,
+     "desert": 0.026797,
+     "island": 0.022306
+    },
+    "seen": 3468.8,
+    "turned": 4194,
+    "frames": 4923,
+    "marks": 3321,
+    "frames_a_step": 4
+   }
+  }
  }
 }

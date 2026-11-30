@@ -30,6 +30,68 @@ const EYES = (() => {
     }));
     return VIEWS.get(w);
   };
+  class KeyHeap {                                                // a min-heap on (key, n): heapq's order for (key, n, cell)
+    constructor() { this.k = []; this.n = []; this.v = []; }
+    get size() { return this.v.length; }
+    less(i, j) { return this.k[i] < this.k[j] || (this.k[i] === this.k[j] && this.n[i] < this.n[j]); }
+    swap(i, j) { const k = this.k, n = this.n, v = this.v; [k[i], k[j]] = [k[j], k[i]]; [n[i], n[j]] = [n[j], n[i]]; [v[i], v[j]] = [v[j], v[i]]; }
+    push(key, n, cell) {
+      this.k.push(key); this.n.push(n); this.v.push(cell);
+      for (let i = this.v.length - 1; i > 0;) { const p = (i - 1) >> 1; if (!this.less(i, p)) break; this.swap(i, p); i = p; }
+    }
+    pop() {
+      const out = [this.k[0], this.n[0], this.v[0]], last = this.v.length - 1;
+      this.swap(0, last); this.k.pop(); this.n.pop(); this.v.pop();
+      for (let i = 0; ;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i;
+        if (l < this.v.length && this.less(l, m)) m = l;
+        if (r < this.v.length && this.less(r, m)) m = r;
+        if (m === i) break;
+        this.swap(i, m); i = m;
+      }
+      return out;
+    }
+  }
+  function planBand(b, start, goal, slack) {                     // plan_band: the routes at most (1 + slack) times his
+    const R = b.R, C = b.C, N = b.N, back = new Float64Array(N).fill(Infinity), done = new Uint8Array(N), H = new KeyHeap();
+    back[goal] = 0; H.push(b.h(start, goal), 0, goal);           // best (an A* from the goal towards him, on past him)
+    let n = 0, bound = Infinity;
+    while (H.size) {
+      const [k, , u] = H.pop();
+      if (done[u]) continue;
+      if (k > bound) break;
+      done[u] = 1;
+      if (u === start) bound = back[u] * (1.0 + slack);
+      const r = (u / C) | 0, c = u % C;
+      for (let j = 0; j < 8; j++) {                              // predecessors q: the move q -> u is (dr, dc)
+        const dr = NB_R[j], dc = NB_C[j], pr = r - dr, pc = c - dc;
+        if (pr < 0 || pc < 0 || pr >= R || pc >= C) continue;
+        const q = u - dr * C - dc;
+        if (done[q]) continue;
+        const v = b.cost(q, u, dr, dc) + back[u];
+        if (v < back[q]) { back[q] = v; H.push(v + b.h(start, q), ++n, q); }
+      }
+    }
+    if (bound === Infinity) return null;
+    const fwd = new Float64Array(N).fill(Infinity), band = new Uint8Array(N), F = new KeyHeap();
+    fwd[start] = 0; F.push(0, 0, start); n = 0;                  // then out from him, through the cells it settled alone
+    while (F.size) {
+      const [d, , u] = F.pop();
+      if (band[u]) continue;
+      band[u] = 1;
+      const r = (u / C) | 0, c = u % C;
+      for (let j = 0; j < 8; j++) {
+        const dr = NB_R[j], dc = NB_C[j], nr = r + dr, nc = c + dc;
+        if (nr < 0 || nc < 0 || nr >= R || nc >= C) continue;
+        const v = u + dr * C + dc;
+        if (band[v] || !done[v]) continue;
+        const w = b.cost(u, v, dr, dc) + d;
+        if (w < fwd[v] && w + back[v] <= bound) { fwd[v] = w; F.push(w, ++n, v); }
+      }
+    }
+    return band;
+  }
   function turnOrder(t, most) {                                // turn_order: along his move, then outwards
     const out = [t];
     for (let j = 1; j <= most; j++) for (const k of [(t + j) % 16, (t - j + 16) % 16]) if (!out.includes(k)) out.push(k);
@@ -778,10 +840,12 @@ const EYES = (() => {
     const obsFeet = o.obstacle_feet || 1;
     const turn = o.turn || "ahead", most = o.turn_most == null ? 4 : o.turn_most;
     const reach = o.turn_reach == null ? 8 : o.turn_reach, width = o.turn_width == null ? 2 : o.turn_width;
-    if (!["ahead", "plan", "sweep", "unseen"].includes(turn)) throw new Error("turn is ahead, plan, sweep or unseen");
+    const slack = o.turn_slack == null ? 0.05 : o.turn_slack;
+    if (!["ahead", "plan", "sweep", "unseen", "value"].includes(turn)) throw new Error("turn is ahead, plan, sweep, unseen or value");
     const lens = o.lens == null ? V.camera.width : o.lens, views = viewsFor(lens);   // the lens (stage 4e)
     if (lens % 4) throw new Error("the lens is a whole number of 4-pixel columns wide");
     const heads = [], alongs = [];                              // where each frame looked; his move
+    let bandOpen = null;                                         // the value rule's unseen ground on near-best routes
     const where = (at, plan, nframe) => {                       // where the camera looks this step (see_drive's where)
       const r = (at / C) | 0, c = at % C, t = headOf(((plan[1] / C) | 0) - r, plan[1] % C - c);
       alongs.push(t);
@@ -801,12 +865,22 @@ const EYES = (() => {
         }
         return best;
       }
-      const want = new Uint8Array(N), lim = (VIEW_FAR + width) * (VIEW_FAR + width);   // "unseen": round his plan
-      for (const x of plan) {
-        const pr = (x / C) | 0, pc = x % C;
-        if ((pr - r) * (pr - r) + (pc - c) * (pc - c) > lim) continue;
-        for (let rr = Math.max(pr - width, 0); rr <= Math.min(pr + width, sc.R - 1); rr++)
-          for (let cc = Math.max(pc - width, 0); cc <= Math.min(pc + width, C - 1); cc++) want[rr * C + cc] = 1;
+      let want;
+      if (turn === "value") {                                    // the routes nearly as quick as his best (plan_band)
+        want = planBand(b, at, gi, slack);
+        if (!want) return t;
+        const open = [];                                         // (the ground on them he hasn't seen, for the screen)
+        for (let x = 0; x < N; x++) if (want[x] && !b.seen[x] && !b.felt[x]) open.push(x);
+        bandOpen = Int32Array.from(open);
+      } else {
+        want = new Uint8Array(N);                                // "unseen": round his plan
+        const lim = (VIEW_FAR + width) * (VIEW_FAR + width);
+        for (const x of plan) {
+          const pr = (x / C) | 0, pc = x % C;
+          if ((pr - r) * (pr - r) + (pc - c) * (pc - c) > lim) continue;
+          for (let rr = Math.max(pr - width, 0); rr <= Math.min(pr + width, sc.R - 1); rr++)
+            for (let cc = Math.max(pc - width, 0); cc <= Math.min(pc + width, C - 1); cc++) want[rr * C + cc] = 1;
+        }
       }
       let best = t, score = 0;
       for (const k of order) {
@@ -883,7 +957,8 @@ const EYES = (() => {
         changed = b.observe(ev.cells, ev.ev); observed = ev.cells;
         const pred = new Uint8Array(NPIX);
         for (let i = 0; i < NPIX; i++) { let best = 0; for (let k = 1; k < K; k++) if (lp[i * K + k] > lp[i * K + best]) best = k; pred[i] = best; }
-        frame = { image: f.image, label: f.label, pred, heading: head, along: alongs[alongs.length - 1], width: lens };
+        frame = { image: f.image, label: f.label, pred, heading: head, along: alongs[alongs.length - 1], width: lens, band: bandOpen };
+        bandOpen = null;
         frames++;
         if (obs) {                                               // where the obstacles it shows stand
           const feetAt = [];
@@ -918,7 +993,7 @@ const EYES = (() => {
     return { found: cur === gi, driven, frames, work, seen, seenRight: ok, marks, wrong, doubts, heads, turned, ms: busy - seeing, seeMs: seeing };
   }
 
-  return { init, useLens, makeScene, render, encodeDist, netLogits, logProbs, frameEvidence, frameObstacles, Belief, DStar, drive, PCG, seedState,
+  return { init, useLens, planBand, makeScene, render, encodeDist, netLogits, logProbs, frameEvidence, frameObstacles, Belief, DStar, drive, PCG, seedState,
            hash01, vnoise, uniform2d, sobel, colours: () => COLOURS, classes: () => V.classes };
 })();
 
@@ -939,6 +1014,7 @@ if (typeof importScripts === "function" && typeof self !== "undefined") {
         if (done) { self.postMessage({ type: "done", id: m.id, result: value }); return; }
         const tr = value.frame ? [value.frame.image.buffer, value.frame.label.buffer, value.frame.pred.buffer] : [];
         if (value.frame && value.frame.feet) tr.push(value.frame.feet.buffer);
+        if (value.frame && value.frame.band) tr.push(value.frame.band.buffer);
         self.postMessage({ type: "step", id: m.id, step: value, ms: performance.now() - t }, tr);
         await new Promise(res => setTimeout(res, 0));             // let a newer request in
         if (m.id !== current) return;

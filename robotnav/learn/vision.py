@@ -968,7 +968,7 @@ def kind_prior(theme: str, pixels: list) -> np.ndarray:
 # had. TURNS: the rules for where it looks (see_drive).
 HEADS = ((-1, 0), (-2, 1), (-1, 1), (-1, 2), (0, 1), (1, 2), (1, 1), (2, 1),
          (1, 0), (2, -1), (1, -1), (1, -2), (0, -1), (-1, -2), (-1, -1), (-2, -1))
-TURNS = ("ahead", "plan", "sweep", "unseen")
+TURNS = ("ahead", "plan", "sweep", "unseen", "value")
 VIEW_NEAR, VIEW_FAR = 2, 20                   # cells: the ground a frame shows, near to far (for choosing where to look)
 
 
@@ -994,6 +994,66 @@ def view_offsets(k: int, near: int = VIEW_NEAR, far: int = VIEW_FAR, width: int 
     return tuple(out)
 
 
+def plan_band(b: GroundBelief, start: int, goal: int, slack: float) -> tuple:
+    """Stage 4f: the cells on routes from `start` to `goal` that take at most (1 + slack) times the best under the
+    belief b, the ground whose kind could change his plan. Exact: an A* from the goal towards `start` (the cost to the
+    goal, its octile estimate consistent, so each cell is settled with its true cost) carried on past the start to the
+    bound, then a search out from `start` through the cells it settled alone (any cell on a quickest way to a cell in
+    the band is in the band too). Returns (the bound, a bool per cell), or (inf, None) when there is no way."""
+    import heapq
+    from ..replan import NB_C, NB_R
+    R, C, N = b.R, b.C, b.N
+    back, done = [math.inf] * N, bytearray(N)
+    back[goal], heap, n, bound = 0.0, [(b.h(start, goal), 0, goal)], 0, math.inf
+    while heap:
+        k, _, u = heapq.heappop(heap)
+        if done[u]:
+            continue
+        if k > bound:
+            break
+        done[u] = 1
+        if u == start:
+            bound = back[u] * (1.0 + slack)
+        r, c = divmod(u, C)
+        for j in range(8):                                       # predecessors p: the move p -> u is (dr, dc)
+            dr, dc = NB_R[j], NB_C[j]
+            pr, pc = r - dr, c - dc
+            if pr < 0 or pc < 0 or pr >= R or pc >= C:
+                continue
+            q = u - dr * C - dc
+            if done[q]:
+                continue
+            v = b.cost(q, u, dr, dc) + back[u]
+            if v < back[q]:
+                back[q] = v
+                n += 1
+                heapq.heappush(heap, (v + b.h(start, q), n, q))
+    if bound == math.inf:
+        return math.inf, None
+    fwd, band = [math.inf] * N, np.zeros(N, bool)
+    fwd[start], heap, n = 0.0, [(0.0, 0, start)], 0
+    while heap:
+        d, _, u = heapq.heappop(heap)
+        if band[u]:
+            continue
+        band[u] = True
+        r, c = divmod(u, C)
+        for j in range(8):
+            dr, dc = NB_R[j], NB_C[j]
+            nr, nc = r + dr, c + dc
+            if nr < 0 or nc < 0 or nr >= R or nc >= C:
+                continue
+            v = u + dr * C + dc
+            if band[v] or not done[v]:
+                continue
+            w = b.cost(u, v, dr, dc) + d
+            if w < fwd[v] and w + back[v] <= bound:
+                fwd[v] = w
+                n += 1
+                heapq.heappush(heap, (w, n, v))
+    return bound, band
+
+
 def turn_order(t: int, most: int) -> list:
     """The headings he may look along, from along his move (t) outwards: t, t+1, t-1, ..., t+most, t-most."""
     out = [t]
@@ -1010,7 +1070,7 @@ def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: 
               obstacle_range: float = 20.0, obstacle_votes: int = 1, obstacle_eye=None, obstacle_pin: float = 1.5,
               obstacle_push: float = 0.5, obstacle_feet: int = 1, obstacle_cost: float = math.inf,
               obstacle_corners: bool = False, turn: str = "ahead", turn_most: int = 4, turn_reach: int = 8,
-              turn_width: int = 2, lens: int = cam.CAMERA.width) -> dict:
+              turn_width: int = 2, turn_slack: float = 0.05, lens: int = cam.CAMERA.width) -> dict:
     """Drive from `start` to `goal` re-planning with D* Lite (robotnav.replan) as Bruce senses and sees.
 
     `see` is how he learns the ground: "blind" (only what he drives over), "map" (he knows every cell's kind from the
@@ -1028,8 +1088,10 @@ def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: 
     sixteenths of a turn either side of his move): "ahead" (along his next move), "plan" (at his plan, the first of its
     cells at least `turn_reach` cells off), "sweep" (ahead, right, ahead, left, by `turn_most`, frame by frame) or
     "unseen" (where the frame would show the most ground he hasn't seen within `turn_width` cells of his plan; ahead
-    if none). The lens is `lens` pixels wide (cam.wider: 128 is the 90-degree camera; wider, the same pixels and more of
-    them to each side). Returns the route and what it really took (the terrain's own drive time)."""
+    if none) or "value" (where it would show the most ground he hasn't seen on routes at most `turn_slack` slower than
+    his best, plan_band: the ground whose kind could change his plan; ahead if none). The lens is `lens` pixels wide
+    (cam.wider: 128 is the 90-degree camera; wider, the same pixels and more of them to each side). Returns the route
+    and what it really took (the terrain's own drive time)."""
     from ..replan import DStarLite, disk
     from ..terrain import add_up
     theme = t.meta["theme"]
@@ -1114,13 +1176,19 @@ def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: 
                 if s_ > score:
                     best, score = k, s_
             return best
-        near = np.zeros((t.rows, C), bool)                                  # "unseen": the ground round his plan
-        w, reach = turn_width, (VIEW_FAR + turn_width) ** 2
-        for x in plan:
-            pr, pc = divmod(x, C)
-            if (pr - r) ** 2 + (pc - c) ** 2 <= reach:
-                near[max(pr - w, 0):pr + w + 1, max(pc - w, 0):pc + w + 1] = True
-        want = near.ravel() & ~b.seen & ~b.felt
+        if turn == "value":                                                 # the routes nearly as quick as his best
+            band = plan_band(b, at, gi, turn_slack)[1]
+            if band is None:
+                return t_
+            want = band & ~b.seen & ~b.felt
+        else:
+            near = np.zeros((t.rows, C), bool)                              # "unseen": the ground round his plan
+            w, reach = turn_width, (VIEW_FAR + turn_width) ** 2
+            for x in plan:
+                pr, pc = divmod(x, C)
+                if (pr - r) ** 2 + (pc - c) ** 2 <= reach:
+                    near[max(pr - w, 0):pr + w + 1, max(pc - w, 0):pc + w + 1] = True
+            want = near.ravel() & ~b.seen & ~b.felt
         best, score = t_, 0
         for k in order:
             dr_, dc_ = views[k]
@@ -1245,8 +1313,11 @@ SETTINGS = dict(mode="expected", temper=1.0, max_range=math.inf, unseen="prior")
 # against 2.29% along the plan, 6.4% against 6.6% sweeping). Stage 4e widened the lens (LENS_RUNS, LENS_FINALS; all 90
 # validation trips, against stage 4d's): the network to 121 degrees, 224 pixels (4.19% against 4.59%), perfect labels
 # to 103, 160 pixels (2.25% against 2.27%) and colour to 113, 192 pixels (6.30% against 6.42%); classic ML keeps 90
-# (6.35% at 113 against 5.64%).
-STAGE4 = {"blind": dict(spread=3), "truth": dict(spread=10), "colour": dict(),
+# (6.35% at 113 against 5.64%). Stage 4f tried turning the camera where a frame could change his plan most
+# (VALUE_RUNS, VALUE_FINALS; turn="value") and kept stage 4e's settings for every model (all 90 validation trips:
+# perfect labels 2.25% against 2.30%, the network 4.19% against 4.80%, classic ML 5.64% against 5.84%, colour 6.30%
+# against 6.88%), so CHOSEN is STAGE4E.
+STAGE4 ={"blind": dict(spread=3), "truth": dict(spread=10), "colour": dict(),
           "pixel": dict(max_range=20.0, spread=6), "net": dict(max_range=20.0, spread=6)}
 STAGE4C = {"blind": dict(spread=3),
            "truth": dict(spread=10, obstacles="camera", obstacle_votes=1, obstacle_range=20.0, obstacle_feet=3,
@@ -1264,6 +1335,14 @@ STAGE4D = {"blind": dict(spread=3),
                          obstacle_feet=3, turn="sweep", turn_most=2),
            "net": dict(max_range=20.0, spread=6, obstacles="camera", obstacle_votes=1, obstacle_range=20.0,
                        obstacle_feet=3, obstacle_cost=4.0, turn="sweep", turn_most=2)}
+STAGE4E = {"blind": dict(spread=3),
+           "truth": dict(spread=10, obstacles="camera", obstacle_votes=1, obstacle_range=20.0, obstacle_feet=3,
+                         obstacle_cost=4.0, lens=160),
+           "colour": dict(lens=192),
+           "pixel": dict(max_range=20.0, spread=6, obstacles="camera", obstacle_votes=2, obstacle_range=20.0,
+                         obstacle_feet=3, turn="sweep", turn_most=2),
+           "net": dict(max_range=20.0, spread=6, obstacles="camera", obstacle_votes=1, obstacle_range=20.0,
+                       obstacle_feet=3, obstacle_cost=4.0, turn="sweep", turn_most=2, lens=224)}
 CHOSEN = {"blind": dict(spread=3),
           "truth": dict(spread=10, obstacles="camera", obstacle_votes=1, obstacle_range=20.0, obstacle_feet=3,
                         obstacle_cost=4.0, lens=160),
@@ -1347,6 +1426,22 @@ VALIDATION_RUNS += tuple((v, {**STAGE4D[v], **o}) for v, o in LENS_RUNS)
 LENS_FINALS = tuple((v, {**STAGE4D[v], **o}) for v, o in (
     ("truth", {}), ("truth", dict(lens=160)), ("net", {}), ("net", dict(lens=224)),
     ("pixel", {}), ("pixel", dict(lens=192)), ("colour", {}), ("colour", dict(lens=192))))
+# Stage 4f: the camera looks where a frame could change his plan most (see_drive's turn="value": plan_band), on top
+# of each model's stage 4e settings: screened on the 30 trips, in the order made; then each model's best there against
+# its stage 4e settings on all 90 validation trips (VALUE_FINALS), where the lower mean decides.
+VALUE_RUNS = (
+    *(("truth", dict(turn="value", turn_slack=x)) for x in (0.05, 0.02, 0.1, 0.2)),
+    ("truth", dict(turn="value", turn_slack=0.05, turn_most=2)),
+    *(("net", dict(turn="value", turn_slack=x)) for x in (0.05, 0.1)),
+    ("net", dict(turn="value", turn_slack=0.05, turn_most=2)),
+    *((k, dict(turn="value", turn_slack=x)) for k in ("pixel", "colour") for x in (0.05, 0.1)),
+)
+VALIDATION_RUNS += tuple((v, {**STAGE4E[v], **o}) for v, o in VALUE_RUNS)
+VALUE_FINALS = tuple((v, {**STAGE4E[v], **o}) for v, o in (
+    ("truth", {}), ("truth", dict(turn="value", turn_slack=0.1)),
+    ("net", {}), ("net", dict(turn="value", turn_slack=0.05)),
+    ("pixel", {}), ("pixel", dict(turn="value", turn_slack=0.1)),
+    ("colour", {}), ("colour", dict(turn="value", turn_slack=0.1))))
 # How much finding obstacles early could win at best: an oracle marks every blocked cell the camera truly shows within
 # 20 m (or 40 m), on top of each way of seeing's stage 4 settings. Not settings to choose from: it can't be built.
 CEILING_RUNS = (("map", dict(obstacles="oracle", obstacle_range=20.0)), ("map", dict(obstacles="oracle", obstacle_range=40.0)),
@@ -1424,22 +1519,23 @@ def validation_run(v: str, over: dict, model_path: Path = ASSET, terrain_dir: Pa
 def choose(model_path: Path = ASSET, terrain_dir: Path = ds.DEFAULT_DIR, vision_dir: Path = DEFAULT_DIR,
            maps: int = 5, trips: int = 2, jobs: int = 2, log=print) -> dict:
     """Drive every run of VALIDATION_RUNS (validation_run) and pick each way of seeing's settings: those with the
-    lowest mean extra time; then the TURN_FINALS and the LENS_FINALS on every validation map, which decide in turn
-    for the models they cover. Returns every run, the finals and the picks (which are CHOSEN)."""
-    runs = [validation_run(v, over, model_path, terrain_dir, vision_dir, maps, trips, jobs, log)
-            for v, over in VALIDATION_RUNS]
+    lowest mean extra time; then the TURN_FINALS, LENS_FINALS and VALUE_FINALS on every validation map, which decide
+    in turn for the models they cover. Returns every run, the finals and the picks (which are CHOSEN)."""
+    made = {}                                      # (a run already driven, the same settings, is the same drive)
+
+    def run(v: str, over: dict, maps_: int | None) -> dict:
+        key = (v, json.dumps(over, sort_keys=True), maps_)
+        if key not in made:
+            made[key] = validation_run(v, over, model_path, terrain_dir, vision_dir, maps_, trips, jobs, log)
+        return made[key]
+    runs = [run(v, over, maps) for v, over in VALIDATION_RUNS]
     picks = {v: min((r for r in runs if r["variant"] == v), key=lambda r: r["mean"])["settings"]
              for v in VARIANTS if v != "map" and any(r["variant"] == v for r in runs)}
-    finals, made = [], {}                          # (a final already driven, the same settings, is the same drive)
-    for name, stage in (("turning camera", TURN_FINALS), ("wider lens", LENS_FINALS)):
+    finals = []
+    for name, stage in (("turning camera", TURN_FINALS), ("wider lens", LENS_FINALS), ("value rule", VALUE_FINALS)):
         if log:
             log(f"  then the {name}'s finals, on all the validation maps:")
-        done = []
-        for v, over in stage:
-            key = (v, json.dumps(over, sort_keys=True))
-            if key not in made:
-                made[key] = validation_run(v, over, model_path, terrain_dir, vision_dir, None, trips, jobs, log)
-            done.append(made[key])
+        done = [run(v, over, None) for v, over in stage]
         for v in dict.fromkeys(v for v, _ in stage):
             picks[v] = min((r for r in done if r["variant"] == v), key=lambda r: r["mean"])["settings"]
         finals += done

@@ -32,9 +32,13 @@ for (const c of cases.models || []) {                       // a model on a give
   out.models.push(r);
 }
 for (const c of cases.drives || []) {                       // a whole seeing drive
-  const sc = sceneOf(c.map), it = EYES.drive(sc, c.si, c.gi, c.eye, c.look, c.settings), t = Date.now();
+  const sc = sceneOf(c.map), it = EYES.drive(sc, c.si, c.gi, c.eye, c.look, c.settings), t = Date.now(), bands = [];
   let res;
-  for (;;) { const s = it.next(); if (s.done) { res = s.value; break; } }
-  out.drives.push(Object.assign(res, { ms: Date.now() - t, eye: c.eye }));
+  for (;;) {                                                // (and the value rule's band, frame by frame: the cells
+    const s = it.next();                                    // on it he hadn't seen)
+    if (s.done) { res = s.value; break; }
+    if (s.value.frame && s.value.frame.band) bands.push(Array.from(s.value.frame.band));
+  }
+  out.drives.push(Object.assign(res, { ms: Date.now() - t, eye: c.eye, bands }));
 }
 process.stdout.write(JSON.stringify(out));

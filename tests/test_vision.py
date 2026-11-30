@@ -234,6 +234,56 @@ def test_a_wider_lens_sees_more_beside_him(desert):
         V.see_drive(t, sc, s, g, "truth", look, prior, lens=130)                    # not whole 4-pixel columns
 
 
+def test_the_routes_that_could_change_his_plan(desert):
+    """Stage 4f: plan_band finds exactly the cells on routes at most (1 + slack) times his best under the belief (held
+    to two plain Dijkstras over every cell), and the value rule turns the camera towards them."""
+    import heapq
+    from robotnav.replan import NB_C, NB_R
+    t, sc = desert
+    prior = np.log(np.full(len(t.surface_names), 1 / len(t.surface_names)))
+    b = V.GroundBelief(t, prior, spread=10)
+    rng = np.random.default_rng(0)
+    for x in rng.choice(b.N, 600, replace=False):                   # an uneven belief: ground priced high and low ...
+        b.S[x] = float(rng.uniform(1.0, 3.0))
+    for x in rng.choice(b.N, 150, replace=False):                   # ... and obstacles
+        b.blk[x] = True
+    s, g = 70 * b.C + 20, 25 * b.C + 60
+    b.blk[s] = b.blk[g] = False
+
+    def dijkstra(src, forward):
+        d, heap, done = [math.inf] * b.N, [(0.0, src)], set()
+        d[src] = 0.0
+        while heap:
+            du, u = heapq.heappop(heap)
+            if u in done:
+                continue
+            done.add(u)
+            r, c = divmod(u, b.C)
+            for dr, dc in zip(NB_R, NB_C):
+                nr, nc = (r + dr, c + dc) if forward else (r - dr, c - dc)
+                if 0 <= nr < b.R and 0 <= nc < b.C:
+                    v = nr * b.C + nc
+                    w = (b.cost(u, v, dr, dc) if forward else b.cost(v, u, dr, dc)) + du
+                    if w < d[v]:
+                        d[v] = w
+                        heapq.heappush(heap, (w, v))
+        return d
+
+    F, B = dijkstra(s, True), dijkstra(g, False)
+    for slack in (0.02, 0.05, 0.1):
+        bound, band = V.plan_band(b, s, g, slack)
+        assert bound == B[s] * (1 + slack)
+        assert np.array_equal(band, np.array([F[x] + B[x] <= bound for x in range(b.N)]))
+    assert 300 < V.plan_band(b, s, g, 0.05)[1].sum() < 1000 and V.plan_band(b, s, s + 1, 0.05)[1][s]
+    b.blk[g - 1] = b.blk[g + 1] = True
+    for dr in (-1, 1):
+        b.blk[g + dr * b.C - 1] = b.blk[g + dr * b.C] = b.blk[g + dr * b.C + 1] = True
+    assert V.plan_band(b, s, g, 0.05) == (math.inf, None)                  # walled in: no way, no band
+    look = cam.random_look(np.random.default_rng(1))
+    r = V.see_drive(t, sc, (70, 20), (25, 60), "truth", look, prior, spread=10, turn="value", turn_slack=0.05)
+    assert r["found"] and len(r["heads"]) == r["frames"] and 0 < r["turned"] < r["frames"]
+
+
 # ---------------------------------------------------------------- the committed models (robotnav/assets/vision.npz)
 @pytest.fixture(scope="module")
 def committed():
@@ -277,12 +327,13 @@ def test_numpy_random_numbers_step_by_step():
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
-def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path):
+def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path, monkeypatch):
     """robotnav/eyes.js, the page's copy of the camera, the models and the seeing drive, run under Node
     (tools/eyes_check.js): the camera's frames byte for byte, sensor noise included; the network's scores to the last
     bit (the card's checksum); the other models' to rounding, with the same likeliest class for every pixel; and a
     seeing drive's first steps, every way of seeing, step for step, with the camera finding obstacles (its marks
-    dearer to cross, or blocked outright) for each model, and turning by each rule."""
+    dearer to cross, or blocked outright) for each model, and turning by each rule (the value rule's band, cell for
+    cell)."""
     import base64
     import subprocess
     from pathlib import Path
@@ -306,12 +357,24 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path):
                                                 obstacle_cost=4.0, obstacle_corners=True))]
     turning = [("truth", dict(turn="plan", turn_reach=6)), ("truth", dict(turn="sweep", turn_most=2)),
                ("truth", dict(turn="unseen", turn_width=4, turn_most=4, lens=128)), ("net", dict(turn="plan", turn_reach=8)),
-               ("net", dict(turn="ahead")), ("colour", dict(turn="sweep", turn_most=2))]   # (the network sweeps as chosen)
+               ("net", dict(turn="ahead")), ("colour", dict(turn="sweep", turn_most=2)),   # (the network sweeps as chosen)
+               ("truth", dict(turn="value", turn_slack=0.05)), ("net", dict(turn="value", turn_slack=0.1, turn_most=2))]
     lensed = [("truth", dict(lens=224)), ("net", dict(lens=192)), ("pixel", dict(lens=224, turn="ahead")),
               ("colour", dict(lens=160)), ("truth", dict(lens=224, turn="unseen", turn_width=4, turn_most=4))]
     runs = [(eye, {}, steps) for eye in V.VARIANTS] + [(eye, over, 20) for eye, over in found + turning + lensed]
-    drives = [V.see_drive(t, sc, s, g, models.get(eye, eye), looks[0], prior, max_steps=n,
-                          **{**V.SETTINGS, **V.CHOSEN.get(eye, {}), **over}) for eye, over, n in runs]
+    bands, plan_band = [], V.plan_band
+
+    def spy(b, start, goal, slack):                  # each frame the value rule looks by: the band's unseen cells
+        bound, band = plan_band(b, start, goal, slack)
+        if band is not None:
+            bands[-1].append(np.flatnonzero(band & ~b.seen & ~b.felt).tolist())
+        return bound, band
+    monkeypatch.setattr(V, "plan_band", spy)
+    drives = []
+    for eye, over, n in runs:
+        bands.append([])
+        drives.append(V.see_drive(t, sc, s, g, models.get(eye, eye), looks[0], prior, max_steps=n,
+                                  **{**V.SETTINGS, **V.CHOSEN.get(eye, {}), **over}))
     page = lambda over: {k: (None if v == math.inf else v) for k, v in over.items()}   # noqa: E731 (JSON has no inf)
     cases = dict(vision=vis, uphill=t.uphill_penalty, maps={"desert": map_core(t)},
                  frames=[dict(map="desert", r=r, c=c, dir=[math.cos(h), math.sin(h)], look=page_look(lk), seed=lk.seed,
@@ -350,6 +413,8 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path):
         assert ((js["frames"], js["work"], js["seen"], js["seenRight"], js["marks"], js["wrong"], js["doubts"])
                 == (py["frames"], py["work"], py["seen"], py["seen_right"], py["marks"], py["wrong"], py["doubts"])), (eye, over)
         assert js["heads"] == py["heads"] and js["turned"] == py["turned"], (eye, over)   # where the camera looked
+    for (eye, over, n), band, js in zip(runs, bands, out["drives"]):
+        assert js["bands"] == band and (len(band) > 0) == (over.get("turn") == "value"), (eye, over)
     assert all(py["marks"] > 0 for py in drives[len(V.VARIANTS):len(V.VARIANTS) + len(found)])
     for (eye, over, n), py in zip(runs, drives):                    # the camera turned where its rule says, only there
         assert (py["turned"] > 0) == ({**V.CHOSEN.get(eye, {}), **over}.get("turn", "ahead") != "ahead"), (eye, over)
