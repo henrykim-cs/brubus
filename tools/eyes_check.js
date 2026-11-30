@@ -15,12 +15,15 @@ const sha = a => crypto.createHash("sha256").update(bytes(a)).digest("hex");
 const b64 = a => bytes(a).toString("base64");
 const fromB64 = (s, Type) => { const b = Buffer.from(s, "base64"); return new Type(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
 const out = { frames: [], models: [], drives: [] };
+const lensOf = c => EYES.useLens(c.lens || cases.vision.camera.width);   // the lens a case is seen through (stage 4e)
 for (const c of cases.frames || []) {                       // a frame at a pose: every array, as bytes
+  lensOf(c);
   const t = Date.now(), f = EYES.render(sceneOf(c.map), c.r, c.c, c.dir, c.look, c.seed);
   out.frames.push({ ms: Date.now() - t, image: b64(f.image), label: b64(f.label), cell: b64(f.cell), dist: b64(f.dist),
                     demCell: b64(f.demCell), demDist: b64(f.demDist), dcode: b64(EYES.encodeDist(f.demDist)) });
 }
 for (const c of cases.models || []) {                       // a model on a given frame (image and distance bytes)
+  lensOf(c);
   const image = fromB64(c.image, Uint8Array), dcode = fromB64(c.dcode, Uint8Array), label = fromB64(c.label, Uint8Array);
   const t = Date.now(), r = { eye: c.eye };
   if (c.eye === "net") r.logits = sha(EYES.netLogits(image, dcode));

@@ -18,14 +18,18 @@ const EYES = (() => {
                  [1, 0], [2, -1], [1, -1], [1, -2], [0, -1], [-1, -2], [-1, -1], [-2, -1]];
   const VIEW_NEAR = 2, VIEW_FAR = 20;
   const headOf = (dr, dc) => HEADS.findIndex(h => h[0] === dr && h[1] === dc);
-  const VIEWS = HEADS.map(([hr, hc]) => {                       // view_offsets: in whole numbers, as in Python
-    const hh = hr * hr + hc * hc, out = [];
-    for (let dr = -VIEW_FAR; dr <= VIEW_FAR; dr++) for (let dc = -VIEW_FAR; dc <= VIEW_FAR; dc++) {
-      const oo = dr * dr + dc * dc, dot = dr * hr + dc * hc;
-      if (VIEW_NEAR * VIEW_NEAR <= oo && oo <= VIEW_FAR * VIEW_FAR && dot > 0 && 2 * dot * dot >= oo * hh) out.push(dr, dc);
-    }
-    return out;
-  });
+  const VIEWS = new Map();                                     // view_offsets, by the lens's width: in whole numbers
+  const viewsFor = w => {                                       // (exact in doubles: all under 2^53), as in Python
+    if (!VIEWS.has(w)) VIEWS.set(w, HEADS.map(([hr, hc]) => {
+      const hh = hr * hr + hc * hc, f4 = 4 * 64 * 64, out = [];
+      for (let dr = -VIEW_FAR; dr <= VIEW_FAR; dr++) for (let dc = -VIEW_FAR; dc <= VIEW_FAR; dc++) {
+        const oo = dr * dr + dc * dc, dot = dr * hr + dc * hc;
+        if (VIEW_NEAR * VIEW_NEAR <= oo && oo <= VIEW_FAR * VIEW_FAR && dot > 0 && dot * dot * (f4 + w * w) >= f4 * oo * hh) out.push(dr, dc);
+      }
+      return out;
+    }));
+    return VIEWS.get(w);
+  };
   function turnOrder(t, most) {                                // turn_order: along his move, then outwards
     const out = [t];
     for (let j = 1; j <= most; j++) for (const k of [(t + j) % 16, (t - j + 16) % 16]) if (!out.includes(k)) out.push(k);
@@ -43,17 +47,28 @@ const EYES = (() => {
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return new Type(bytes.buffer);
   }
+  const LENSES = new Map();
+  function useLens(width) {                                      // the camera's rays for a lens `width` pixels wide
+    // (camera.wider: the same focal length, so the 90-degree lens's rays are the middle of a wider one's)
+    if (!LENSES.has(width)) {
+      if (width < V.camera.width || (width - V.camera.width) % 2) throw new Error("a wider lens adds the same columns on each side");
+      const f = V.camera.focal, cp = V.camera.cos_pitch, sp = V.camera.sin_pitch, h = V.camera.height, n = width * h;
+      const fwd = new Float64Array(n), right = new Float64Array(n), up = new Float64Array(n);
+      for (let r = 0; r < h; r++) for (let c = 0; c < width; c++) {   // Camera.rays: each pixel's ray, level frame
+        const i = r * width + c, x = c - width / 2 + 0.5, y = -(r - h / 2 + 0.5), m = Math.sqrt(f * f + x * x + y * y);
+        const fw = f / m, u = y / m;
+        fwd[i] = fw * cp - u * sp; right[i] = x / m; up[i] = fw * sp + u * cp;
+      }
+      LENSES.set(width, { fwd, right, up });
+    }
+    const L = LENSES.get(width);
+    CW = width; CH = V.camera.height; NPIX = CW * CH; FWD = L.fwd; RIGHT = L.right; UP = L.up;
+  }
   function init(vision) {
     V = vision;
     K = V.classes.length; GROUND = V.ground; ROCK_C = GROUND; TREE_C = GROUND + 1; WATER_C = GROUND + 2; SKY_C = GROUND + 3;
-    const cam = V.camera, f = cam.focal, cp = cam.cos_pitch, sp = cam.sin_pitch;
-    CW = cam.width; CH = cam.height; NPIX = CW * CH;
-    FWD = new Float64Array(NPIX); RIGHT = new Float64Array(NPIX); UP = new Float64Array(NPIX);
-    for (let r = 0; r < CH; r++) for (let c = 0; c < CW; c++) {   // Camera.rays: each pixel's ray, level frame
-      const i = r * CW + c, x = c - CW / 2 + 0.5, y = -(r - CH / 2 + 0.5), n = Math.sqrt(f * f + x * x + y * y);
-      const fw = f / n, up = y / n;
-      FWD[i] = fw * cp - up * sp; RIGHT[i] = x / n; UP[i] = fw * sp + up * cp;
-    }
+    const cam = V.camera;
+    LENSES.clear(); useLens(cam.width);
     const ts = [];                                               // Camera.samples
     for (let t = cam.near; t < cam.far; t += cam.step + cam.growth * t) ts.push(t);
     TS = Float64Array.from(ts);
@@ -764,6 +779,8 @@ const EYES = (() => {
     const turn = o.turn || "ahead", most = o.turn_most == null ? 4 : o.turn_most;
     const reach = o.turn_reach == null ? 8 : o.turn_reach, width = o.turn_width == null ? 2 : o.turn_width;
     if (!["ahead", "plan", "sweep", "unseen"].includes(turn)) throw new Error("turn is ahead, plan, sweep or unseen");
+    const lens = o.lens == null ? V.camera.width : o.lens, views = viewsFor(lens);   // the lens (stage 4e)
+    if (lens % 4) throw new Error("the lens is a whole number of 4-pixel columns wide");
     const heads = [], alongs = [];                              // where each frame looked; his move
     const where = (at, plan, nframe) => {                       // where the camera looks this step (see_drive's where)
       const r = (at / C) | 0, c = at % C, t = headOf(((plan[1] / C) | 0) - r, plan[1] % C - c);
@@ -793,7 +810,7 @@ const EYES = (() => {
       }
       let best = t, score = 0;
       for (const k of order) {
-        const v = VIEWS[k];
+        const v = views[k];
         let s = 0;
         for (let q = 0; q < v.length; q += 2) {
           const rr = r + v[q], cc = c + v[q + 1];
@@ -858,6 +875,7 @@ const EYES = (() => {
       if (camera) {                                              // a frame, where the camera looks this step
         const r = (cur / C) | 0, c = cur % C, head = where(cur, plan, frames);
         heads.push(head);
+        useLens(lens);                                           // (drives can take turns: each frame through its own lens)
         const ts = Date.now(), f = render(sc, r, c, V.heads[head], look, look.seed + driven.length), dcode = encodeDist(f.demDist);
         const lp = logProbs(eye, f, dcode, sc.theme);
         seeing += Date.now() - ts;                               // the camera and the model: the rest is thinking
@@ -865,7 +883,7 @@ const EYES = (() => {
         changed = b.observe(ev.cells, ev.ev); observed = ev.cells;
         const pred = new Uint8Array(NPIX);
         for (let i = 0; i < NPIX; i++) { let best = 0; for (let k = 1; k < K; k++) if (lp[i * K + k] > lp[i * K + best]) best = k; pred[i] = best; }
-        frame = { image: f.image, label: f.label, pred, heading: head, along: alongs[alongs.length - 1] };
+        frame = { image: f.image, label: f.label, pred, heading: head, along: alongs[alongs.length - 1], width: lens };
         frames++;
         if (obs) {                                               // where the obstacles it shows stand
           const feetAt = [];
@@ -900,7 +918,7 @@ const EYES = (() => {
     return { found: cur === gi, driven, frames, work, seen, seenRight: ok, marks, wrong, doubts, heads, turned, ms: busy - seeing, seeMs: seeing };
   }
 
-  return { init, makeScene, render, encodeDist, netLogits, logProbs, frameEvidence, frameObstacles, Belief, DStar, drive, PCG, seedState,
+  return { init, useLens, makeScene, render, encodeDist, netLogits, logProbs, frameEvidence, frameObstacles, Belief, DStar, drive, PCG, seedState,
            hash01, vnoise, uniform2d, sobel, colours: () => COLOURS, classes: () => V.classes };
 })();
 

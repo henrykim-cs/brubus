@@ -178,8 +178,28 @@ def test_viewer_carries_the_turning_camera():
         assert (finals[eye, True] < finals[eye, False]) == (eye in ("net", "pixel"))   # the lower mean decided
     test = {s["variant"]: s["mean"] for s in card["turning"]["test"]["drives"] if s["theme"] == "all"}
     ahead = {s["variant"]: s["mean"] for s in card["obstacles"]["test"]["drives"] if s["theme"] == "all"}
-    assert vis["study"]["mean"] == {v: test[v] for v in V.VARIANTS} and vis["study"]["ahead"] == {v: ahead[v] for v in V.VARIANTS}
-    assert vis["study"]["mean"]["net"] < vis["study"]["ahead"]["net"]
+    assert vis["study"]["narrow"] == {v: test[v] for v in V.VARIANTS} and vis["study"]["ahead"] == {v: ahead[v] for v in V.VARIANTS}
+    assert vis["study"]["narrow"]["net"] < vis["study"]["ahead"]["net"]
+
+
+def test_viewer_carries_the_wider_lens():
+    """Stage 4e's page data: each model's wider lens from the finals, the finals' numbers for the switch, and the
+    study's numbers as he is now (the lens's test drives where it changed his settings, stage 4d's elsewhere)."""
+    import json
+    from robotnav.learn import vision as V
+    from robotnav.scene3d import vision_scene
+    vis = json.loads(json.dumps(vision_scene([solvable_map("grassland", seed=3, size=48)])))
+    assert vis["lenses"] == {v: over["lens"] for v, over in V.LENS_FINALS if over.get("lens", 128) > 128}
+    assert set(vis["lenses"]) == {"truth", "net", "pixel", "colour"} and all(w % 4 == 0 for w in vis["lenses"].values())
+    card = json.loads(V.ASSET.with_suffix(".card.json").read_text())
+    finals = {(f["variant"], f["settings"].get("lens", 128) > 128): f["mean"] for f in card["lens"]["finals"]}
+    for eye in vis["lenses"]:
+        assert vis["lensStudy"][eye] == dict(trips=90, narrow=finals[eye, False], wide=finals[eye, True])
+        wide = V.CHOSEN[eye].get("lens", 128) > 128
+        assert wide == (finals[eye, True] < finals[eye, False])                     # the lower mean decided
+        assert V.CHOSEN[eye] == {**V.STAGE4D[eye], **({"lens": vis["lenses"][eye]} if wide else {})}
+    now = {s["variant"]: s["mean"] for s in card["lens"]["test"]["drives"] if s["theme"] == "all"}
+    assert vis["study"]["mean"] == {v: now[v] for v in V.VARIANTS}
 
 
 def test_viewer_has_the_camera_mode(tmp_path):
@@ -195,3 +215,5 @@ def test_viewer_has_the_camera_mode(tmp_path):
     assert "else if (bt.a > 0.3) {" in page and "frame.feet = Int32Array.from(feetAt);" in page   # the toggle, its marks
     assert 'id="ey-turn"' in page and 'id="ey-cam-cap"' in page and 'w === "ahead"' in page   # stage 4d: the camera turns
     assert "rover.look(" in page and "VIS.heads[shown.frame.heading]" in page                # (its head on the tank, its view)
+    assert 'id="ey-lens"' in page and 'w === "wide"' in page and 'w === "narrow"' in page   # stage 4e: a wider lens
+    assert "c > uEyeCos" in page and "cv.style.aspectRatio" in page                       # (its view, its frames)

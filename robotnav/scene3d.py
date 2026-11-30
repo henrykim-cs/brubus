@@ -145,10 +145,15 @@ def vision_scene(maps: list[Terrain]) -> dict:
     summary = {s["variant"]: s for s in card["test"]["drives"] if s["theme"] == "all"}       # only his sensor finds obstacles
     found = {s["variant"]: s for s in card.get("obstacles", {}).get("test", {}).get("drives", []) if s["theme"] == "all"}
     turning = {s["variant"]: s for s in card.get("turning", {}).get("test", {}).get("drives", []) if s["theme"] == "all"}
+    lensed = {s["variant"]: s for s in card.get("lens", {}).get("test", {}).get("drives", []) if s["theme"] == "all"}
     turn_study = {}                                                  # the turning camera's finals, on the validation trips
     for f in card.get("turning", {}).get("finals", []):
         turn_study.setdefault(f["variant"], {"trips": f["trips"]})["turn" if f["settings"].get("turn", "ahead") != "ahead"
                                                                     else "ahead"] = f["mean"]
+    lens_study = {}                                                  # the wider lens's finals, on the validation trips
+    for f in card.get("lens", {}).get("finals", []):
+        lens_study.setdefault(f["variant"], {"trips": f["trips"]})["wide" if f["settings"].get("lens", c.width) > c.width
+                                                                    else "narrow"] = f["mean"]
     page = lambda over: {k: (None if isinstance(x, float) and math.isinf(x) else x) for k, x in over.items()}  # noqa: E731
     zig = RN.tables()
     return dict(
@@ -172,10 +177,13 @@ def vision_scene(maps: list[Terrain]) -> dict:
         turns={v: {k: x for k, x in over.items() if k.startswith("turn")} for v, over in V.TURN_FINALS
                if over.get("turn", "ahead") != "ahead"},                # how each model's camera turns, if asked to
         turnStudy=turn_study,
+        lenses={v: over["lens"] for v, over in V.LENS_FINALS if over.get("lens", c.width) > c.width},   # each model's wider
+        lensStudy=lens_study,                                                                         # lens, if asked
         names=V.VARIANT_NAMES, looks=looks,
         normal=dict(r=zig["r"], inv_r=zig["inv_r"], wi=zig["wi"], ki=zig["ki"], fi=zig["fi"]),
         study=dict(trips=summary["net"]["trips"],
-                   mean={v: (turning.get(v) or found.get(v) or summary[v])["mean"] for v in V.VARIANTS},   # as he is now
+                   mean={v: (lensed.get(v) or turning.get(v) or found.get(v) or summary[v])["mean"] for v in V.VARIANTS},
+                   narrow={v: (turning.get(v) or found.get(v) or summary[v])["mean"] for v in V.VARIANTS},   # 4d: turning
                    sensor={v: summary[v]["mean"] for v in V.VARIANTS},   # stage 4: only the 5 m sensor finds obstacles
                    ahead={v: (found.get(v) or summary[v])["mean"] for v in V.VARIANTS},   # 4c: the camera too, looking ahead
                    ground={k: card["test"]["pixels"][k]["ground_accuracy"] for k in ("colour", "pixel", "net")}),

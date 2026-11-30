@@ -125,3 +125,25 @@ def test_pond_levels_without_their_records():
     assert (derived[w] > t.height[w]).all()
     assert np.abs(derived[w] - true[w]).max() < 0.05
     assert np.isinf(derived[~w]).all()
+
+
+def test_a_wider_lens_keeps_the_narrow_frame_in_its_middle(scenes):
+    """Stage 4e: a wider lens has the same focal length, so the 90-degree frame is its middle, ray for ray: with no
+    sensor noise (which is drawn over all the pixels), the same picture, labels, cells and distances there."""
+    sc = scenes["island"]
+    pose, look = (60.0, 40.0, 2.0), replace(cam.random_look(np.random.default_rng(5)), noise=0.0)
+    narrow = cam.render(sc, pose, look)
+    assert cam.wider(cam.CAMERA.width) is cam.CAMERA
+    for width, hfov in ((160, 102.68), (224, 120.51)):
+        lens = cam.wider(width)
+        assert lens.focal == cam.CAMERA.focal and round(lens.hfov, 2) == hfov and lens.pixel_angle == cam.CAMERA.pixel_angle
+        f = cam.render(sc, pose, look, lens)
+        k = (width - cam.CAMERA.width) // 2
+        assert f.image.shape == (64, width, 3)
+        for name in ("image", "label", "cell", "dist", "dem_cell", "dem_dist"):
+            assert np.array_equal(getattr(f, name)[:, k:k + cam.CAMERA.width], getattr(narrow, name))
+        sides = np.concatenate([f.cell[:, :k], f.cell[:, -k:]], 1)
+        assert np.setdiff1d(sides[sides >= 0], narrow.cell).size > 0                  # it sees ground the narrow one doesn't
+    for bad in (120, 129):                                                            # narrower; not the same on each side
+        with pytest.raises(ValueError):
+            cam.wider(bad)

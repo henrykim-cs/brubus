@@ -46,7 +46,7 @@ his map of the ground (he keeps its heights) and has to see it: a camera, a smal
 right (colour alone, 84%), and a map that prices unseen ground by the ground round it bring his routes on maps he has
 never seen from 11.6% slower than the quickest, driving blind, to 3.9%; his camera finding obstacles too, where it
 sees them meet the ground, long before his 5 m sensor reaches them, takes that to 3.7%, and turning it from side to
-side as he drives, to 3.5%. Press **◉ Camera** in the
+side as he drives, to 3.5%; a wider lens left it there. Press **◉ Camera** in the
 [live demo](https://r0ck574r.github.io/brubus/#desert/p19/camera) to watch him do it: each frame from his camera, what
 the network makes of it, his map filling in as he drives, and the obstacles he spots ahead.
 
@@ -80,9 +80,9 @@ the network makes of it, his map filling in as he drives, and the obstacles he s
   his map in red, and the stage board races the drive against the same trip with no camera, knowing the ground, and
   the quickest route there is. [`#desert/p19/camera`](https://r0ck574r.github.io/brubus/#desert/p19/camera) opens it
   on the desert's path P19; add `/classic`, `/colour` or `/perfect` to read the camera another way, `/sensoronly`
-  to leave finding obstacles to his 5 m sensor, or `/ahead` to keep his camera from turning. The tour stops on the
-  desert to show it. See [Stage 4b](#stage-4b-what-bruce-sees-in-the-live-demo),
-  [4c](#stage-4c-obstacles-from-the-camera) and [4d](#stage-4d-a-turning-camera).
+  to leave finding obstacles to his 5 m sensor, `/ahead` to keep his camera from turning, or `/narrow` to keep its
+  90° lens. The tour stops on the desert to show it. See [Stage 4b](#stage-4b-what-bruce-sees-in-the-live-demo),
+  [4c](#stage-4c-obstacles-from-the-camera), [4d](#stage-4d-a-turning-camera) and [4e](#stage-4e-a-wider-lens).
 - **Links to a view**: the address keeps up with what's on screen, so you can copy it and send it.
   [`#desert/p19/search`](https://r0ck574r.github.io/brubus/#desert/p19/search) opens the search replay,
   [`#island/p20/sensor`](https://r0ck574r.github.io/brubus/#island/p20/sensor) the sensor drive,
@@ -184,9 +184,9 @@ Run these from the same terminal, with the virtual environment active.
 | `python main.py vision build` | Stage 4's [camera frames](#stage-4-bruce-learns-to-see-the-ground): 12,960 frames from the learning data's maps, every pixel labelled (about 6 minutes on two cores) |
 | `python main.py vision check` | Checksums, the split by map, and six maps' frames rendered again, bit for bit |
 | `python main.py vision train` | Train the colour model, the classic model and the network again (needs PyTorch; about 17 minutes) |
-| `python main.py vision choose` | The validation runs each way of seeing's drive settings were chosen from: stage 4's 41, stage 4c's 23 and its oracle, stage 4d's 18 and its 8 finals on all 90 validation trips (about two and a half hours on two cores) |
-| `python main.py vision eval` | How well each one labels the test frames, then 90 test trips driven every way of seeing (about 20 minutes on two cores; `--sensor-only` and `--ahead` drive stage 4's and stage 4c's settings) |
-| `python -m pytest -q` | Run the 392 tests (59 of them hold the C++ core against Python; skipped until it's built) |
+| `python main.py vision choose` | The validation runs each way of seeing's drive settings were chosen from: stage 4's 41, stage 4c's 23 and its oracle, stage 4d's 18 and stage 4e's 13, then their finals on all 90 validation trips (about three and a half hours on two cores) |
+| `python main.py vision eval` | How well each one labels the test frames, then 90 test trips driven every way of seeing (about 27 minutes on two cores; `--sensor-only`, `--ahead` and `--narrow` drive stage 4's, 4c's and 4d's settings) |
+| `python -m pytest -q` | Run the 395 tests (59 of them hold the C++ core against Python; skipped until it's built) |
 | `python main.py demo`, `python main.py benchmark` | The original 2D grid version |
 
 `python main.py course` writes the viewer twice: `output/course_3d.html` to open yourself, and
@@ -885,19 +885,19 @@ eval --sensor-only` this test (about 16 minutes on two cores).
 
 ### Stage 4b: what Bruce sees, in the live demo
 
-![The tour's camera stop on the desert, path P19: the drone camera comes down behind Bruce while a panel in the stage board's place shows each frame from his camera, looking ahead, right, ahead and left by turns, beside the network's labels for it (firm sand, soft sand, oasis grass, water, palms, sky), with red where it sees obstacles meet the ground; the ground he has seen takes the colour of the kind he believes it is, the rest dimmed, red squares mark the obstacles his camera spotted ahead, his plan is dashed ahead and the mini-map fills in with his map; then the overview and the board give the numbers: with his camera he took 2:27, 1.1% over the quickest, against 2:47 with no camera, and over 90 test trips the camera cut the average from 11.6% slower than the quickest to 3.5%](docs/camera.gif)
+![The tour's camera stop on the desert, path P19: the drone camera comes down behind Bruce while a panel in the stage board's place shows each frame from his camera, through a 121° lens, looking ahead, right, ahead and left by turns, beside the network's labels for it (firm sand, soft sand, oasis grass, water, palms, sky), with red where it sees obstacles meet the ground; the ground he has seen takes the colour of the kind he believes it is, the rest dimmed, red squares mark the obstacles his camera spotted ahead, his plan is dashed ahead and the mini-map fills in with his map; then the overview and the board give the numbers: with his camera he took 2:28, 1.7% over the quickest, against 2:47 with no camera, and over 90 test trips the camera cut the average from 11.6% slower than the quickest to 3.5%](docs/camera.gif)
 
 Press **◉ Camera** in the [live demo](https://r0ck574r.github.io/brubus/#desert/p19/camera) and Bruce drives the trip
 as in stage 4: he knows the heights, not the ground. A panel shows each frame from his camera beside what the network
 makes of it, pixel by pixel. On the ground, a cell takes the colour of the kind he believes it is as soon as he has
-seen it (dimmed: not seen yet, and priced by the ground round it); the camera's 90° view and his sensor's 5 m reach
-are drawn round the tank, and his plan (dashed) changes as he sees more. The mini-map shows his whole map filling in.
+seen it (dimmed: not seen yet, and priced by the ground round it); the camera's view (90°, or wider since stage 4e)
+and his sensor's 5 m reach are drawn round the tank, and his plan (dashed) changes as he sees more. The mini-map shows his whole map filling in.
 The stage board races the drive against the same trip with no camera, knowing the ground, and the quickest route
 there is. **Classic ML**, **Colour** and **Perfect** read the camera the other ways instead, and **Show the truth**
 puts the right labels in the panel and the true ground on the map, to compare. The ▶ Tour stops on the desert to
 show it (above), on the same trip as its race, with the panel in the stage board's place.
 
-![The camera mode on the desert's path P19, in the drone view: the panel shows Bruce's camera frame, looking ahead, an oasis pool on his left and a palm ahead, beside the network's labels for it (firm sand, oasis grass, water, a tree, sky) with red where the pool and the palm meet the ground, 35 obstacles spotted, 1,088 cells of ground seen and 92% of it believed right; on the ground, the cells he has seen are tinted with the kind he believes they are, with his sensor's reach drawn round the tank; the mini-map shows his map filling in along his trail; the stage board has the drive at 2:27, 1.1% over the quickest (2:25), against 2:47 with no camera](docs/camera.png)
+![The camera mode on the desert's path P19, in the drone view: the panel shows Bruce's camera frame through its 121° lens, looking ahead, an oasis pool on his left and a palm ahead, beside the network's labels for it (firm sand, oasis grass, water, a tree, sky) with red where the pool and the palm meet the ground, 38 obstacles spotted, 1,137 cells of ground seen and 91% of it believed right; on the ground, the cells he has seen are tinted with the kind he believes they are, with his sensor's reach drawn round the tank; the mini-map shows his map filling in along his trail; the stage board has the drive at 2:28, 1.7% over the quickest (2:25), against 2:47 with no camera](docs/camera.png)
 
 The browser works all of it out itself, from the same numbers as Python. `robotnav/eyes.js` is a line-for-line port of
 the camera, the three models, the map built from what he sees, and D\* Lite, with the sums in the same order (the
@@ -999,7 +999,7 @@ drives the 23 runs and the oracle again, and `python main.py vision eval --ahead
 
 ### Stage 4d: a turning camera
 
-![The tour's camera stop on the desert's path P19 a second after stage 4c's picture above, now that his camera turns: the panel says his camera looks 45° left, and its frame shows the oasis pool and the palms beside him, with the network's labels and red where the pool's edge and the palms meet the ground; on his map, red squares along the pool and the palms on his left and at a cactus ahead; 26 obstacles spotted, 994 cells of ground seen and 93% of it believed right, 1.1% over the quickest](docs/camera-turning.png)
+![The tour's camera stop on the desert's path P19 in stage 4d, a second after stage 4c's picture above, now that his camera turns: the panel says his camera looks 45° left, and its frame shows the oasis pool and the palms beside him, with the network's labels and red where the pool's edge and the palms meet the ground; on his map, red squares along the pool and the palms on his left and at a cactus ahead; 26 obstacles spotted, 994 cells of ground seen and 93% of it believed right, 1.1% over the quickest](docs/camera-turning.png)
 
 His camera used to look along his next move, a 90° wedge. Now it can turn between frames, to any of sixteen headings
 (the eight neighbours, as before, and the eight knight's moves between them), and a rule says where. Four rules:
@@ -1067,6 +1067,77 @@ looking ahead, `/perfect/turning` turns the perfect one. `tests/test_vision.py` 
 drives with every rule, heading for heading. `python main.py vision choose` drives the 18 runs and the 8 finals again
 (`TURN_RUNS` and `TURN_FINALS` in `robotnav/learn/vision.py`), and `python main.py vision eval` this test (`--ahead`
 drives stage 4c's); the card keeps them all (`turning` in `robotnav/assets/vision.card.json`).
+
+### Stage 4e: a wider lens
+
+![The tour's camera stop on the desert's path P19 again, 22 seconds into the drive, a couple of seconds after stage 4c's and 4d's pictures above, now through a 121° lens: looking ahead, his frame takes in the oasis pool and the palms on his left and the cactus ahead at once, beside the network's labels for it with red where the pool's edge and the palms meet the ground; on his map, red squares along the pool and the palms; 32 obstacles spotted, 1,066 cells of ground seen and 92% of it believed right; on this trip the wider lens took him 1.7% over the quickest, against 1.1% through 90°](docs/camera-wide.png)
+
+His camera's 90° lens shows the way ahead and little beside it, and with perfect labels he still lost 2.3%: stage 4d
+turned the camera, this stage widens its lens. The camera is a pinhole, 128 × 64 pixels for 90°. A wider lens here
+keeps the pixels the same size (the same focal length) and adds columns to each side: 160 pixels make 103°, 192 make
+113°, 224 make 121° and 256 make 127°. So the 90° frame is the middle of the wider one, ray for ray (with no sensor
+noise, byte for byte), and the three models read the wider frames as they are, with no new training. They read the new
+columns almost as well as the old: through the 121° lens, on 120 validation frames, the network gets 93.0% of the
+ground within 20 m right in the side columns, against 93.8% in the middle (classic ML 88.1% against 89.4%, colour
+alone 81.9% against 83.2%), and the frame shows 71% more of that ground. Towards the edges a pixel covers less angle
+(at 121°, a quarter of one at the centre), as on any wide rectilinear lens, and things look stretched there, but the
+models weren't thrown by it. The cost is time: a 224-pixel frame takes nearly twice as long to render and label.
+
+**Chosen as in stage 4d.** A screen of 13 runs on the usual 30 validation trips, on top of each model's stage 4d
+settings (the network and classic ML sweeping ±45°):
+
+| Reads the camera | 90° (stage 4d) | 103° | 113° | 121° | 127° | 121°, not sweeping |
+|---|---:|---:|---:|---:|---:|---:|
+| Perfect labels | 1.69% | 1.52% | 1.53% | 1.52% | 1.52% | – |
+| Network | 3.11% | 4.49% | 3.36% | 3.11% | – | 4.58% |
+| Classic ML | 3.79% | – | 4.14% | 4.48% | – | 4.24% |
+| Colour | 4.79% | – | 4.75% | 5.00% | – | – |
+
+Then each model's best lens met its stage 4d settings on all 90 validation trips, and the lower mean decided:
+
+| Reads the camera | 90° | Wider | Wider against 90°, trip by trip | Chosen |
+|---|---:|---:|---|---|
+| Perfect labels | 2.27% | 2.25% (103°) | 0.02 points quicker (± 0.09): better on 13 trips, worse on 13 | 103° |
+| **Network** | 4.59% | **4.19%** (121°) | 0.40 points quicker (± 0.27): better on 34, worse on 29 | **121°** |
+| Classic ML | 5.64% | 6.35% (113°) | 0.71 points slower (± 0.51): better on 32, worse on 39 | 90° |
+| Colour | 6.42% | 6.30% (113°) | 0.12 points quicker (± 0.35): better on 29, worse on 41 | 113° |
+
+Three of four went wider, but only the network's win is more than a trip or two. Perfect labels' 0.02 points is one
+desert trip 6 points quicker (on the 60 trips outside the screen the wider lens was 0.05 slower), and colour's is one
+island trip 24 points quicker, with more trips worse than better. The network's went the other way from stage 4d's plan
+rule: on the screen's 30 trips the 121° lens only tied 90° (3.11% both), and on the other 60 it was 0.60 points
+quicker (± 0.27). A wider lens sees 8% to 16% more ground a trip.
+
+On the 90 test trips, scored once, the network's lead didn't come back:
+
+| Bruce... | His lens | Mean | Median | Worst | Within 1% | Against stage 4d, trip by trip |
+|---|---|---:|---:|---:|---:|---|
+| with perfect labels | 103° | 2.1% | 0.7% | 17.1% | 56% | 0.15 points quicker (± 0.16): better on 13 trips, worse on 8 |
+| with the network | 121°, sweeping | 3.5% | 1.9% | 20.2% | 37% | 0.02 points slower (± 0.22): better on 35, worse on 31 |
+| with classic ML | 90°, sweeping | 4.8% | 1.8% | 33.2% | 40% | (as in stage 4d) |
+| with colour only | 113° | 5.6% | 2.7% | 35.4% | 31% | 0.29 points quicker (± 0.42): better on 42, worse on 33 |
+
+With the network the wider lens changed nothing on the whole: quicker in the grassland (4.2% to 3.6%), slower in the
+desert and on the island (4.0% to 4.2%, 2.3% to 2.7%). Perfect labels and colour came out a little quicker, each by
+less than its standard error, and perfect labels' gain is mostly one island trip, 12 points quicker. Every model saw
+more ground a trip through its wider lens (9% to 18% more), and the drives came out within noise of the 90° ones.
+
+**What this says.** More of the ground beside him didn't make quicker drives: the ground that decides his route seems
+to be the ground ahead, which the 90° lens already shows. The network's 0.40-point lead over the 90 validation trips
+was 1.5 standard errors and the biggest of the four models' finals, and the test, scored once, shows what a lead like
+that can turn out to be worth: here, nothing. By this study's rule the wider lenses stay, as the validation trips
+chose, but nothing here says they're worth their cost: for the network, nearly twice the work a frame.
+
+**In the live demo.** The network reads the camera through the 121° lens now, perfect labels through 103° and colour
+through 113°: the panel's two pictures widen with the lens, the view drawn on the ground opens to its angle, and the
+caption names it (*His camera, 121° lens · ahead*). **Camera wide lens** switches it: on where chosen, and for
+classic ML switching it on shows its finalist, 113°. Links:
+[#desert/p19/camera/narrow](https://r0ck574r.github.io/brubus/#desert/p19/camera/narrow) keeps the network's 90° lens,
+`/classic/wide` widens classic ML's. The page's copy renders the wider frames byte for byte as Python does, and
+`tests/test_vision.py` holds the models on a wide frame and drives through every lens to Python's. `python main.py
+vision choose` drives the 13 runs and the finals again (`LENS_RUNS` and `LENS_FINALS` in `robotnav/learn/vision.py`),
+and `python main.py vision eval` this test (`--narrow` drives stage 4d's); the card keeps them all (`lens` in
+`robotnav/assets/vision.card.json`).
 
 ## The rover
 
@@ -1381,7 +1452,7 @@ the C++ tests under AddressSanitizer and UndefinedBehaviorSanitizer.
 | `docs/` | The live demo served by GitHub Pages (`index.html`, built by `python main.py course`), its preview image, and the README's pictures |
 | `robotnav/terrain_bench.py` | Sweeps hill height, slope limit and obstacle density |
 | `robotnav/grid.py`, `visualize.py`, `benchmark.py` | Original 2D grid world, plots and benchmark |
-| `tests/` | 392 checks: stage 4's camera (rays against a fine march, labels against the map, a flat field against geometry) and seeing (the frames reproducible, what a pixel can be, the belief and the fields it spreads to, drives that get there, the committed network to the last bit), stage 4c's obstacles from the camera (where they meet the ground, a mark's price, drives that see them coming), stage 4d's turning camera (where it can look, each rule's headings), the page's camera mode against Python under Node (frames byte for byte, the network to the last bit, drives step for step, camera obstacles and every turning rule too), the tour's camera stop, and NumPy's random numbers step by step, Bruce's learned speeds (the move tables against the planners, the true world, exploring, choosing the network's size, the committed networks' accuracy and routes, and the copies the viewer carries, weight for weight), landmarks (never too high, consistent, the quickest route), the network (its file, its accuracy on fresh maps, the capped search's promise), the learning data's exact labels and split by map, optimality on every map, the shortest route, all 20 presets per map, the desert's oases, grade limit, water, route rules, D\* Lite (legal routes, optimal repairs, roadblocks), the air route (towers, lines of sight, hiding behind a ridge), the C++ core against Python, map rebuilds, the command line, the page head and link previews, the survey's assignment against every pairing, the console look (fonts, map symbols, tags, read-outs), the intro's flag and logo |
+| `tests/` | 395 checks: stage 4's camera (rays against a fine march, labels against the map, a flat field against geometry) and seeing (the frames reproducible, what a pixel can be, the belief and the fields it spreads to, drives that get there, the committed network to the last bit), stage 4c's obstacles from the camera (where they meet the ground, a mark's price, drives that see them coming), stage 4d's turning camera (where it can look, each rule's headings), stage 4e's wider lens (the 90° frame its middle, byte for byte; drives that see more), the page's camera mode against Python under Node (frames byte for byte, the network to the last bit, drives step for step, camera obstacles, every turning rule and wider lenses too), the tour's camera stop, and NumPy's random numbers step by step, Bruce's learned speeds (the move tables against the planners, the true world, exploring, choosing the network's size, the committed networks' accuracy and routes, and the copies the viewer carries, weight for weight), landmarks (never too high, consistent, the quickest route), the network (its file, its accuracy on fresh maps, the capped search's promise), the learning data's exact labels and split by map, optimality on every map, the shortest route, all 20 presets per map, the desert's oases, grade limit, water, route rules, D\* Lite (legal routes, optimal repairs, roadblocks), the air route (towers, lines of sight, hiding behind a ridge), the C++ core against Python, map rebuilds, the command line, the page head and link previews, the survey's assignment against every pairing, the console look (fonts, map symbols, tags, read-outs), the intro's flag and logo |
 
 ## Findings
 
@@ -1459,8 +1530,8 @@ The air route, over each map's 20 preset trips (medians; `python main.py fly` fo
 
 - Wrap the C++ planners as a ROS 2 Nav2 planner plugin
 - Moving obstacles, and a rover sensor blocked by hills (the towers already use line of sight)
-- Seeing more: a wider lens, or a camera that looks where a frame could change his plan most, since with perfect
-  labels he still loses 2.3% and none of stage 4d's four rules won that back; and finding out why better labels
+- A camera that looks where a frame could change his plan most: with perfect labels he still loses 2.3%, and neither
+  turning the camera (stage 4d) nor widening its lens (stage 4e) won that back; and finding out why better labels
   didn't pay in the desert
 - Obstacles from the camera at range: beyond 10 m it finds few of the trees and rocks it shows (a pixel row covers
   metres of ground there), so the trees behind a forest's edge and far rocks still wait for the sensor

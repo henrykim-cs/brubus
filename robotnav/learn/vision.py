@@ -978,17 +978,18 @@ def head_angle(k: int) -> float:
     return math.atan2(dc, -dr)
 
 
-def view_offsets(k: int, near: int = VIEW_NEAR, far: int = VIEW_FAR) -> tuple:
+def view_offsets(k: int, near: int = VIEW_NEAR, far: int = VIEW_FAR, width: int = cam.CAMERA.width) -> tuple:
     """The cells a frame along heading k shows, roughly (hills, trees and the horizon aside): offsets (dr, dc) within
-    45 degrees of it and `near` to `far` cells away. In whole numbers (o . h > 0 and 2 (o . h)^2 >= |o|^2 |h|^2), so
-    the page's copy finds the same cells."""
+    half the lens's angle of it (a lens `width` pixels wide at the camera's focal length, 64 pixels: 45 degrees for
+    128) and `near` to `far` cells away. In whole numbers (o . h > 0 and (o . h)^2 (4 f^2 + width^2) >= 4 f^2 |o|^2
+    |h|^2, for 128 the same as 2 (o . h)^2 >= |o|^2 |h|^2), so the page's copy finds the same cells."""
     hr, hc = HEADS[k]
-    hh = hr * hr + hc * hc
+    hh, f4 = hr * hr + hc * hc, 4 * 64 * 64
     out = []
     for dr in range(-far, far + 1):
         for dc in range(-far, far + 1):
             oo, dot = dr * dr + dc * dc, dr * hr + dc * hc
-            if near * near <= oo <= far * far and dot > 0 and 2 * dot * dot >= oo * hh:
+            if near * near <= oo <= far * far and dot > 0 and dot * dot * (f4 + width * width) >= f4 * oo * hh:
                 out.append((dr, dc))
     return tuple(out)
 
@@ -1009,7 +1010,7 @@ def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: 
               obstacle_range: float = 20.0, obstacle_votes: int = 1, obstacle_eye=None, obstacle_pin: float = 1.5,
               obstacle_push: float = 0.5, obstacle_feet: int = 1, obstacle_cost: float = math.inf,
               obstacle_corners: bool = False, turn: str = "ahead", turn_most: int = 4, turn_reach: int = 8,
-              turn_width: int = 2) -> dict:
+              turn_width: int = 2, lens: int = cam.CAMERA.width) -> dict:
     """Drive from `start` to `goal` re-planning with D* Lite (robotnav.replan) as Bruce senses and sees.
 
     `see` is how he learns the ground: "blind" (only what he drives over), "map" (he knows every cell's kind from the
@@ -1027,7 +1028,8 @@ def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: 
     sixteenths of a turn either side of his move): "ahead" (along his next move), "plan" (at his plan, the first of its
     cells at least `turn_reach` cells off), "sweep" (ahead, right, ahead, left, by `turn_most`, frame by frame) or
     "unseen" (where the frame would show the most ground he hasn't seen within `turn_width` cells of his plan; ahead
-    if none). Returns the route and what it really took (the terrain's own drive time)."""
+    if none). The lens is `lens` pixels wide (cam.wider: 128 is the 90-degree camera; wider, the same pixels and more of
+    them to each side). Returns the route and what it really took (the terrain's own drive time)."""
     from ..replan import DStarLite, disk
     from ..terrain import add_up
     theme = t.meta["theme"]
@@ -1081,7 +1083,11 @@ def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: 
 
     if turn not in TURNS:
         raise ValueError(f"turn is one of {TURNS}")
-    views = [(np.array([d[0] for d in v]), np.array([d[1] for d in v])) for v in map(view_offsets, range(16))]
+    if lens % 4:
+        raise ValueError("the lens is a whole number of 4-pixel columns wide (the network sees half and quarter size)")
+    camera_ = cam.wider(lens)
+    views = [(np.array([d[0] for d in v]), np.array([d[1] for d in v]))
+             for v in (view_offsets(k, width=lens) for k in range(16))]
     heads, alongs = [], []                                                  # where each frame looked; his move
 
     def where(at: int, plan: list, nframe: int) -> int:                     # where the camera looks this step
@@ -1130,7 +1136,8 @@ def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: 
             return []
         r, c = divmod(at, C)
         heads.append(head)
-        f = cam.render(sc, (float(r), float(c), head_angle(head)), replace(look, seed=look.seed + step))   # new noise each frame
+        f = cam.render(sc, (float(r), float(c), head_angle(head)), replace(look, seed=look.seed + step),   # new noise
+                       camera_)                                                                         # each frame
         changed, lp = [], None
         if see not in ("blind", "map"):
             lp = truth_log_probs(f.label) if see == "truth" else see.log_probs(f.image, encode_dist(f.dem_dist), theme)
@@ -1142,7 +1149,7 @@ def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: 
             if eye is not see or lp is None:
                 lp = truth_log_probs(f.label) if eye == "truth" else eye.log_probs(f.image, encode_dist(f.dem_dist), theme)
             feet = frame_obstacles(lp, f.pose, f.dem_dist, kinds, t.rows, C, obstacle_range, obstacle_pin, obstacle_push,
-                                   obstacle_feet)
+                                   obstacle_feet, camera_)
             new = b.spot(feet, obstacle_votes, gi)
             tally["marks"] += len(new)
             tally["wrong"] += sum(1 for x in new if not world[x])
@@ -1235,7 +1242,10 @@ SETTINGS = dict(mode="expected", temper=1.0, max_range=math.inf, unseen="prior")
 # against 3.7%). Colour only: none (its best try, blocking once two frames agree, 5.4%, against 4.8%). Stage 4d let the
 # camera turn (TURN_RUNS, TURN_FINALS): the network and classic ML sweep it ahead, 45 degrees right, ahead, 45 degrees
 # left (all 90 validation trips: 4.6% against 4.7%, 5.6% against 6.7%); perfect labels and colour look ahead (2.27%
-# against 2.29% along the plan, 6.4% against 6.6% sweeping).
+# against 2.29% along the plan, 6.4% against 6.6% sweeping). Stage 4e widened the lens (LENS_RUNS, LENS_FINALS; all 90
+# validation trips, against stage 4d's): the network to 121 degrees, 224 pixels (4.19% against 4.59%), perfect labels
+# to 103, 160 pixels (2.25% against 2.27%) and colour to 113, 192 pixels (6.30% against 6.42%); classic ML keeps 90
+# (6.35% at 113 against 5.64%).
 STAGE4 = {"blind": dict(spread=3), "truth": dict(spread=10), "colour": dict(),
           "pixel": dict(max_range=20.0, spread=6), "net": dict(max_range=20.0, spread=6)}
 STAGE4C = {"blind": dict(spread=3),
@@ -1246,14 +1256,22 @@ STAGE4C = {"blind": dict(spread=3),
                          obstacle_feet=3),
            "net": dict(max_range=20.0, spread=6, obstacles="camera", obstacle_votes=1, obstacle_range=20.0,
                        obstacle_feet=3, obstacle_cost=4.0)}
+STAGE4D = {"blind": dict(spread=3),
+           "truth": dict(spread=10, obstacles="camera", obstacle_votes=1, obstacle_range=20.0, obstacle_feet=3,
+                         obstacle_cost=4.0),
+           "colour": dict(),
+           "pixel": dict(max_range=20.0, spread=6, obstacles="camera", obstacle_votes=2, obstacle_range=20.0,
+                         obstacle_feet=3, turn="sweep", turn_most=2),
+           "net": dict(max_range=20.0, spread=6, obstacles="camera", obstacle_votes=1, obstacle_range=20.0,
+                       obstacle_feet=3, obstacle_cost=4.0, turn="sweep", turn_most=2)}
 CHOSEN = {"blind": dict(spread=3),
           "truth": dict(spread=10, obstacles="camera", obstacle_votes=1, obstacle_range=20.0, obstacle_feet=3,
-                        obstacle_cost=4.0),
-          "colour": dict(),
+                        obstacle_cost=4.0, lens=160),
+          "colour": dict(lens=192),
           "pixel": dict(max_range=20.0, spread=6, obstacles="camera", obstacle_votes=2, obstacle_range=20.0,
                         obstacle_feet=3, turn="sweep", turn_most=2),
           "net": dict(max_range=20.0, spread=6, obstacles="camera", obstacle_votes=1, obstacle_range=20.0, obstacle_feet=3,
-                      obstacle_cost=4.0, turn="sweep", turn_most=2)}
+                      obstacle_cost=4.0, turn="sweep", turn_most=2, lens=224)}
 # The validation drives CHOSEN was picked from (choose), in the order they were made: (way of seeing, its settings on
 # top of SETTINGS). First the references and how unseen ground is priced, with perfect labels; then each model's
 # pixels and pricing; then spreading beliefs to the ground round them, once the first drives showed the need.
@@ -1316,6 +1334,19 @@ VALIDATION_RUNS += tuple((v, {**STAGE4C[v], **o}) for v, o in TURN_RUNS)
 TURN_FINALS = tuple((v, {**STAGE4C[v], **o}) for v, o in (
     ("truth", {}), ("truth", dict(turn="plan", turn_reach=6)), ("net", {}), ("net", dict(turn="sweep", turn_most=2)),
     ("pixel", {}), ("pixel", dict(turn="sweep", turn_most=2)), ("colour", {}), ("colour", dict(turn="sweep", turn_most=2))))
+# Stage 4e: a wider lens (see_drive's lens: cam.wider, the same pixels and more of them to each side), on top of each
+# model's stage 4d settings: first screened on the 30 trips, in the order made; then each model's best there against its
+# stage 4d settings on all 90 validation trips (LENS_FINALS), where the lower mean decides.
+LENS_RUNS = (
+    *(("truth", dict(lens=w)) for w in (160, 192, 224, 256)),
+    *(("net", dict(lens=w)) for w in (160, 192, 224)), ("net", dict(lens=224, turn="ahead")),
+    *(("pixel", dict(lens=w)) for w in (192, 224)), ("pixel", dict(lens=224, turn="ahead")),
+    *(("colour", dict(lens=w)) for w in (192, 224)),
+)
+VALIDATION_RUNS += tuple((v, {**STAGE4D[v], **o}) for v, o in LENS_RUNS)
+LENS_FINALS = tuple((v, {**STAGE4D[v], **o}) for v, o in (
+    ("truth", {}), ("truth", dict(lens=160)), ("net", {}), ("net", dict(lens=224)),
+    ("pixel", {}), ("pixel", dict(lens=192)), ("colour", {}), ("colour", dict(lens=192))))
 # How much finding obstacles early could win at best: an oracle marks every blocked cell the camera truly shows within
 # 20 m (or 40 m), on top of each way of seeing's stage 4 settings. Not settings to choose from: it can't be built.
 CEILING_RUNS = (("map", dict(obstacles="oracle", obstacle_range=20.0)), ("map", dict(obstacles="oracle", obstacle_range=40.0)),
@@ -1393,18 +1424,25 @@ def validation_run(v: str, over: dict, model_path: Path = ASSET, terrain_dir: Pa
 def choose(model_path: Path = ASSET, terrain_dir: Path = ds.DEFAULT_DIR, vision_dir: Path = DEFAULT_DIR,
            maps: int = 5, trips: int = 2, jobs: int = 2, log=print) -> dict:
     """Drive every run of VALIDATION_RUNS (validation_run) and pick each way of seeing's settings: those with the
-    lowest mean extra time; then the TURN_FINALS on every validation map, which decide where the camera looks for
-    the models they cover. Returns every run, the finals and the picks (which are CHOSEN)."""
+    lowest mean extra time; then the TURN_FINALS and the LENS_FINALS on every validation map, which decide in turn
+    for the models they cover. Returns every run, the finals and the picks (which are CHOSEN)."""
     runs = [validation_run(v, over, model_path, terrain_dir, vision_dir, maps, trips, jobs, log)
             for v, over in VALIDATION_RUNS]
     picks = {v: min((r for r in runs if r["variant"] == v), key=lambda r: r["mean"])["settings"]
              for v in VARIANTS if v != "map" and any(r["variant"] == v for r in runs)}
-    if log:
-        log("  then the turning camera's finals, on all the validation maps:")
-    finals = [validation_run(v, over, model_path, terrain_dir, vision_dir, None, trips, jobs, log)
-              for v, over in TURN_FINALS]
-    for v in dict.fromkeys(v for v, _ in TURN_FINALS):
-        picks[v] = min((r for r in finals if r["variant"] == v), key=lambda r: r["mean"])["settings"]
+    finals, made = [], {}                          # (a final already driven, the same settings, is the same drive)
+    for name, stage in (("turning camera", TURN_FINALS), ("wider lens", LENS_FINALS)):
+        if log:
+            log(f"  then the {name}'s finals, on all the validation maps:")
+        done = []
+        for v, over in stage:
+            key = (v, json.dumps(over, sort_keys=True))
+            if key not in made:
+                made[key] = validation_run(v, over, model_path, terrain_dir, vision_dir, None, trips, jobs, log)
+            done.append(made[key])
+        for v in dict.fromkeys(v for v, _ in stage):
+            picks[v] = min((r for r in done if r["variant"] == v), key=lambda r: r["mean"])["settings"]
+        finals += done
     return dict(runs=runs, finals=finals, chosen=picks)
 
 

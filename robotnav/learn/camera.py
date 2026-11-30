@@ -28,7 +28,7 @@ Everything is NumPy and deterministic: the same map, pose and look give the same
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -73,7 +73,8 @@ def _hex(s: str) -> np.ndarray:
 class Camera:
     """A pinhole camera on the rover: `width` x `height` pixels across `hfov` degrees, `eye` metres above the
     ground, tilted `pitch` degrees (down when negative). Rays are marched from `near` to `far` metres in steps of
-    `step` metres plus `growth` of the distance travelled."""
+    `step` metres plus `growth` of the distance travelled. A wider lens (`wider`) gives the focal length in pixels
+    itself (`focal_px`), so its pixels are the size of the narrower camera's."""
     width: int = 128
     height: int = 64
     hfov: float = 90.0
@@ -83,9 +84,12 @@ class Camera:
     far: float = 100.0
     step: float = 0.06
     growth: float = 0.02
+    focal_px: float = 0.0
 
     @property
     def focal(self) -> float:
+        if self.focal_px:
+            return self.focal_px
         return (self.width / 2) / math.tan(math.radians(self.hfov) / 2)
 
     @property
@@ -114,6 +118,18 @@ class Camera:
 
 
 CAMERA = Camera()
+
+
+def wider(width: int, base: Camera = CAMERA) -> Camera:
+    """`base` with a wider lens (stage 4e): `width` pixels across, each the size of base's (the same focal length), so
+    base's frame is the middle of this one, ray for ray, and the extra columns see further to each side. A pinhole
+    still: towards the edges a pixel covers less angle, as on any wide rectilinear lens."""
+    if width == base.width:
+        return base
+    if width < base.width or (width - base.width) % 2:
+        raise ValueError("a wider lens adds the same number of columns on each side")
+    f = base.focal
+    return replace(base, width=width, hfov=2 * math.degrees(math.atan(width / 2 / f)), focal_px=f)
 
 
 @dataclass(frozen=True)

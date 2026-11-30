@@ -213,6 +213,27 @@ def test_the_camera_turns_by_its_rule(desert):
         V.see_drive(t, sc, s, g, "truth", look, prior, turn="around")
 
 
+def test_a_wider_lens_sees_more_beside_him(desert):
+    """Stage 4e: the drive takes its frames through the lens it is given (its wider view for turning by the unseen
+    rule too), and on the same trip a wider lens sees more ground in as many frames."""
+    t, sc = desert
+    s, g = (70, 20), (25, 60)
+    prior = np.log(np.full(len(t.surface_names), 1 / len(t.surface_names)))
+    look = cam.random_look(np.random.default_rng(1))
+    for k in range(16):                                    # the 90-degree view, and a wider one round it
+        narrow, wide = set(V.view_offsets(k)), set(V.view_offsets(k, width=224))
+        assert narrow == set(V.view_offsets(k, width=cam.CAMERA.width)) and narrow < wide
+    n = 12
+    narrow = V.see_drive(t, sc, s, g, "truth", look, prior, spread=10, max_steps=n)
+    for width in (160, 224):
+        wide = V.see_drive(t, sc, s, g, "truth", look, prior, spread=10, max_steps=n, lens=width)
+        assert wide["frames"] == narrow["frames"] == n and wide["seen"] > narrow["seen"]
+        assert wide["seen_right"] == wide["seen"]                                     # perfect labels, wider
+        narrow = wide
+    with pytest.raises(ValueError):
+        V.see_drive(t, sc, s, g, "truth", look, prior, lens=130)                    # not whole 4-pixel columns
+
+
 # ---------------------------------------------------------------- the committed models (robotnav/assets/vision.npz)
 @pytest.fixture(scope="module")
 def committed():
@@ -272,7 +293,10 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path):
     vis = vision_scene([t])
     b64 = lambda x: base64.b64encode(np.ascontiguousarray(x).tobytes()).decode()   # noqa: E731
     dec = lambda s, dt: np.frombuffer(base64.b64decode(s), dtype=dt)               # noqa: E731
-    poses, looks = [(50.0, 30.0, 1.2), (70.4, 20.7, 4.1)], [cam.random_look(np.random.default_rng(k)) for k in (1, 2)]
+    poses, looks = [(50.0, 30.0, 1.2), (70.4, 20.7, 4.1), (61.3, 44.8, 2.6)], [cam.random_look(np.random.default_rng(k))
+                                                                                for k in (1, 2, 3)]
+    lenses = [cam.CAMERA.width, cam.CAMERA.width, 224]                           # the last through a wider lens (4e)
+    wide = cam.render(sc, poses[2], looks[2], cam.wider(224))                    # and the models on that wide frame
     s, g, prior, steps = (70, 20), (25, 60), np.array(vis["prior"]["desert"]), 12
     eyes = ("net", "pixel", "colour", "truth")
     found = [(eye, dict(obstacles="camera", obstacle_range=20.0, obstacle_votes=2, obstacle_feet=3, obstacle_cost=4.0))
@@ -281,17 +305,21 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path):
                                  ("truth", dict(obstacles="camera", obstacle_range=20.0, obstacle_votes=1, obstacle_feet=2,
                                                 obstacle_cost=4.0, obstacle_corners=True))]
     turning = [("truth", dict(turn="plan", turn_reach=6)), ("truth", dict(turn="sweep", turn_most=2)),
-               ("truth", dict(turn="unseen", turn_width=4, turn_most=4)), ("net", dict(turn="plan", turn_reach=8)),
+               ("truth", dict(turn="unseen", turn_width=4, turn_most=4, lens=128)), ("net", dict(turn="plan", turn_reach=8)),
                ("net", dict(turn="ahead")), ("colour", dict(turn="sweep", turn_most=2))]   # (the network sweeps as chosen)
-    runs = [(eye, {}, steps) for eye in V.VARIANTS] + [(eye, over, 20) for eye, over in found + turning]
+    lensed = [("truth", dict(lens=224)), ("net", dict(lens=192)), ("pixel", dict(lens=224, turn="ahead")),
+              ("colour", dict(lens=160)), ("truth", dict(lens=224, turn="unseen", turn_width=4, turn_most=4))]
+    runs = [(eye, {}, steps) for eye in V.VARIANTS] + [(eye, over, 20) for eye, over in found + turning + lensed]
     drives = [V.see_drive(t, sc, s, g, models.get(eye, eye), looks[0], prior, max_steps=n,
                           **{**V.SETTINGS, **V.CHOSEN.get(eye, {}), **over}) for eye, over, n in runs]
     page = lambda over: {k: (None if v == math.inf else v) for k, v in over.items()}   # noqa: E731 (JSON has no inf)
     cases = dict(vision=vis, uphill=t.uphill_penalty, maps={"desert": map_core(t)},
-                 frames=[dict(map="desert", r=r, c=c, dir=[math.cos(h), math.sin(h)], look=page_look(lk), seed=lk.seed)
-                         for (r, c, h), lk in zip(poses, looks)],
+                 frames=[dict(map="desert", r=r, c=c, dir=[math.cos(h), math.sin(h)], look=page_look(lk), seed=lk.seed,
+                              lens=w) for (r, c, h), lk, w in zip(poses, looks, lenses)],
                  models=[dict(eye=e, theme="desert", image=b64(a["reference.image"]), dcode=b64(a["reference.dist"]),
-                              label=b64(a["reference.label"])) for e in eyes],
+                              label=b64(a["reference.label"])) for e in eyes]
+                 + [dict(eye=e, theme="desert", image=b64(wide.image), dcode=b64(V.encode_dist(wide.dem_dist)),
+                         label=b64(wide.label), lens=224) for e in eyes],
                  drives=[dict(map="desert", si=s[0] * t.cols + s[1], gi=g[0] * t.cols + g[1], eye=eye, look=page_look(looks[0]),
                               settings={**vis["settings"], **vis["chosen"].get(eye, {}), **page(over), "max_steps": n})
                          for eye, over, n in runs])
@@ -299,8 +327,8 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path):
     check = Path(__file__).resolve().parents[1] / "tools" / "eyes_check.js"
     out = json.loads(subprocess.run(["node", str(check), str(tmp_path / "cases.json")], capture_output=True, text=True,
                                     check=True).stdout)
-    for pose, lk, js in zip(poses, looks, out["frames"]):
-        f = cam.render(sc, pose, lk)
+    for pose, lk, w, js in zip(poses, looks, lenses, out["frames"]):
+        f = cam.render(sc, pose, lk, cam.wider(w))
         assert np.array_equal(dec(js["image"], np.uint8), f.image.ravel())
         assert np.array_equal(dec(js["label"], np.uint8), f.label.ravel())
         assert np.array_equal(dec(js["cell"], np.int32), f.cell.ravel())
@@ -309,9 +337,11 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path):
         assert np.array_equal(dec(js["demDist"], np.float32), f.dem_dist.ravel())
         assert np.array_equal(dec(js["dcode"], np.uint8), V.encode_dist(f.dem_dist).ravel())
     assert out["models"][0]["logits"] == card["reference"]["net_logits_sha256"]
-    for eye, js in zip(eyes, out["models"]):
-        want = (V.truth_log_probs(a["reference.label"]) if eye == "truth"
-                else models[eye].log_probs(a["reference.image"], a["reference.dist"], "desert"))
+    assert out["models"][len(eyes)]["logits"] == V.logits_digest(models["net"], wide.image, V.encode_dist(wide.dem_dist))
+    frames = [(a["reference.image"], a["reference.dist"], a["reference.label"])] * len(eyes) \
+        + [(wide.image, V.encode_dist(wide.dem_dist), wide.label)] * len(eyes)
+    for eye, (image, dcode, label), js in zip(eyes + eyes, frames, out["models"]):
+        want = V.truth_log_probs(label) if eye == "truth" else models[eye].log_probs(image, dcode, "desert")
         got, fin = dec(js["lp"], "<f8").reshape(want.shape), np.isfinite(want)
         assert np.array_equal(np.isfinite(got), fin) and np.array_equal(got.argmax(-1), want.argmax(-1))
         assert np.abs(got[fin] - want[fin]).max() < 1e-9

@@ -520,8 +520,10 @@ def vision(args) -> None:
         print(V.score_table(scores))
         print(f"Drives on the {args.split} maps, {args.trips} per map, against the quickest route the whole map allows"
               + (" (only his 5 m sensor finds obstacles, as in stage 4):" if args.sensor_only else
-                 " (his camera looks along his next move, as in stage 4c):" if args.ahead else ":"))
-        chosen = V.STAGE4 if args.sensor_only else V.STAGE4C if args.ahead else V.CHOSEN
+                 " (his camera looks along his next move, as in stage 4c):" if args.ahead else
+                 " (his camera's lens is 90 degrees, as in stage 4d):" if args.narrow else ":"))
+        chosen = (V.STAGE4 if args.sensor_only else V.STAGE4C if args.ahead else V.STAGE4D if args.narrow
+                  else V.CHOSEN)
         rows = V.drive_study(args.split, chosen=chosen, model_path=path, terrain_dir=terrain, vision_dir=folder,
                              trips=args.trips, jobs=args.jobs)
         summary = V.summarize_drives(rows)
@@ -730,6 +732,8 @@ def main() -> None:
                     help="only the 5 m sensor finds obstacles, not the camera too (eval: stage 4's drives)")
     vi.add_argument("--ahead", action="store_true",
                     help="the camera finds obstacles too but doesn't turn (eval: stage 4c's drives)")
+    vi.add_argument("--narrow", action="store_true",
+                    help="the camera keeps its 90-degree lens (eval: stage 4d's drives)")
     vi.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="maps rendered or driven at once")
     vi.add_argument("--audit", type=int, default=2, help="maps per split rendered again (check)")
     vi.add_argument("--out", help="save the numbers as JSON (choose, eval)")
