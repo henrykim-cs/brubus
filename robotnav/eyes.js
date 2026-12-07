@@ -99,7 +99,7 @@ const EYES = (() => {
   }
   const SQRT2 = Math.SQRT2, TWO32 = 4294967296;
   let V = null, K = 0, GROUND = 0, ROCK_C = 0, TREE_C = 0, WATER_C = 0, SKY_C = 0, CW = 0, CH = 0, NPIX = 0;
-  let FWD = null, RIGHT = null, UP = null, TS = null, NET = null, ZIG = null, COLOURS = null, HP = null;
+  let FWD = null, RIGHT = null, UP = null, TS = null, NET = null, ZIG = null, COLOURS = null, HP = null, FILL = null;
 
   // ---------------------------------------------------------------- setting up: constants, rays, weights
   function hexRGB(s) { return [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16) / 255); }
@@ -153,6 +153,16 @@ const EYES = (() => {
         layers.push({ W, b, out, inp });
       }
       HP[th] = { mu: Float64Array.from(m.mu), sd: Float64Array.from(m.sd), layers, cells: Float64Array.from(m.cells), net: !!m.net };
+    }
+    FILL = {};                                                   // the fill-in networks (stage 4h)
+    for (const [th, m] of Object.entries((V.fill || {}).themes || {})) {
+      const w = decode(m.data, Float32Array), L = {};
+      let at = 0;
+      for (const [name, shape] of m.layers) {
+        const n = shape.reduce((a, b) => a * b, 1);
+        L[name] = Float64Array.from(w.subarray(at, at + n)); L[name].shape = shape; at += n;
+      }
+      FILL[th] = { L, K: m.kinds, net: !!m.net };
     }
     COLOURS = V.label_colors.map(c => c.map(v => Math.round(v * 255)));
   }
@@ -585,6 +595,113 @@ const EYES = (() => {
     }
     return out;
   }
+  // ---------------------------------------------------------------- filling in the ground he hasn't seen (stage 4h)
+  // robotnav.learn.fill's network in the same order: the input pooled 2 x 2; each 3 x 3 convolution (zero padding)
+  // starts from the bias and adds each product one at a time, input channel by channel, kernel row by row, column
+  // by column; ReLU and max-pool keep NumPy's maximum (a >= b ? a : b); the upsampling copies; the log-probabilities
+  // are floored and rounded to the 2**-20 grid; a block's probabilities go on the grid and are normalised in order.
+  // Planes are kept one per channel (h x w), so the inner loops run over pixels.
+  const GRID = 1048576;
+  function fillGuess(lp, N, nk) {                                // fill.guess_probs: stage 4g's guess, on the grid
+    const flat = lp.length === nk, out = new Float64Array(N * nk), p = new Float64Array(nk);
+    for (let i = 0; i < N; i++) {
+      const o = flat ? 0 : i * nk;
+      let mx = -Infinity;
+      for (let k = 0; k < nk; k++) if (lp[o + k] > mx) mx = lp[o + k];
+      for (let k = 0; k < nk; k++) p[k] = rint(Math.exp(lp[o + k] - mx) * GRID) / GRID;
+      let ps = p[0];
+      for (let k = 1; k < nk; k++) ps = ps + p[k];
+      for (let k = 0; k < nk; k++) out[i * nk + k] = p[k] / ps;
+    }
+    return out;
+  }
+  function fillInputs(known, kp, guess, R, C, nk) {             // fill.inputs: planes of (R/2) x (C/2)
+    const h = R / 2, w = C / 2, planes = [];
+    const pool = at => {                                         // the mean of each 2 x 2 block, added in one order
+      const out = new Float64Array(h * w);
+      for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+        const a = (2 * r) * C + 2 * c;
+        out[r * w + c] = (((at(a) + at(a + 1)) + at(a + C)) + at(a + C + 1)) * 0.25;
+      }
+      return out;
+    };
+    planes.push(pool(i => known[i]));
+    for (let k = 0; k < nk; k++) planes.push(pool(i => kp[i * nk + k]));
+    for (let k = 0; k < nk; k++) planes.push(pool(i => guess[i * nk + k]));
+    return planes;
+  }
+  function fillConv(x, h, w, L, relu) {                          // fill.conv3, then ReLU: planes in, planes out
+    const W = L.w, b = L.b, co = L.w.shape[0], ci = L.w.shape[1], pw = w + 2, out = [];
+    const pad = x.map(pl => { const q = new Float64Array((h + 2) * pw); for (let r = 0; r < h; r++) q.set(pl.subarray(r * w, r * w + w), (r + 1) * pw + 1); return q; });
+    for (let o = 0; o < co; o++) {
+      const acc = new Float64Array(h * w).fill(b[o]);
+      for (let i = 0; i < ci; i++) {
+        const q = pad[i];
+        for (let ky = 0; ky < 3; ky++) for (let kx = 0; kx < 3; kx++) {
+          const wv = W[((o * ci + i) * 3 + ky) * 3 + kx];
+          for (let r = 0; r < h; r++) {
+            const row = (r + ky) * pw + kx, at = r * w;
+            for (let c = 0; c < w; c++) acc[at + c] = acc[at + c] + q[row + c] * wv;
+          }
+        }
+      }
+      if (relu) for (let j = 0; j < acc.length; j++) acc[j] = acc[j] >= 0 ? acc[j] : 0;
+      out.push(acc);
+    }
+    return out;
+  }
+  const fillPool = (x, h, w) => x.map(pl => {                    // fill.maxpool2
+    const out = new Float64Array((h / 2) * (w / 2));
+    for (let r = 0; r < h / 2; r++) for (let c = 0; c < w / 2; c++) {
+      const a = pl[(2 * r) * w + 2 * c], b = pl[(2 * r) * w + 2 * c + 1], d = pl[(2 * r + 1) * w + 2 * c], e = pl[(2 * r + 1) * w + 2 * c + 1];
+      const m1 = a >= b ? a : b, m2 = d >= e ? d : e;
+      out[r * (w / 2) + c] = m1 >= m2 ? m1 : m2;
+    }
+    return out;
+  });
+  const fillUp = (x, h, w) => x.map(pl => {                      // fill.up2: (h, w) -> (2h, 2w), copies
+    const out = new Float64Array(4 * h * w);
+    for (let r = 0; r < 2 * h; r++) for (let c = 0; c < 2 * w; c++) out[r * 2 * w + c] = pl[(r >> 1) * w + (c >> 1)];
+    return out;
+  });
+  function fillLogProbs(m, x, h, w) {                            // FillNet.log_probs: (blocks x kinds), on the grid
+    const L = m.L, lay = n => ({ w: L[n + ".w"], b: L[n + ".b"] }), K = m.K, STEP = V.fill.step, FLOOR = V.fill.floor;
+    const e1 = fillConv(fillConv(x, h, w, lay("e1a"), true), h, w, lay("e1b"), true);
+    const h2 = h / 2, w2 = w / 2, h3 = h / 4, w3 = w / 4;
+    const e2 = fillConv(fillConv(fillPool(e1, h, w), h2, w2, lay("e2a"), true), h2, w2, lay("e2b"), true);
+    const mid = fillConv(fillConv(fillPool(e2, h2, w2), h3, w3, lay("m_a"), true), h3, w3, lay("m_b"), true);
+    const d2 = fillConv(e2.concat(fillUp(mid, h3, w3)), h2, w2, lay("d2"), true);
+    const d1 = fillConv(e1.concat(fillUp(d2, h2, w2)), h, w, lay("d1"), true);
+    const Wh = L["head.w"], bh = L["head.b"], c1 = d1.length, n = h * w, z = [];
+    for (let k = 0; k < K; k++) {
+      const acc = new Float64Array(n).fill(bh[k]);
+      for (let i = 0; i < c1; i++) { const wv = Wh[k * c1 + i], pl = d1[i]; for (let j = 0; j < n; j++) acc[j] = acc[j] + pl[j] * wv; }
+      z.push(acc);
+    }
+    const out = new Float64Array(n * K);
+    for (let j = 0; j < n; j++) {
+      let mx = -Infinity;
+      for (let k = 0; k < K; k++) if (z[k][j] > mx) mx = z[k][j];
+      let s = Math.exp(z[0][j] - mx);
+      for (let k = 1; k < K; k++) s = s + Math.exp(z[k][j] - mx);
+      const ls = Math.log(s);
+      for (let k = 0; k < K; k++) out[j * K + k] = rint(Math.max(z[k][j] - mx - ls, FLOOR) / STEP) * STEP;
+    }
+    return out;
+  }
+  function fillCellProbs(m, x, R, C) {                           // FillNet.cell_probs: (cells x kinds)
+    const h = R / 2, w = C / 2, K = m.K, lp = fillLogProbs(m, x, h, w), out = new Float64Array(R * C * K), p = new Float64Array(K);
+    for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+      const j = r * w + c;
+      for (let k = 0; k < K; k++) p[k] = rint(Math.exp(lp[j * K + k]) * GRID) / GRID;
+      let ps = p[0];
+      for (let k = 1; k < K; k++) ps = ps + p[k];
+      for (let k = 0; k < K; k++) p[k] = p[k] / ps;
+      for (const cell of [(2 * r) * C + 2 * c, (2 * r) * C + 2 * c + 1, (2 * r + 1) * C + 2 * c, (2 * r + 1) * C + 2 * c + 1])
+        for (let k = 0; k < K; k++) out[cell * K + k] = p[k];
+    }
+    return out;
+  }
   function pixelLogProbs(frame, dcode, theme) {                  // PixelModel: logistic regression on 11 hand-made features
     const M = V.pixel, h = CH, w = CW, n = NPIX, F = new Array(11);
     const ch = k => Float64Array.from({ length: n }, (_, i) => frame.image[i * 3 + k] / 255.0);
@@ -677,6 +794,8 @@ const EYES = (() => {
       this.perCell = this.logPrior.length !== this.nk;           // a prior for every cell (stage 4g), or one for all
       this.spread = o.spread | 0; this.spreadW = o.spread_weight == null ? 1.0 : o.spread_weight;
       this.guessW = o.guess_weight == null ? null : o.guess_weight;   // a cell's own guess's weight in the spread (4g)
+      this.fill = o.fill || null; this.fillEvery = o.fill_every == null ? 8 : o.fill_every; this.fillKnown = -1;   // (4h)
+      this.fillReach = o.fill_reach | 0;
       this.evidence = new Float64Array(this.N * this.nk); this.seen = new Uint8Array(this.N); this.felt = new Uint8Array(this.N);
       this.blk = new Uint8Array(this.N); this.kind = new Int8Array(this.N).fill(-1);
       this.checked = new Uint8Array(this.N); this.votes = new Int32Array(this.N);   // the sensor's cells; the camera's votes
@@ -702,6 +821,7 @@ const EYES = (() => {
           this.S[i] = o.unseen === "fastest" ? fastest : dot / ps;
         }
       }
+      if (this.fill) this.guess = fillGuess(this.logPrior, this.N, this.nk);
     }
     cost(u, v, dr, dc) {
       const blk = this.blk, C = this.C;
@@ -750,6 +870,7 @@ const EYES = (() => {
       return [];
     }
     neighbourhood() {                                            // ground he hasn't seen, priced by the ground round it
+      if (this.fill) return this.fillIn();
       if (!this.spread) return [];
       const R = this.R, C = this.C, N = this.N, nk = this.nk, size = 2 * this.spread + 1, known = new Float64Array(N);
       const post = new Float64Array(N * nk), p = new Float64Array(nk);
@@ -765,6 +886,32 @@ const EYES = (() => {
         const po = this.perCell ? i * nk : 0;
         for (let k = 0; k < nk; k++) p[k] = (w * this.pPrior[po + k] + s[k][i] * area) / (w + n[i] * area);
         const nw = this.price(p), old = this.S[i];
+        if (Math.abs(nw - old) > this.hyst * old) { this.S[i] = nw; changed.push(i); }
+      }
+      return changed;
+    }
+    fillIn() {                                                   // stage 4h: the network reads his whole map so far
+      const N = this.N, nk = this.nk, known = new Uint8Array(N), kp = new Float64Array(N * nk), p = new Float64Array(nk);
+      let n = 0;
+      for (let i = 0; i < N; i++) if (this.seen[i] || this.felt[i]) n++;
+      if (this.fillKnown >= 0 && n < this.fillKnown + this.fillEvery) return [];
+      this.fillKnown = n;
+      for (let i = 0; i < N; i++) {
+        if (this.felt[i]) { known[i] = 1; kp[i * nk + this.kind[i]] = 1.0; }
+        else if (this.seen[i]) { known[i] = 1; this.posterior(i, p); for (let k = 0; k < nk; k++) kp[i * nk + k] = rint(p[k] * GRID) / GRID; }
+      }
+      if (n === N) return [];
+      const near = this.fillReach ? uniform2d(Float64Array.from(known), this.R, this.C, 2 * this.fillReach + 1, false) : null;
+      const area = (2 * this.fillReach + 1) ** 2;
+      const q = fillCellProbs(this.fill, fillInputs(known, kp, this.guess, this.R, this.C, nk), this.R, this.C), changed = [];
+      this.fillProbs = q;                                        // (what the page tints ground he hasn't seen with)
+      this.fillNear = near ? near.map(v => (v * area > 0.5 ? 1 : 0)) : null;
+      for (let i = 0; i < N; i++) {
+        if (known[i] || (near && !(near[i] * area > 0.5))) continue;
+        let nw;
+        if (this.mode === "expected") { nw = q[i * nk] * this.costs[0]; for (let k = 1; k < nk; k++) nw = nw + q[i * nk + k] * this.costs[k]; }
+        else { let best = 0; for (let k = 1; k < nk; k++) if (q[i * nk + k] > q[i * nk + best]) best = k; nw = this.costs[best]; }
+        const old = this.S[i];
         if (Math.abs(nw - old) > this.hyst * old) { this.S[i] = nw; changed.push(i); }
       }
       return changed;
@@ -900,7 +1047,10 @@ const EYES = (() => {
   function* drive(sc, si, gi, eye, look, o) {
     let busy = 0, t0 = Date.now(), seeing = 0;                   // time spent driving (not waiting between steps), and seeing
     const gp = o.ground_prior || "pixels";                       // what he expects of ground he hasn't seen (4g)
-    const C = sc.C, N = sc.N, b = new Belief(sc, gp === "pixels" ? V.prior[sc.theme] : heightPrior(sc, gp), o), nk = sc.costs.length;
+    const gf = o.ground_fill || "spread";                       // how it fills in ground he hasn't seen (4h)
+    if (gf !== "spread" && gf !== "net") throw new Error("ground_fill is spread or net");
+    const fill = gf === "net" && FILL[sc.theme] && FILL[sc.theme].net ? FILL[sc.theme] : null;   // (where it beat the spread)
+    const C = sc.C, N = sc.N, b = new Belief(sc, gp === "pixels" ? V.prior[sc.theme] : heightPrior(sc, gp), Object.assign({}, o, { fill })), nk = sc.costs.length;
     const maxRange = o.max_range == null ? Infinity : o.max_range, kinds = sc.kinds, offs = [], L = V.lidar, n = Math.floor(L);
     for (let dr = -n; dr <= n; dr++) for (let dc = -n; dc <= n; dc++) if (dr * dr + dc * dc <= L * L) offs.push([dr, dc]);
     if (eye === "map") for (let x = 0; x < N; x++) { b.felt[x] = 1; b.kind[x] = sc.surface[x]; b.S[x] = sc.costs[sc.surface[x]]; }
@@ -990,6 +1140,21 @@ const EYES = (() => {
       }
       return out;
     };
+    const FILL_SURE = 0.6, fillShown = b.fill ? new Int8Array(N).fill(-1) : null;   // the network's likeliest kind where
+    const fillDelta = () => {                                    // it is 60% sure, on ground he doesn't know (4h)
+      if (!b.fill || !b.fillProbs) return undefined;
+      const q = b.fillProbs, out = [];
+      for (let x = 0; x < N; x++) {
+        let k = -1;
+        if (!b.seen[x] && !b.felt[x] && (!b.fillNear || b.fillNear[x])) {
+          let best = 0;
+          for (let j = 1; j < nk; j++) if (q[x * nk + j] > q[x * nk + best]) best = j;
+          if (q[x * nk + best] >= FILL_SURE) k = best;
+        }
+        if (k !== fillShown[x]) { fillShown[x] = k; out.push(x, k); }
+      }
+      return out;
+    };
     const right = () => {
       let seen = 0, ok = 0;
       for (let x = 0; x < N; x++) if (b.seen[x]) { seen++; if (b.likeliest(x, p) === sc.surface[x]) ok++; }
@@ -1010,7 +1175,8 @@ const EYES = (() => {
     ds.compute();                                                // (the first plan's work isn't counted, as in Python)
     let work = 0, plan = ds.plan(), cur = si, frames = 0;
     const driven = [si], limit = o.max_steps || 4 * N;
-    const first = { k: 0, cell: si, plan, map: mapDelta(eye === "map" ? Array.from({ length: N }, (_, i) => i) : [si]), work, seen: 0, right: 0 };
+    const first = { k: 0, cell: si, plan, map: mapDelta(eye === "map" ? Array.from({ length: N }, (_, i) => i) : [si]), work, seen: 0, right: 0,
+                    fill: fillDelta() };
     busy += Date.now() - t0; yield first; t0 = Date.now();
     while (plan.length && cur !== gi && driven.length <= limit) {
       const at = cur;
@@ -1052,7 +1218,7 @@ const EYES = (() => {
       if (!plan.length) plan = doubt();
       const [seen, ok] = right();
       const step = { k: driven.length - 1, cell: cur, from: at, frame, via, plan, map: mapDelta(observed.concat([cur])), work, seen, right: ok,
-                     obs: obsDelta, marks, wrong };
+                     obs: obsDelta, marks, wrong, fill: fillDelta() };
       obsDelta = [];
       busy += Date.now() - t0; yield step; t0 = Date.now();
     }
@@ -1062,7 +1228,7 @@ const EYES = (() => {
     return { found: cur === gi, driven, frames, work, seen, seenRight: ok, marks, wrong, doubts, heads, turned, ms: busy - seeing, seeMs: seeing };
   }
 
-  return { init, useLens, planBand, heightFeatures, heightPrior, makeScene, render, encodeDist, netLogits, logProbs, frameEvidence, frameObstacles, Belief, DStar, drive, PCG, seedState,
+  return { init, useLens, planBand, heightFeatures, heightPrior, fillGuess, fillInputs, fillLogProbs, fillCellProbs, fills: () => FILL, makeScene, render, encodeDist, netLogits, logProbs, frameEvidence, frameObstacles, Belief, DStar, drive, PCG, seedState,
            hash01, vnoise, uniform2d, sobel, colours: () => COLOURS, classes: () => V.classes };
 })();
 

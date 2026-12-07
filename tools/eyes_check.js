@@ -14,7 +14,7 @@ const bytes = a => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
 const sha = a => crypto.createHash("sha256").update(bytes(a)).digest("hex");
 const b64 = a => bytes(a).toString("base64");
 const fromB64 = (s, Type) => { const b = Buffer.from(s, "base64"); return new Type(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
-const out = { frames: [], models: [], drives: [], priors: [] };
+const out = { frames: [], models: [], drives: [], priors: [], fills: [] };
 const lensOf = c => EYES.useLens(c.lens || cases.vision.camera.width);   // the lens a case is seen through (stage 4e)
 for (const c of cases.frames || []) {                       // a frame at a pose: every array, as bytes
   lensOf(c);
@@ -35,6 +35,12 @@ for (const c of cases.priors || []) {                       // what the heights 
   const sc = sceneOf(c.map);
   out.priors.push({ lp: b64(Float64Array.from(EYES.heightPrior(sc, c.kind))),
                     features: EYES.heightFeatures(sc.H, sc.R, sc.C).map(b64) });
+}
+for (const c of cases.fills || []) {                        // the fill-in network on a map so far (stage 4h)
+  const sc = sceneOf(c.map), nk = sc.costs.length, m = EYES.fills()[sc.theme];
+  const known = fromB64(c.known, Uint8Array), kp = fromB64(c.kp, Float64Array), guess = EYES.fillGuess(fromB64(c.prior, Float64Array), sc.N, nk);
+  const t = Date.now(), p = EYES.fillCellProbs(m, EYES.fillInputs(known, kp, guess, sc.R, sc.C, nk), sc.R, sc.C);
+  out.fills.push({ guess: b64(guess), p: b64(p), ms: Date.now() - t });
 }
 for (const c of cases.drives || []) {                       // a whole seeing drive
   const sc = sceneOf(c.map), it = EYES.drive(sc, c.si, c.gi, c.eye, c.look, c.settings), t = Date.now(), bands = [];

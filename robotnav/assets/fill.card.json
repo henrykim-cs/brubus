@@ -1,0 +1,131 @@
+{
+ "name": "Stage 4h: filling in the ground he hasn't seen",
+ "widths": [
+  12,
+  16,
+  24
+ ],
+ "step": 9.5367431640625e-07,
+ "floor": -10.0,
+ "use_net": {
+  "grassland": true,
+  "desert": true,
+  "island": true
+ },
+ "val": {
+  "grassland": {
+   "guess": {
+    "log_loss": 0.5884,
+    "right": 0.7249,
+    "slowdown_mse": 0.1277
+   },
+   "spread 6": {
+    "log_loss": 0.5698,
+    "right": 0.7354,
+    "slowdown_mse": 0.1225
+   },
+   "spread 10": {
+    "log_loss": 0.5664,
+    "right": 0.7366,
+    "slowdown_mse": 0.1217
+   },
+   "network": {
+    "log_loss": 0.5275,
+    "right": 0.7545,
+    "slowdown_mse": 0.113
+   },
+   "cells": 1850029
+  },
+  "desert": {
+   "guess": {
+    "log_loss": 0.4332,
+    "right": 0.8181,
+    "slowdown_mse": 0.1402
+   },
+   "spread 6": {
+    "log_loss": 0.4424,
+    "right": 0.8218,
+    "slowdown_mse": 0.1419
+   },
+   "spread 10": {
+    "log_loss": 0.4755,
+    "right": 0.8134,
+    "slowdown_mse": 0.1518
+   },
+   "network": {
+    "log_loss": 0.3842,
+    "right": 0.8364,
+    "slowdown_mse": 0.1344
+   },
+   "cells": 1835458
+  },
+  "island": {
+   "guess": {
+    "log_loss": 0.5937,
+    "right": 0.6943,
+    "slowdown_mse": 0.2054
+   },
+   "spread 6": {
+    "log_loss": 0.565,
+    "right": 0.7259,
+    "slowdown_mse": 0.1879
+   },
+   "spread 10": {
+    "log_loss": 0.5732,
+    "right": 0.7254,
+    "slowdown_mse": 0.1854
+   },
+   "network": {
+    "log_loss": 0.5288,
+    "right": 0.7427,
+    "slowdown_mse": 0.1616
+   },
+   "cells": 829208
+  }
+ },
+ "params": {
+  "grassland": 23450,
+  "desert": 23908,
+  "island": 23679
+ },
+ "trained": "3 partial maps on each of 2,000 freshly made training maps (seeds from 100,000 up, last digit 0-7), 4,000 steps of 16, Adam one-cycle 3e-3, seed 0",
+ "by_heart": {
+  "grassland": {
+   "guess": {
+    "log_loss": 0.5884,
+    "right": 0.7249,
+    "slowdown_mse": 0.1277
+   },
+   "network": {
+    "log_loss": 0.5389,
+    "right": 0.7504,
+    "slowdown_mse": 0.1157
+   }
+  },
+  "desert": {
+   "guess": {
+    "log_loss": 0.4332,
+    "right": 0.8181,
+    "slowdown_mse": 0.1402
+   },
+   "network": {
+    "log_loss": 0.6637,
+    "right": 0.7955,
+    "slowdown_mse": 0.1756
+   }
+  },
+  "island": {
+   "guess": {
+    "log_loss": 0.5937,
+    "right": 0.6943,
+    "slowdown_mse": 0.2054
+   },
+   "network": {
+    "log_loss": 0.7222,
+    "right": 0.6884,
+    "slowdown_mse": 0.2097
+   }
+  }
+ },
+ "by_heart_trained": "16 partial maps on each of the data set's 120 training maps of a kind, 3,000 steps of 16, Adam one-cycle 3e-3, seed 0"
+}

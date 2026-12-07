@@ -683,10 +683,13 @@ class GroundBelief:
     ground he hasn't seen, priced at the average, which is likely more of the same field. With `spread`, ground he
     hasn't seen within that many cells of ground he has seen or felt is priced by the beliefs round it, mixed with
     the prior (which counts as `spread_weight` cells; a guess for every cell from the heights, stage 4g, as
-    `guess_weight` cells if given)."""
+    `guess_weight` cells if given). With `fill` (stage 4h, robotnav.learn.fill), a network reads his whole map so far
+    instead and prices the ground he hasn't seen within `fill_reach` cells of ground he has seen or felt (all of it if
+    0; beyond, the prior); it runs again once `fill_every` more cells are known."""
 
     def __init__(self, t, prior: np.ndarray, mode: str = "expected", temper: float = 1.0, hysteresis: float = 0.01,
-                 unseen: str = "prior", spread: int = 0, spread_weight: float = 1.0, guess_weight: float | None = None):
+                 unseen: str = "prior", spread: int = 0, spread_weight: float = 1.0, guess_weight: float | None = None,
+                 fill=None, fill_every: int = 8, fill_reach: int = 0):
         if mode not in ("expected", "likeliest"):
             raise ValueError("mode is 'expected' or 'likeliest'")
         if unseen not in ("prior", "fastest"):
@@ -724,6 +727,10 @@ class GroundBelief:
                 ps, dot = ps + p[:, k], dot + p[:, k] * self.costs[k]
             self.p_prior = p / ps[:, None]
             self.S = (dot / ps).tolist() if unseen == "prior" else [float(self.costs.min())] * self.N
+        self.fill, self.fill_every, self.fill_reach, self.fill_known = fill, int(fill_every), int(fill_reach), -1
+        if fill is not None:
+            from . import fill as F
+            self.guess = F.guess_probs(self.log_prior, self.N)            # the network's view of stage 4g's guess
 
     def cost(self, u: int, v: int, dr: int, dc: int) -> float:
         blk, C = self.blk, self.C
@@ -786,8 +793,11 @@ class GroundBelief:
         return []
 
     def neighbourhood(self) -> list:
-        """Price the ground he hasn't seen near ground he has seen or felt by the beliefs round it (see `spread`);
-        returns the cells whose believed slowdown moved by more than the hysteresis."""
+        """Price the ground he hasn't seen near ground he has seen or felt by the beliefs round it (see `spread`), or
+        all of it by the fill-in network (`fill`); returns the cells whose believed slowdown moved by more than the
+        hysteresis."""
+        if self.fill is not None:
+            return self.fill_in()
         if not self.spread:
             return []
         from scipy.ndimage import uniform_filter
@@ -810,6 +820,46 @@ class GroundBelief:
             pp, w = pp[cand], (w if self.guess_weight is None else self.guess_weight)
         p = (w * pp + s[cand] * size ** 2) / (w + n[cand])[:, None]
         new = p @ self.costs if self.mode == "expected" else self.costs[p.argmax(1)]
+        old = np.array([self.S[c] for c in cand])
+        move = np.abs(new - old) > self.hysteresis * old
+        for c, v in zip(cand[move].tolist(), new[move].tolist()):
+            self.S[c] = v
+        return cand[move].tolist()
+
+    def fill_in(self) -> list:
+        """Stage 4h: the fill-in network reads his whole map so far (which cells he knows; for each, the kind he felt
+        or his belief, on the 2**-20 grid; and stage 4g's guess for every cell) and prices the cells he doesn't know
+        (within `fill_reach` cells of ones he does, if set) by the kinds it expects there. It runs once `fill_every`
+        more cells are known than when it last ran."""
+        from . import fill as F
+        known = self.seen | self.felt
+        n = int(known.sum())
+        if self.fill_known >= 0 and n < self.fill_known + self.fill_every:
+            return []
+        self.fill_known = n
+        K = len(self.costs)
+        kp = np.zeros((self.N, K))
+        seen = np.nonzero(self.seen & ~self.felt)[0]
+        if seen.size:
+            kp[seen] = F.grid(self.posterior(seen))
+        felt = np.nonzero(self.felt)[0]
+        kp[felt, self.kind[felt]] = 1.0
+        cand = ~known
+        if self.fill_reach:                                               # near ground he knows (the spread's test)
+            from scipy.ndimage import uniform_filter
+            size = 2 * self.fill_reach + 1
+            n = uniform_filter(known.reshape(self.R, self.C).astype(float), size=size, mode="constant").ravel() * size ** 2
+            cand &= n > 0.5
+        cand = np.nonzero(cand)[0]
+        if cand.size == 0:
+            return []
+        p = self.fill.cell_probs(F.inputs(known, kp, self.guess, self.R, self.C), self.R, self.C)[cand]
+        if self.mode == "expected":                                       # (added in order, as the page does)
+            new = p[:, 0] * self.costs[0]
+            for k in range(1, K):
+                new = new + p[:, k] * self.costs[k]
+        else:
+            new = self.costs[p.argmax(1)]
         old = np.array([self.S[c] for c in cand])
         move = np.abs(new - old) > self.hysteresis * old
         for c, v in zip(cand[move].tolist(), new[move].tolist()):
@@ -1087,7 +1137,8 @@ def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: 
               obstacle_push: float = 0.5, obstacle_feet: int = 1, obstacle_cost: float = math.inf,
               obstacle_corners: bool = False, turn: str = "ahead", turn_most: int = 4, turn_reach: int = 8,
               turn_width: int = 2, turn_slack: float = 0.05, lens: int = cam.CAMERA.width,
-              ground_prior: str = "pixels", guess_weight: float | None = None) -> dict:
+              ground_prior: str = "pixels", guess_weight: float | None = None, ground_fill: str = "spread",
+              fill_every: int = 8, fill_reach: int = 0) -> dict:
     """Drive from `start` to `goal` re-planning with D* Lite (robotnav.replan) as Bruce senses and sees.
 
     `see` is how he learns the ground: "blind" (only what he drives over), "map" (he knows every cell's kind from the
@@ -1111,7 +1162,11 @@ def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: 
     ground he hasn't seen (`ground_prior`): `prior` as given, the kinds' shares of the training pixels ("pixels"), the
     training cells' shares ("cells"), or a guess for every cell from the heights round it (stage 4g, "heights":
     robotnav.learn.heights; in the spread it counts as `guess_weight` cells, if given, where it gives a cell its own
-    guess). Returns the route and what it really took (the terrain's own drive time)."""
+    guess). How ground he hasn't seen is filled in from what he has (`ground_fill`): "spread" (the beliefs round it,
+    as `spread` says) or "net" (stage 4h: the fill-in network reads his whole map, robotnav.learn.fill, re-run once
+    `fill_every` more cells are known, for the ground within `fill_reach` cells of ground he knows, or all of it if 0;
+    the spread where the network didn't beat it). Returns the route and what it really took (the terrain's own drive
+    time)."""
     from ..replan import DStarLite, disk
     from ..terrain import add_up
     theme = t.meta["theme"]
@@ -1123,8 +1178,14 @@ def see_drive(t, sc, start, goal, see, look: cam.Look, prior: np.ndarray, mode: 
     if ground_prior != "pixels":
         from .heights import prior_for
         prior = prior_for(theme, t.height, ground_prior)
+    if ground_fill not in ("spread", "net"):
+        raise ValueError("ground_fill is 'spread' or 'net'")
+    fill = None
+    if ground_fill == "net":
+        from .fill import model_for
+        fill = model_for(theme)
     b = GroundBelief(t, prior, mode=mode, temper=temper, unseen=unseen, spread=spread, spread_weight=spread_weight,
-                     guess_weight=guess_weight)
+                     guess_weight=guess_weight, fill=fill, fill_every=fill_every, fill_reach=fill_reach)
     b.mark_cost, b.mark_corners = float(obstacle_cost), bool(obstacle_corners)
     if see == "map":
         for x in range(b.N):
@@ -1343,7 +1404,10 @@ SETTINGS = dict(mode="expected", temper=1.0, max_range=math.inf, unseen="prior")
 # against 6.88%), so STAGE4E stayed CHOSEN. Stage 4g (PRIOR_RUNS, PRIOR_FINALS) guesses ground he hasn't seen from the
 # heights round it (robotnav.learn.heights), and every way of seeing took its finalist on all 90 validation trips:
 # perfect labels 1.98% against 2.25%, the network 3.17% against 4.19%, classic ML 5.03% against 5.64%, colour 5.68%
-# against 6.30%, no camera 9.57% against 10.83%.
+# against 6.30%, no camera 9.57% against 10.83%. Stage 4h (FILL_RUNS, FILL_FINALS) fills in ground he hasn't seen with
+# a network that reads his whole map so far (robotnav.learn.fill): on all 90 validation trips it won for colour (4.75%
+# against 5.68%), no camera (9.22% against 9.57%) and classic ML (5.02% against 5.03%), and lost for perfect labels
+# (2.26% against 1.98%) and the network (3.63% against 3.17%), which keep stage 4g's settings (STAGE4G).
 STAGE4 ={"blind": dict(spread=3), "truth": dict(spread=10), "colour": dict(),
           "pixel": dict(max_range=20.0, spread=6), "net": dict(max_range=20.0, spread=6)}
 STAGE4C = {"blind": dict(spread=3),
@@ -1370,14 +1434,18 @@ STAGE4E = {"blind": dict(spread=3),
                          obstacle_feet=3, turn="sweep", turn_most=2),
            "net": dict(max_range=20.0, spread=6, obstacles="camera", obstacle_votes=1, obstacle_range=20.0,
                        obstacle_feet=3, obstacle_cost=4.0, turn="sweep", turn_most=2, lens=224)}
-CHOSEN = {"blind": dict(spread=3, ground_prior="heights"),
-          "truth": dict(spread=10, obstacles="camera", obstacle_votes=1, obstacle_range=20.0, obstacle_feet=3,
-                        obstacle_cost=4.0, lens=160, ground_prior="heights", guess_weight=50.0),
-          "colour": dict(lens=192, ground_prior="heights"),
-          "pixel": dict(max_range=20.0, spread=6, obstacles="camera", obstacle_votes=2, obstacle_range=20.0,
-                        obstacle_feet=3, turn="sweep", turn_most=2, ground_prior="heights", guess_weight=50.0),
-          "net": dict(max_range=20.0, spread=6, obstacles="camera", obstacle_votes=1, obstacle_range=20.0, obstacle_feet=3,
-                      obstacle_cost=4.0, turn="sweep", turn_most=2, lens=224, ground_prior="heights", guess_weight=50.0)}
+STAGE4G = {"blind": dict(spread=3, ground_prior="heights"),
+           "truth": dict(spread=10, obstacles="camera", obstacle_votes=1, obstacle_range=20.0, obstacle_feet=3,
+                         obstacle_cost=4.0, lens=160, ground_prior="heights", guess_weight=50.0),
+           "colour": dict(lens=192, ground_prior="heights"),
+           "pixel": dict(max_range=20.0, spread=6, obstacles="camera", obstacle_votes=2, obstacle_range=20.0,
+                         obstacle_feet=3, turn="sweep", turn_most=2, ground_prior="heights", guess_weight=50.0),
+           "net": dict(max_range=20.0, spread=6, obstacles="camera", obstacle_votes=1, obstacle_range=20.0, obstacle_feet=3,
+                       obstacle_cost=4.0, turn="sweep", turn_most=2, lens=224, ground_prior="heights", guess_weight=50.0)}
+CHOSEN = {v: dict(o) for v, o in STAGE4G.items()}
+CHOSEN["pixel"].update(ground_fill="net", fill_every=32)                  # stage 4h: the fill-in network won the finals
+CHOSEN["colour"].update(ground_fill="net", fill_every=8, fill_reach=10)   # for these three (FILL_FINALS)
+CHOSEN["blind"].update(ground_fill="net", fill_every=32)
 # The validation drives CHOSEN was picked from (choose), in the order they were made: (way of seeing, its settings on
 # top of SETTINGS). First the references and how unseen ground is priced, with perfect labels; then each model's
 # pixels and pricing; then spreading beliefs to the ground round them, once the first drives showed the need.
@@ -1489,6 +1557,20 @@ PRIOR_FINALS = tuple((v, {**STAGE4E[v], **o}) for v, o in (
     ("truth", {}), ("truth", {**_GUESS, "guess_weight": 50.0}), ("net", {}), ("net", {**_GUESS, "guess_weight": 50.0}),
     ("pixel", {}), ("pixel", {**_GUESS, "guess_weight": 50.0}), ("colour", {}), ("colour", _GUESS),
     ("blind", {}), ("blind", _GUESS)))
+# Stage 4h: ground he hasn't seen filled in by a network that reads his whole map so far (robotnav.learn.fill) in
+# place of the spread, on top of each way of seeing's stage 4g settings, the network run again once 8 or 32 more
+# cells are known; then only within 10 (or 5) cells of ground he knows, stage 4g's guess beyond (far from what he has
+# seen, the network was no better than the guess on the island's validation maps): screened on the 30 trips, in the
+# order made; then each model's best there against its stage 4g settings on all 90 (FILL_FINALS).
+_FILL = dict(ground_fill="net")
+FILL_RUNS = tuple((v, {**_FILL, "fill_every": n}) for v in ("truth", "blind", "pixel", "colour", "net") for n in (8, 32))
+FILL_RUNS += tuple((v, {**_FILL, "fill_every": 8, "fill_reach": r}) for v, r in (
+    ("truth", 10), ("net", 10), ("pixel", 10), ("colour", 10), ("blind", 10), ("truth", 5), ("net", 5)))
+VALIDATION_RUNS += tuple((v, {**STAGE4G[v], **o}) for v, o in FILL_RUNS)
+FILL_FINALS = tuple((v, {**STAGE4G[v], **o}) for v, o in (
+    ("truth", {}), ("truth", {**_FILL, "fill_every": 32}), ("net", {}), ("net", {**_FILL, "fill_every": 8, "fill_reach": 10}),
+    ("pixel", {}), ("pixel", {**_FILL, "fill_every": 32}), ("colour", {}), ("colour", {**_FILL, "fill_every": 8, "fill_reach": 10}),
+    ("blind", {}), ("blind", {**_FILL, "fill_every": 32})))
 # How much finding obstacles early could win at best: an oracle marks every blocked cell the camera truly shows within
 # 20 m (or 40 m), on top of each way of seeing's stage 4 settings. Not settings to choose from: it can't be built.
 CEILING_RUNS = (("map", dict(obstacles="oracle", obstacle_range=20.0)), ("map", dict(obstacles="oracle", obstacle_range=40.0)),
@@ -1566,8 +1648,9 @@ def validation_run(v: str, over: dict, model_path: Path = ASSET, terrain_dir: Pa
 def choose(model_path: Path = ASSET, terrain_dir: Path = ds.DEFAULT_DIR, vision_dir: Path = DEFAULT_DIR,
            maps: int = 5, trips: int = 2, jobs: int = 2, log=print) -> dict:
     """Drive every run of VALIDATION_RUNS (validation_run) and pick each way of seeing's settings: those with the
-    lowest mean extra time; then the TURN_FINALS, LENS_FINALS, VALUE_FINALS and PRIOR_FINALS on every validation map,
-    which decide in turn for the models they cover. Returns every run, the finals and the picks (which are CHOSEN)."""
+    lowest mean extra time; then the TURN_FINALS, LENS_FINALS, VALUE_FINALS, PRIOR_FINALS and FILL_FINALS on every
+    validation map, which decide in turn for the models they cover. Returns every run, the finals and the picks (which
+    are CHOSEN)."""
     made = {}                                      # (a run already driven, the same settings, is the same drive)
 
     def run(v: str, over: dict, maps_: int | None) -> dict:
@@ -1580,7 +1663,7 @@ def choose(model_path: Path = ASSET, terrain_dir: Path = ds.DEFAULT_DIR, vision_
              for v in VARIANTS if v != "map" and any(r["variant"] == v for r in runs)}
     finals = []
     for name, stage in (("turning camera", TURN_FINALS), ("wider lens", LENS_FINALS), ("value rule", VALUE_FINALS),
-                        ("guess from the heights", PRIOR_FINALS)):
+                        ("guess from the heights", PRIOR_FINALS), ("fill-in network", FILL_FINALS)):
         if log:
             log(f"  then the {name}'s finals, on all the validation maps:")
         done = [run(v, over, None) for v, over in stage]

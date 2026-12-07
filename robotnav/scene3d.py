@@ -137,6 +137,13 @@ def vision_scene(maps: list[Terrain]) -> dict:
                  data=base64.b64encode(b"".join(np.asarray(x, "<f4").tobytes() for W, b in m.layers for x in (W, b)))
                  .decode("ascii"), cells=m.cell_log_shares().tolist(), net=m.use_net)
         for th, m in hp.items()})
+    from .learn import fill as FL
+    order = [(n, j, part) for n in FL.CONVS + ("head",) for j, part in ((0, "w"), (1, "b"))]
+    fill = dict(widths=list(FL.WIDTHS), step=FL.STEP, floor=FL.FLOOR, themes={    # stage 4h: the fill-in networks
+        th: dict(kinds=m.K, net=m.use_net, layers=[[f"{n}.{part}", list(m.layers[n][j].shape)] for n, j, part in order],
+                 data=base64.b64encode(b"".join(np.asarray(m.layers[n][j], "<f4").tobytes() for n, j, _ in order))
+                 .decode("ascii"))
+        for th, m in FL.models_from().items()})
     looks = {}
     for t in maps:
         theme = t.meta["theme"]
@@ -154,6 +161,7 @@ def vision_scene(maps: list[Terrain]) -> dict:
     turning = {s["variant"]: s for s in card.get("turning", {}).get("test", {}).get("drives", []) if s["theme"] == "all"}
     lensed = {s["variant"]: s for s in card.get("lens", {}).get("test", {}).get("drives", []) if s["theme"] == "all"}
     guessed = {s["variant"]: s for s in card.get("prior", {}).get("test", {}).get("drives", []) if s["theme"] == "all"}
+    filled = {s["variant"]: s for s in card.get("fill", {}).get("test", {}).get("drives", []) if s["theme"] == "all"}
     rule = lambda over: {k: x for k, x in over.items() if k.startswith("turn")}                         # noqa: E731
     turners = lambda finals: {v: rule(over) for v, over in finals if over.get("turn", "ahead") != "ahead"}  # noqa: E731
     value_rules, finalists, turns = turners(V.VALUE_FINALS), turners(V.TURN_FINALS), {}   # 4f's finalists, then 4d's
@@ -189,6 +197,16 @@ def vision_scene(maps: list[Terrain]) -> dict:
     for f in card.get("prior", {}).get("finals", []):
         guess_study.setdefault(f["variant"], {"trips": f["trips"]})["on" if f["settings"].get("ground_prior") == "heights"
                                                                      else "off"] = f["mean"]
+    unfill = dict(ground_fill="spread", fill_every=8, fill_reach=0)
+    fills, fill_study = {}, {}                        # stage 4h: the fill-in network, on and off, if asked
+    for v, over in getattr(V, "FILL_FINALS", ()):
+        if over.get("ground_fill") == "net":
+            keys = sorted(k for k in set(over) | set(V.STAGE4G[v]) if over.get(k) != V.STAGE4G[v].get(k))
+            fills[v] = dict(on={k: over.get(k, unfill.get(k)) for k in keys},
+                            off={k: V.STAGE4G[v].get(k, unfill.get(k)) for k in keys})
+    for f in card.get("fill", {}).get("finals", []):
+        fill_study.setdefault(f["variant"], {"trips": f["trips"]})["on" if f["settings"].get("ground_fill") == "net"
+                                                                    else "off"] = f["mean"]
     zig = RN.tables()
     return dict(
         classes=list(cam.CLASSES), ground=cam.GROUND, kinds=list(cam.KINDS),
@@ -206,7 +224,7 @@ def vision_scene(maps: list[Terrain]) -> dict:
         colour=dict(mean=colour.mean.tolist(), inv=colour.inv.tolist(), logdet=colour.logdet.tolist(),
                     prior={th: colour.prior[th].tolist() for th in THEMES}),
         pixel=dict(mean=pixel.mean.tolist(), scale=pixel.scale.tolist(), W=pixel.W.tolist(), b=pixel.b.tolist()),
-        heights=heights,
+        heights=heights, fill=fill,
         settings=dict(V.SETTINGS, max_range=None, hysteresis=0.01), sure=V.SURE, lidar=V.LIDAR,
         chosen={v: page(over) for v, over in V.CHOSEN.items()},        # (JSON has no infinity: the page reads null so)
         turns=turns, turnStudy=turn_study,                              # how each model's camera turns, if asked to
@@ -214,11 +232,14 @@ def vision_scene(maps: list[Terrain]) -> dict:
         lenses={v: over["lens"] for v, over in V.LENS_FINALS if over.get("lens", c.width) > c.width},   # each model's wider
         lensStudy=lens_study,                                                                         # lens, if asked
         guesses=guesses, guessStudy=guess_study,                        # stage 4g: a guess for every cell, if asked
+        fills=fills, fillStudy=fill_study,                              # stage 4h: the fill-in network, if asked
         names=V.VARIANT_NAMES, looks=looks,
         normal=dict(r=zig["r"], inv_r=zig["inv_r"], wi=zig["wi"], ki=zig["ki"], fi=zig["fi"]),
         study=dict(trips=summary["net"]["trips"],
-                   mean={v: (guessed.get(v) or lensed.get(v) or turning.get(v) or found.get(v) or summary[v])["mean"]
-                         for v in V.VARIANTS},                    # as he is now: 4g, guessing unseen ground from the heights
+                   mean={v: (filled.get(v) or guessed.get(v) or lensed.get(v) or turning.get(v) or found.get(v)
+                             or summary[v])["mean"] for v in V.VARIANTS},   # as he is now: 4h, filling in unseen ground
+                   guess={v: (guessed.get(v) or lensed.get(v) or turning.get(v) or found.get(v) or summary[v])["mean"]
+                          for v in V.VARIANTS},                   # 4g: guessing unseen ground from the heights
                    shares={v: (lensed.get(v) or turning.get(v) or found.get(v) or summary[v])["mean"]
                            for v in V.VARIANTS},                  # 4e and 4f: a wider lens, unseen ground at the shares
                    narrow={v: (turning.get(v) or found.get(v) or summary[v])["mean"] for v in V.VARIANTS},   # 4d: turning

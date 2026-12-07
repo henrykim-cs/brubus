@@ -30,6 +30,7 @@
     python main.py vision choose        # each way of seeing's drive settings, chosen on validation maps
     python main.py vision eval          # how well each one sees, then drives that plan with what it sees
     python main.py vision heights       # stage 4g: a guess for every cell's ground from the heights (PyTorch)
+    python main.py vision fill          # stage 4h: a network fills in the ground he hasn't seen (PyTorch)
 """
 from __future__ import annotations
 
@@ -502,6 +503,18 @@ def vision(args) -> None:
         print("On the validation maps' cells (water left out):")
         print(HT.table(c))
         print(f"saved {HT.ASSET}")
+    elif args.action == "fill":
+        from robotnav.learn import fill as F
+        try:
+            import torch  # noqa: F401
+        except ImportError:
+            raise SystemExit("Training needs PyTorch: python -m pip install torch (nothing else in Brubus does)")
+        print("Filling in the ground he hasn't seen: a network per kind of map reads his whole map so far, trained on "
+              "partial maps of 2,000 freshly made training maps of each kind")
+        c = F.build(terrain_dir=terrain)
+        print(f"On partial maps of {terrain}'s validation maps (the open cells he doesn't know):")
+        print(F.table(c))
+        print(f"saved {F.ASSET}")
     elif args.action == "choose":
         print("How well the camera finds obstacles (frame_obstacles, within 20 m) on 16 frames from each of 15 "
               "validation maps:")
@@ -536,9 +549,10 @@ def vision(args) -> None:
               + (" (only his 5 m sensor finds obstacles, as in stage 4):" if args.sensor_only else
                  " (his camera looks along his next move, as in stage 4c):" if args.ahead else
                  " (his camera's lens is 90 degrees, as in stage 4d):" if args.narrow else
-                 " (unseen ground priced by how common each kind is, as in stages 4e and 4f):" if args.shares else ":"))
+                 " (unseen ground priced by how common each kind is, as in stages 4e and 4f):" if args.shares else
+                 " (unseen ground filled in by the ground round it, as in stage 4g):" if args.spread else ":"))
         chosen = (V.STAGE4 if args.sensor_only else V.STAGE4C if args.ahead else V.STAGE4D if args.narrow
-                  else V.STAGE4E if args.shares else V.CHOSEN)
+                  else V.STAGE4E if args.shares else V.STAGE4G if args.spread else V.CHOSEN)
         rows = V.drive_study(args.split, chosen=chosen, model_path=path, terrain_dir=terrain, vision_dir=folder,
                              trips=args.trips, jobs=args.jobs)
         summary = V.summarize_drives(rows)
@@ -736,7 +750,7 @@ def main() -> None:
     spd.set_defaults(func=speeds)
 
     vi = sub.add_parser("vision", help="Bruce sees the ground with his camera: the frames, the models, the drives")
-    vi.add_argument("action", choices=["build", "check", "train", "heights", "choose", "eval"])
+    vi.add_argument("action", choices=["build", "check", "train", "heights", "fill", "choose", "eval"])
     vi.add_argument("--dir", default="data/vision-v1", help="the camera frames (default data/vision-v1)")
     vi.add_argument("--terrain", default="data/terrain-v1", help="stage 1's maps (python main.py dataset build)")
     vi.add_argument("--model", help="the models' file (default robotnav/assets/vision.npz)")
@@ -752,6 +766,9 @@ def main() -> None:
     vi.add_argument("--shares", action="store_true",
                     help="unseen ground priced by how common each kind is, not guessed from the heights "
                          "(eval: stage 4e's and 4f's drives)")
+    vi.add_argument("--spread", action="store_true",
+                    help="unseen ground filled in by the ground round it, not by the fill-in network "
+                         "(eval: stage 4g's drives)")
     vi.add_argument("--jobs", type=int, default=os.cpu_count() or 1, help="maps rendered or driven at once")
     vi.add_argument("--audit", type=int, default=2, help="maps per split rendered again (check)")
     vi.add_argument("--out", help="save the numbers as JSON (choose, eval)")

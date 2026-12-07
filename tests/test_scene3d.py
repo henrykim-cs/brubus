@@ -32,6 +32,19 @@ def test_viewer_has_the_console_look(tmp_path):
     assert "UAV-01" in page and "TWR-" in page and "TRACKING" in page                # callsign tags
 
 
+def test_viewer_has_the_cinematic_look(tmp_path):
+    """The Cinematic switch (and the link word): each map's own colours under a natural sky with a filmic tone curve;
+    and in both looks the ground's baked ambient occlusion, the cheaper soft shadows, the grass in tiles and the
+    leaves' far side lit by the sky alone."""
+    page = _page(tmp_path)
+    assert 'id="look-btn"' in page and "ACESFilmicToneMapping" in page and 'w === "cinematic"' in page
+    assert "const CINE = JSON.parse(JSON.stringify(THEMES));" in page and "uSunDisc" in page
+    assert "function bakeAO()" in page and "attribute float aAO;" in page
+    assert "if ( s5 == 0.0 || s5 == 5.0 )" in page                         # soft shadows: five texels first
+    assert "function instancedTiles(" in page and "if (!gl_FrontFacing) {" in page
+    assert "powerPreference" in page and "fastFor" in page                 # the governor steps back up
+
+
 def test_viewer_has_the_operator_console(tmp_path):
     page = _page(tmp_path)
     for part in ("ops-ents", "ops-tasks", "ops-tl", "ops-log", "ops-pal", "ops-aar"):   # lists, timeline, log, command bar, report
@@ -258,10 +271,48 @@ def test_viewer_carries_the_guess_from_the_heights():
     finals = {(f["variant"], f["settings"].get("ground_prior") == "heights"): f["mean"] for f in card["prior"]["finals"]}
     for v in vis["guesses"]:                                    # the switch's numbers, and the lower mean decided
         assert vis["guessStudy"][v] == dict(trips=90, on=finals[v, True], off=finals[v, False])
-        assert (V.CHOSEN[v].get("ground_prior") == "heights") == (finals[v, True] < finals[v, False])
-        assert V.CHOSEN[v] == dict(card["prior"]["chosen"][v]) and vis["guesses"][v]["off"]["ground_prior"] == "pixels"
-    now = {s["variant"]: s["mean"] for s in card["prior"]["test"]["drives"] if s["theme"] == "all"}
-    assert vis["study"]["mean"] == {v: now[v] for v in V.VARIANTS}           # as he is now: stage 4g's test
+        assert (V.STAGE4G[v].get("ground_prior") == "heights") == (finals[v, True] < finals[v, False])
+        assert V.STAGE4G[v] == dict(card["prior"]["chosen"][v]) and vis["guesses"][v]["off"]["ground_prior"] == "pixels"
+    then = {s["variant"]: s["mean"] for s in card["prior"]["test"]["drives"] if s["theme"] == "all"}
+    assert vis["study"]["guess"] == {v: then[v] for v in V.VARIANTS}         # stage 4g's test
+
+
+def test_viewer_carries_the_fill_in():
+    """Stage 4h's page data: the three fill-in networks as committed (32-bit weights, bit for bit, in the order the
+    page reads them), and each model's finalist: what switching it on and off changes, its finals' numbers, the
+    lower mean deciding; and the study as he is now (stage 4h's test)."""
+    import base64
+    import json
+
+    import numpy as np
+    from robotnav.learn import fill as FL
+    from robotnav.learn import vision as V
+    from robotnav.scene3d import vision_scene
+    vis = json.loads(json.dumps(vision_scene([solvable_map("grassland", seed=3, size=48)])))
+    f, models = vis["fill"], FL.models_from()
+    assert (f["widths"], f["step"], f["floor"]) == (list(FL.WIDTHS), FL.STEP, FL.FLOOR)
+    for th, m in models.items():
+        t = f["themes"][th]
+        names = [f"{n}.{part}" for n in FL.CONVS + ("head",) for part in ("w", "b")]
+        assert [name for name, _ in t["layers"]] == names and (t["kinds"], t["net"]) == (m.K, m.use_net)
+        w = np.frombuffer(base64.b64decode(t["data"]), "<f4")
+        flat = np.concatenate([np.asarray(m.layers[n][j], np.float32).ravel() for n in FL.CONVS + ("head",) for j in (0, 1)])
+        assert np.array_equal(w, flat)
+    card = json.loads(V.ASSET.with_suffix(".card.json").read_text())
+    finals = {(x["variant"], x["settings"].get("ground_fill") == "net"): x["mean"] for x in card["fill"]["finals"]}
+    assert set(vis["fills"]) == {v for v, over in V.FILL_FINALS if over.get("ground_fill") == "net"} == set(V.VARIANTS) - {"map"}
+    for v, over in V.FILL_FINALS:
+        if over.get("ground_fill") == "net":
+            on, off = vis["fills"][v]["on"], vis["fills"][v]["off"]
+            assert on["ground_fill"] == "net" and off["ground_fill"] == "spread"
+            assert {**V.STAGE4G[v], **{k: x for k, x in on.items() if k != "fill_reach" or x}} == over
+    for v in vis["fills"]:                                      # the switch's numbers, and the lower mean decided
+        assert vis["fillStudy"][v] == dict(trips=90, on=finals[v, True], off=finals[v, False])
+        assert (V.CHOSEN[v].get("ground_fill") == "net") == (finals[v, True] < finals[v, False])
+        assert V.CHOSEN[v] == dict(card["fill"]["chosen"][v])
+    assert {v for v in V.VARIANTS if V.CHOSEN.get(v, {}).get("ground_fill") == "net"} == {"colour", "pixel", "blind"}
+    now = {s["variant"]: s["mean"] for s in card["fill"]["test"]["drives"] if s["theme"] == "all"}
+    assert vis["study"]["mean"] == {v: now[v] for v in V.VARIANTS}           # as he is now: stage 4h's test
 
 
 def test_viewer_has_the_camera_mode(tmp_path):

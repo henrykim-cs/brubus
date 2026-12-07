@@ -38,6 +38,10 @@ html, body { height: 100%; }
 body { background: var(--bg); color: var(--ink); font-family: var(--f-body); overflow: hidden; }
 #stage { position: fixed; inset: 0; }
 #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+body.cine #stage::after {                           /* the cinematic look: a soft vignette, like a lens */
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse 75% 70% at 50% 46%, rgba(0, 0, 0, 0) 58%, rgba(6, 8, 12, 0.34) 100%);
+}
 
 .hud {
   position: fixed; inset: 0; pointer-events: none;
@@ -215,6 +219,8 @@ button.primary:hover, button.go:hover { background: #fff8e8; border-color: #fff8
 .views button:first-child { border-left: 0; }
 .views button:hover { background: var(--hover); }
 .views button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.viewrow { display: inline-flex; gap: 6px; align-items: center; }
+.look-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-ink); background: var(--accent); }
 .gauges { display: flex; flex-wrap: wrap; gap: 6px 18px; font-variant-numeric: tabular-nums; flex: 1 1 22rem; min-width: 0; }   /* too little room: own line */
 .g { display: grid; gap: 3px; min-width: 4.4rem; }
 .g span { font-family: var(--f-body); font-weight: 600; font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
@@ -289,8 +295,10 @@ input[type=range] { accent-color: var(--accent); width: 84px; }
   .times { grid-column: 1; grid-row: 3; width: auto; max-height: 38vh; }
   .note, .hide-sm { display: none; }
   .tele, .drawbar { grid-row: 4; flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; }
-  .views { display: flex; }
+  .viewrow { display: flex; }
+  .views { display: flex; flex: 1; }
   .views button { flex: 1; padding: 8px 4px; font-size: 12.5px; }
+  .look-btn { padding: 8px 8px; font-size: 12.5px; }
   .gauges { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; flex: none; }
   .g output { font-size: 14px; }
   .progress { flex-basis: auto; }
@@ -618,7 +626,7 @@ body.ops-on .hud { display: none; }
           <button class="chip" id="ey-turn" aria-pressed="true" title="His camera turns (off: it looks along his next move)">turns</button><button class="chip" id="ey-lens" aria-pressed="false" title="A wider lens (off: 90 degrees)">wide lens</button><button class="chip" id="ey-obs" aria-pressed="true" title="His camera finds obstacles too, where it sees them meet the ground (off: only his 5 m sensor finds them)">spots obstacles</button>
         </span>
         <span class="sense-range eyes-opts" role="group" aria-label="What he expects of ground he hasn't seen">Unseen
-          <button class="chip" id="ey-guess" aria-pressed="false" title="He guesses ground he hasn't seen from the heights round it (off: by how common each kind is)">from heights</button>
+          <button class="chip" id="ey-guess" aria-pressed="false" title="He guesses ground he hasn't seen from the heights round it (off: by how common each kind is)">from heights</button><button class="chip" id="ey-fill" aria-pressed="false" title="A network fills in ground he hasn't seen from his whole map so far (off: from the ground round it)">filled in</button>
         </span>
         <button class="chip eyes-truth" id="ey-truth" aria-pressed="false" title="The true labels in the camera's picture, and the true ground on the map">Show the truth</button>
       </div>
@@ -664,11 +672,15 @@ body.ops-on .hud { display: none; }
       <button class="more-btn" id="more-btn" aria-expanded="false" aria-controls="paths">More paths</button>
       <label class="speed" for="speed">Speed <input type="range" id="speed" min="1" max="30" step="1" value="8"><output id="speed-val" for="speed">8×</output></label>
     </div>
-    <div class="views" role="group" aria-label="Camera view">
-      <button data-mode="drone" aria-pressed="true">Drone</button>
-      <button data-mode="top" aria-pressed="false">Top-down</button>
-      <button data-mode="chase" aria-pressed="false">Chase</button>
-      <button data-mode="course" aria-pressed="false">Overview</button>
+    <div class="viewrow">
+      <div class="views" role="group" aria-label="Camera view">
+        <button data-mode="drone" aria-pressed="true">Drone</button>
+        <button data-mode="top" aria-pressed="false">Top-down</button>
+        <button data-mode="chase" aria-pressed="false">Chase</button>
+        <button data-mode="course" aria-pressed="false">Overview</button>
+      </div>
+      <button class="look-btn" id="look-btn" aria-pressed="false"
+              title="Cinematic look: each map's own colours under a natural sky, a low golden sun and a filmic tone curve. Press L.">Cinematic</button>
     </div>
     <div class="gauges">
       <div class="g"><span>Planner</span><output id="g-alg">—</output></div>
@@ -897,7 +909,7 @@ const CORE_B64 = "__CORE_WASM__";   // the C++ core as WebAssembly, in base64 (r
              { rate: 12, col: "#7fa64a", size: 0.12, grow: 0.05, life: 0.7, a: 0.9, grav: 6, up: 1.1, upR: 0.9 }],
     },
     island: {
-      skirt: "#7a6a4a", ground: [0, 1, 0], tufts: [[2, 0.26], null, [3.2, 0.45]],
+      skirt: "#7a6a4a", ground: [0, 1, 0], tufts: [[2, 0.26], null, [3.2, 0.45]], ripple: 0.1,   // beaches: smooth, wave-packed sand
       tour: { path: 19, intro: "A ragged coast, beaches, jungle and a central peak, with the sea all round.", slow: "sand and jungle" },
       sky: { zen: "#3d8de2", top: "#8ac0f3", mid: "#c8b5ef", low: "#ffb8d6", hor: "#ffd3de", void: "#dfaedb", glow: "#ffd4ae",
              cloud: "#fff6f8", shade: "#c8b7e4" },
@@ -928,7 +940,30 @@ const CORE_B64 = "__CORE_WASM__";   // the C++ core as WebAssembly, in base64 (r
     T.sky = Object.assign({}, GRAPHITE);
     T.sun = ["#f2f0ea", 1.5, T.sun[2]]; T.hemi = ["#8a94a0", "#2a2926", 0.6];
   }
+  // The cinematic look (the Cinematic switch, or "cinematic" in the address) keeps each map's own colours and puts
+  // them under a natural sky: a deep blue zenith paling to a warm haze, a low golden sun with long shadows, a blue fill
+  // from the sky, and a filmic tone curve (ACES) on the light. Only the scenery changes; the overlays read the same.
+  const CINE = JSON.parse(JSON.stringify(THEMES));
+  const CINE_LIGHT = {
+    grassland: { sky: { zen: "#2b63b4", top: "#4d8bd4", mid: "#8cb8e2", low: "#c9dbe8", hor: "#efe0c8", void: "#9fb2bd", glow: "#ffcf8c",
+                        cloud: "#fff6ea", shade: "#9cabc0" },
+                 sun: ["#ffdcae", 2.8, [-0.864, 0.6, -0.504]], hemi: ["#a8c2e8", "#6a5a3e", 0.64] },
+    desert:    { sky: { zen: "#2e68b8", top: "#5592d6", mid: "#98bfe0", low: "#d6d9d4", hor: "#f2dcbc", void: "#b9ab94", glow: "#ffc883",
+                        cloud: "#fff3e4", shade: "#b0aeb4" },
+                 sun: ["#ffd9a8", 2.7, [-0.942, 0.6, 0.336]], hemi: ["#b4c6e2", "#9a7448", 0.6] },
+    island:    { sky: { zen: "#1f5cbc", top: "#3b8ade", mid: "#82bdec", low: "#c4dfee", hor: "#ecebe0", void: "#8fb2c4", glow: "#ffd699",
+                        cloud: "#ffffff", shade: "#a3b7d0" },
+                 sun: ["#ffe0b6", 2.8, [-0.781, 0.6, -0.625]], hemi: ["#a6c4ec", "#3c6048", 0.66] },
+  };
+  for (const k of Object.keys(CINE)) {              // the maps' own colours, a shade less saturated: nature, not paint
+    const T = Object.assign(CINE[k], CINE_LIGHT[k] || {});
+    for (const f of ["skirt", "steep", "rock", "leaf", "trunk", "marks", "seabed", "wet"]) if (T[f]) T[f] = muteHex(T[f], 0.72, 0.96);
+    T.surf = T.surf.map(pair => pair.map(c => muteHex(c, 0.68, 0.96)));
+    if (T.oasis) for (const f of ["trunk", "leaf", "reed", "pad"]) T.oasis[f] = muteHex(T.oasis[f], 0.72, 0.96);
+    T.dust.forEach(d => { d.col = muteHex(d.col, 0.8, 1); });
+  }
   Object.values(THEMES).forEach(muteTheme);
+  const look = { cine: false };                     // which look the scenery is in (setLook)
 
   // ---------------------------------------------------------------- the current map (reassigned by loadMap)
   let MAP = null, THEME = null, R = 0, C = 0, H = null, SURF = null, OBS = null, SCOST = null;
@@ -990,7 +1025,7 @@ const CORE_B64 = "__CORE_WASM__";   // the C++ core as WebAssembly, in base64 (r
 
   // ---------------------------------------------------------------- renderer, sky, light
   const stage = $("stage");
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });   // the faster GPU, if two
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1043,9 +1078,43 @@ vec3 skyBase(vec3 d) {                              // the gradient and the sun'
 `;
   THREE.ShaderChunk.fog_pars_fragment = "#ifdef USE_FOG\n  varying float fogDepth;\n  varying vec3 vFogDir;\n  uniform float fogNear, fogFar;\n" + SKY_GLSL + "#endif\n";
   THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, skyBase(skyLift(normalize(vFogDir))), smoothstep(fogNear, fogFar, fogDepth));
+  float fogK = smoothstep(fogNear, fogFar, fogDepth);   // the sky's colour only where the haze shows (none up close)
+  if (fogK > 0.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, skyBase(skyLift(normalize(vFogDir))), fogK);
 #endif
 `;
+  // Soft shadows, cheaper: three.js's soft filter reads 16 texels of the shadow map for every pixel. Here it reads the
+  // four corners of its footprint and the middle first; where all five agree (in the open sun, or deep in a shadow:
+  // most of the picture) that is the answer, and only near a shadow's edge are the other eleven read. The edges come
+  // out exactly as before.
+  {
+    const PCF_SOFT = `#elif defined( SHADOWMAP_TYPE_PCF_SOFT )
+      vec2 texelSize = vec2( 1.0 ) / shadowMapSize;
+      float dx = texelSize.x;
+      float dy = texelSize.y;
+      vec2 uv = shadowCoord.xy;
+      vec2 f = fract( uv * shadowMapSize + 0.5 );
+      uv -= f * texelSize;
+      float c00 = texture2DCompare( shadowMap, uv + vec2( -dx, -dy ), shadowCoord.z );
+      float c30 = texture2DCompare( shadowMap, uv + vec2( 2.0 * dx, -dy ), shadowCoord.z );
+      float c03 = texture2DCompare( shadowMap, uv + vec2( -dx, 2.0 * dy ), shadowCoord.z );
+      float c33 = texture2DCompare( shadowMap, uv + vec2( 2.0 * dx, 2.0 * dy ), shadowCoord.z );
+      float c11 = texture2DCompare( shadowMap, uv + texelSize, shadowCoord.z );
+      float s5 = c00 + c30 + c03 + c33 + c11;
+      if ( s5 == 0.0 || s5 == 5.0 ) shadow = s5 * 0.2;
+      else shadow = (
+        texture2DCompare( shadowMap, uv, shadowCoord.z ) +
+        texture2DCompare( shadowMap, uv + vec2( dx, 0.0 ), shadowCoord.z ) +
+        texture2DCompare( shadowMap, uv + vec2( 0.0, dy ), shadowCoord.z ) +
+        c11 +
+        mix( texture2DCompare( shadowMap, uv + vec2( -dx, 0.0 ), shadowCoord.z ), texture2DCompare( shadowMap, uv + vec2( 2.0 * dx, 0.0 ), shadowCoord.z ), f.x ) +
+        mix( texture2DCompare( shadowMap, uv + vec2( -dx, dy ), shadowCoord.z ), texture2DCompare( shadowMap, uv + vec2( 2.0 * dx, dy ), shadowCoord.z ), f.x ) +
+        mix( texture2DCompare( shadowMap, uv + vec2( 0.0, -dy ), shadowCoord.z ), texture2DCompare( shadowMap, uv + vec2( 0.0, 2.0 * dy ), shadowCoord.z ), f.y ) +
+        mix( texture2DCompare( shadowMap, uv + vec2( dx, -dy ), shadowCoord.z ), texture2DCompare( shadowMap, uv + vec2( dx, 2.0 * dy ), shadowCoord.z ), f.y ) +
+        mix( mix( c00, c30, f.x ), mix( c03, c33, f.x ), f.y )
+      ) * ( 1.0 / 9.0 );`;
+    const was = THREE.ShaderChunk.shadowmap_pars_fragment;
+    THREE.ShaderChunk.shadowmap_pars_fragment = was.replace(/#elif defined\( SHADOWMAP_TYPE_PCF_SOFT \)[\s\S]*?\) \* \( 1\.0 \/ 9\.0 \);/, PCF_SOFT);
+  }
   const skyUniforms = sh => Object.assign(sh.uniforms, SKY_U);
   THREE.Material.prototype.onBeforeCompile = skyUniforms;  // so every material can draw the haze (materials with their
                                                             // own onBeforeCompile call skyUniforms themselves)
@@ -1082,7 +1151,8 @@ vec3 skyBase(vec3 d) {                              // the gradient and the sun'
   const skyClock = { value: 0 };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.ShaderMaterial({
     uniforms: Object.assign({ uCloudTex: { value: noiseTex() }, uSkyTime: skyClock, uCloudLit: { value: new THREE.Color() },
-                              uCloudShade: { value: new THREE.Color() } }, SKY_U),
+                              uCloudShade: { value: new THREE.Color() }, uSunDisc: { value: 0 },
+                              uCloudK: { value: new THREE.Vector3(0.53, 0.78, 0.55) } }, SKY_U),
     vertexShader: `varying vec3 vDir;
 void main() {
   vDir = position;                                  // the dome is centred on the camera
@@ -1091,19 +1161,25 @@ void main() {
 }`,
     fragmentShader: SKY_GLSL + `
 uniform sampler2D uCloudTex;
-uniform float uSkyTime;
-uniform vec3 uCloudLit, uCloudShade;
+uniform float uSkyTime, uSunDisc;                   // uSunDisc: 1 in the cinematic look (the sun's disc and its halo)
+uniform vec3 uCloudLit, uCloudShade, uCloudK;       // uCloudK: where the clouds start and fill in, and how thick they get
 varying vec3 vDir;
 void main() {
   vec3 d = skyLift(normalize(vDir));
   vec3 c = skyBase(d);
-  float sd = dot(d, uSunDir);
+  float sd = dot(d, uSunDir), cover = 0.0;
   if (d.y > 0.0) {                                   // a high deck of faint cloud drifting with the wind
     vec2 p = d.xz / (d.y + 0.1) * 0.085, w = uSkyTime * vec2(0.0021, 0.0008);
     float n = texture2D(uCloudTex, p + w).r * 0.64 + texture2D(uCloudTex, p * 2.7 - w * 1.6 + 0.37).g * 0.36;
-    float a = smoothstep(0.53, 0.78, n) * smoothstep(0.015, 0.22, d.y);
+    float a = smoothstep(uCloudK.x, uCloudK.y, n) * smoothstep(0.015, 0.22, d.y);
     vec3 lit = mix(uCloudLit, uSkyGlow, 0.25 + 0.5 * pow(max(sd, 0.0), 3.0));
-    c = mix(c, mix(lit, uCloudShade, smoothstep(0.66, 0.95, n) * 0.6), a * 0.55);
+    cover = a * uCloudK.z;
+    c = mix(c, mix(lit, uCloudShade, smoothstep(0.66, 0.95, n) * 0.6), cover);
+  }
+  if (uSunDisc > 0.5) {                              // the sun: a bright disc, a tight halo and a wide warm bloom
+    float s = max(sd, 0.0);
+    c = mix(c, uSkyGlow, min(1.0, pow(s, 24.0) * 0.35 + pow(s, 360.0) * 0.6) * (1.0 - 0.6 * cover));
+    c = mix(c, vec3(1.0, 0.985, 0.94), smoothstep(0.99935, 0.99965, sd) * (1.0 - 0.85 * cover));
   }
   c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;   // dither: no banding
   gl_FragColor = vec4(c, 1.0);
@@ -1132,12 +1208,15 @@ void main() {
   }
   const skyColors = T => Object.fromEntries(Object.entries(T.sky).map(([k, v]) => [k, new THREE.Color(v)]));
   const sunDir = new THREE.Vector3(0, 1, 0);
+  const CINE_EXPOSURE = 1.0;                        // the cinematic look's exposure, under its filmic tone curve
   function applyTheme() {
     const T = THEME, S = skyColors(T);
     for (const k of ["zen", "top", "mid", "low", "hor", "void", "glow"]) SKY_U["uSky" + k[0].toUpperCase() + k.slice(1)].value.copy(S[k]);
     sky.material.uniforms.uCloudLit.value.copy(S.cloud); sky.material.uniforms.uCloudShade.value.copy(S.shade);
     sunDir.set(T.sun[2][0], T.sun[2][1], T.sun[2][2]).normalize(); SKY_U.uSunDir.value.copy(sunDir);
     hemi.color.copy(lin(T.hemi[0])); hemi.groundColor.copy(lin(T.hemi[1])); hemi.intensity = T.hemi[2];
+    leafInside.value.copy(hemi.groundColor).lerp(hemi.color, 0.5).multiplyScalar(T.hemi[2]);   // the sky's light, halfway up
+    OVER.uRipple.value = T.ripple == null ? 1 : T.ripple;
     sun.color.copy(lin(T.sun[0])); sun.intensity = T.sun[1];
     placeSun(0, 0, C * 0.75);
   }
@@ -1213,7 +1292,7 @@ vec3 windAt(vec3 p, float k) {                      // world-space push on a poi
   function windy(m, key, frag, vert) {              // a material whose vertices sway with windAt (and that draws the haze)
     m.extensions = { derivatives: true };
     m.onBeforeCompile = sh => {
-      skyUniforms(sh); sh.uniforms.uWind = windClock; sh.uniforms.uRover = roverSpot;
+      skyUniforms(sh); sh.uniforms.uWind = windClock; sh.uniforms.uRover = roverSpot; sh.uniforms.uInside = leafInside;
       sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWindWorld;\n" + WIND_GLSL)
         .replace("#include <project_vertex>", `vec4 mvPosition = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
@@ -1242,6 +1321,19 @@ ${vert || ""}
       float bayer = (mod(q.x + q.y * 2.0, 4.0) * 4.0 + mod(q.x * 2.0 + q.y, 4.0)) / 16.0;
       if (length(rel - d * along) < (1.25 + 0.006 * L) * (0.75 + 0.45 * bayer)) discard;
     }
+  }`);
+  // The far side of the leaves (a crown's inside, seen through the gaps; the underside of a frond) is in the plant's
+  // own shade: it takes the sky's light alone and skips the sun, the shadow map and the rest of the lighting, which
+  // is most of the cost of drawing a tree (half its leaves face away).
+  const leafInside = { value: new THREE.Color() };
+  const shadeInside = f => f.replace("#include <common>", "#include <common>\nuniform vec3 uInside;")
+    .replace("#include <alphatest_fragment>", `#include <alphatest_fragment>
+  if (!gl_FrontFacing) {
+    gl_FragColor = vec4(diffuseColor.rgb * uInside, diffuseColor.a);
+    #include <tonemapping_fragment>
+    #include <encodings_fragment>
+    #include <fog_fragment>
+    return;
   }`);
   const leafLight = f => f.replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
   #if NUM_DIR_LIGHTS > 0
@@ -1276,9 +1368,23 @@ ${vert || ""}
       if (g !== g0) g.dispose();
       g0.dispose();
     }
+    // Corners shared by several triangles (all of them, on a smooth crown or trunk) become one vertex each, drawn with
+    // an index: the GPU transforms (and sways) each corner once instead of once per triangle, about 4x fewer.
+    const at = new Map(), index = [], P = [], N = [], UV = [], SW = [];
+    for (let i = 0; i < sw.length; i++) {
+      const key = `${pos[3 * i]},${pos[3 * i + 1]},${pos[3 * i + 2]},${nor[3 * i]},${nor[3 * i + 1]},${nor[3 * i + 2]},${uv[2 * i]},${uv[2 * i + 1]},${sw[i]}`;
+      let j = at.get(key);
+      if (j === undefined) {
+        j = SW.length; at.set(key, j);
+        P.push(pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]); N.push(nor[3 * i], nor[3 * i + 1], nor[3 * i + 2]);
+        UV.push(uv[2 * i], uv[2 * i + 1]); SW.push(sw[i]);
+      }
+      index.push(j);
+    }
     const out = new THREE.BufferGeometry();
-    out.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
-    out.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); out.setAttribute("aSway", new THREE.Float32BufferAttribute(sw, 1));
+    out.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); out.setAttribute("normal", new THREE.Float32BufferAttribute(N, 3));
+    out.setAttribute("uv", new THREE.Float32BufferAttribute(UV, 2)); out.setAttribute("aSway", new THREE.Float32BufferAttribute(SW, 1));
+    out.setIndex(index);
     return out;
   }
   // Broadleaf trees: a tapering trunk forking into a few branches, and a crown of leafy clumps. Each clump is a lumpy
@@ -1349,8 +1455,9 @@ ${vert || ""}
     const depth = (key, map) => windy(new THREE.MeshDepthMaterial(Object.assign({ depthPacking: THREE.RGBADepthPacking },
       map ? { map, alphaTest: 0.5 } : {})), key, map ? fullAlpha(256, 256) : null);
     const leafMat = windy(new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.78 }), "crown",
-      f => seeThrough(leafLight(fullAlpha(256, 256)(f))));
+      f => shadeInside(seeThrough(leafLight(fullAlpha(256, 256)(f)))));
     leafMat.alphaToCoverage = true;
+    leafMat.shadowSide = THREE.FrontSide;           // a closed crown: its sunward side alone casts the same shadow
     return [{ geo: mergeKit(wood), mat: windy(new THREE.MeshStandardMaterial({ map: barkTex, roughness: 1 }), "bark"), depth: depth("bark-depth"), receive: true },
             { geo: mergeKit(leaves), mat: leafMat, depth: depth("crown-depth", leafTex), receive: true }];
   }
@@ -1505,7 +1612,7 @@ ${vert || ""}
     const trunk = windy(new THREE.MeshStandardMaterial({ map: trunkTex, roughness: 0.95 }), "trunk");
     // fronds: glossy leaflets, lit through from behind when the sun is beyond them
     const fronds = windy(new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.62 }), "frond",
-      f => seeThrough(leafLight(fullAlpha(128, 512)(f))));
+      f => shadeInside(seeThrough(leafLight(fullAlpha(128, 512)(f)))));
     fronds.alphaToCoverage = true;
     return [{ geo: geo.trunk, mat: trunk, depth: depth("trunk-depth"), receive: true },
             { geo: geo.fronds, mat: fronds, depth: depth("frond-depth", leafTex), receive: true }];
@@ -1662,22 +1769,34 @@ float caustic(vec2 p, float t) {                     // thin moving lines of lig
   // ---------------------------------------------------------------- ground detail
   // The terrain is smooth-shaded and textured per pixel from world position, with no image textures: grass is
   // mottled at three scales, sand carries wind ripples (crests across the wind, bent by noise, gone on steep
-  // faces and far away), and rocky ground and steep slopes are lumpy. Each vertex says how much grass, sand and
-  // rock it is, and which way the sand's ripples run.
+  // faces and far away), and rocky ground and steep slopes are lumpy, with strata on the steep faces. Broad patches
+  // of lusher and drier ground keep hillsides from repeating, ground by the water is darker and glossy (wet), and a
+  // baked ambient occlusion dims the sky's light in hollows and round the trees. Each vertex says how much grass,
+  // sand and rock it is, how wet, how much sky it sees, and which way the sand's ripples run.
   const GROUND_GLSL = `
 uniform sampler2D uNoise;
-varying vec4 vMat;                                   // grass, sand, rock
+uniform float uCine;                                 // 1 in the cinematic look
+uniform float uRipple;                               // how strong the sand's ripples are on this map (dunes 1, beaches less)
+varying vec4 vMat;                                   // grass, sand, rock; wet
 varying vec2 vWind;                                  // sand ripples run across this direction
 varying vec3 vWPos;
+varying float vAO;                                   // how much of the sky the ground here sees (baked)
 float gN1, gN2, gN3;                                 // noise at three scales, shared by the colour and the normal
 vec3 groundTint(vec2 p) {
   gN1 = texture2D(uNoise, p * 0.043).r; gN2 = texture2D(uNoise, p * 0.19 + 0.31).g; gN3 = texture2D(uNoise, p * 0.9 + 0.7).r;
-  float n4 = texture2D(uNoise, p * 3.1 + 0.2).g;
+  float n4 = texture2D(uNoise, p * 3.1 + 0.2).g, macro = texture2D(uNoise, p * 0.0115 + 0.53).g;
   vec3 grass = vec3(mix(0.8, 1.14, gN1) * mix(0.86, 1.1, gN2) * mix(0.94, 1.05, n4));
   grass *= vec3(mix(0.94, 1.08, gN2), 1.0, mix(1.04, 0.92, gN2));   // some patches drift toward straw
-  vec3 sand = vec3(mix(0.93, 1.06, gN1) * mix(0.95, 1.05, gN3) * mix(0.97, 1.03, n4));
+  grass *= mix(vec3(0.9, 0.95, 0.88), vec3(1.07, 1.04, 0.97), macro);   // and whole hillsides run lusher or drier
+  vec3 sand = vec3(mix(0.93, 1.06, gN1) * mix(0.95, 1.05, gN3) * mix(0.97, 1.03, n4) * mix(0.94, 1.05, macro));
   vec3 rock = vec3(mix(0.7, 1.2, gN3) * mix(0.84, 1.12, gN2) * mix(0.88, 1.12, n4));
-  return (grass * vMat.x + sand * vMat.y + rock * vMat.z) / (vMat.x + vMat.y + vMat.z + 1e-4);
+  float steep = 1.0 - smoothstep(0.72, 0.9, dot(viewMatrix[1].xyz, normalize(vNormal)));   // cliffs and steep banks
+  float band = sin(vWPos.y * 3.4 + gN2 * 6.0 + gN1 * 2.5);                                   // strata, bent by the noise
+  rock *= 1.0 + steep * (0.09 * band - 0.16 * smoothstep(0.82, 0.99, -band));               // layers with dark seams
+  rock *= mix(vec3(1.0), mix(vec3(1.04, 1.0, 0.95), vec3(0.95, 0.99, 1.04), smoothstep(-0.8, 0.8, sin(vWPos.y * 0.9 + gN1 * 3.0))), steep);
+  rock = mix(rock, vec3(1.0), 0.5 * vMat.y / (vMat.x + vMat.y + vMat.z + 1e-4));   // a steep sand bank: sand, not scree
+  vec3 t = (grass * vMat.x + sand * vMat.y + rock * vMat.z) / (vMat.x + vMat.y + vMat.z + 1e-4);
+  return t * (1.0 - 0.14 * vMat.w);                  // wet ground is darker
 }
 vec3 groundNormal(vec3 nv, vec2 p) {
   vec3 n = vec3(dot(viewMatrix[0].xyz, nv), dot(viewMatrix[1].xyz, nv), dot(viewMatrix[2].xyz, nv));   // to the world
@@ -1687,10 +1806,10 @@ vec3 groundNormal(vec3 nv, vec2 p) {
   if (sandK > 0.01) {                                // ripples: crests across the wind, bent by the noise
     vec2 dir = normalize(vWind + vec2(1e-5, 0.0));
     float ph = dot(p, dir) * 17.0 + gN1 * 18.0 + gN2 * 5.0;
-    float amp = sandK * (1.0 - smoothstep(0.8, 2.2, fwidth(ph))) * smoothstep(0.86, 0.97, n.y) * mix(0.25, 1.0, gN2);
+    float amp = sandK * (1.0 - smoothstep(0.8, 2.2, fwidth(ph))) * smoothstep(0.86, 0.97, n.y) * mix(0.25, 1.0, gN2) * (1.0 - 0.35 * uCine) * uRipple;
     s += dir * ((sin(ph) + 0.3 * sin(2.0 * ph)) * 0.24 * amp);   // gentle on the windward side, steeper in the lee
   }
-  float lumpK = (vMat.x * 0.06 + vMat.z * 0.7) / sum * near;
+  float lumpK = (vMat.x * 0.06 + vMat.z * 0.7 * (1.0 - 0.6 * sandK)) / sum * near * (1.0 - 0.3 * uCine);   // (a low sun deepens them)
   if (lumpK > 0.002) {                               // lumps on grass and rock: the gradient of the fine noise
     float e = 0.12;
     s += vec2(texture2D(uNoise, (p + vec2(e, 0.0)) * 0.9 + 0.7).r - gN3, texture2D(uNoise, (p + vec2(0.0, e)) * 0.9 + 0.7).r - gN3) / e * lumpK;
@@ -1727,9 +1846,9 @@ float knownAt(vec2 cell) {                           // 1 once the rover has sen
 }
 void groundOverlay(inout vec3 col) {
   vec2 g = vWPos.xz + (uGrid - 1.0) * 0.5;           // grid coordinates: cell (row r, col c) is centred on (c, r)
-  {                                                  // the map's contour lines: a thin one every metre, firmer every 5 m
+  if (uCine < 0.5) {                                 // the map's contour lines: a thin one every metre, firmer every 5 m
     float k = max(contourAt(vWPos.y / uContour.x, 0.9, 0.12) * 0.1, contourAt(vWPos.y / (uContour.x * 5.0), 1.3, 0.3) * 0.22);
-    k *= smoothstep(uContour.y - 0.02, uContour.y + 0.12, vWPos.y);   // none under the sea
+    k *= smoothstep(uContour.y - 0.02, uContour.y + 0.12, vWPos.y);   // none under the sea (nor in the cinematic look)
     col = mix(col, vec3(0.78, 0.77, 0.72), k);
     gEmit += vec3(0.78, 0.77, 0.72) * (k * 0.05);
   }
@@ -1819,19 +1938,21 @@ void groundOverlay(inout vec3 col) {
                  uGrid: { value: new THREE.Vector2(1, 1) }, uSenseCol: { value: lin(FRIEND) },
                  uThreat: { value: null }, uThreatOn: { value: 0 }, uContour: { value: new THREE.Vector2(1, -1e4) },
                  uBelief: { value: null }, uBeliefP: { value: new THREE.Vector4(0, 5, 20, 0) }, uEyeXZ: { value: new THREE.Vector2() },
-                 uEyeDir: { value: new THREE.Vector2(0, -1) }, uEyeCos: { value: Math.SQRT1_2 } };
+                 uEyeDir: { value: new THREE.Vector2(0, -1) }, uEyeCos: { value: Math.SQRT1_2 }, uCine: { value: 0 }, uRipple: { value: 1 } };
   function groundMaterial() {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     m.onBeforeCompile = sh => {
       skyUniforms(sh); sh.uniforms.uNoise = { value: noiseTex() }; Object.assign(sh.uniforms, OVER);
       sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute vec4 aMat;\nattribute vec2 aWind;\nvarying vec4 vMat;\nvarying vec2 vWind;\nvarying vec3 vWPos;")
-        .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vMat = aMat; vWind = aWind; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+        .replace("#include <common>", "#include <common>\nattribute vec4 aMat;\nattribute vec2 aWind;\nattribute float aAO;\nvarying vec4 vMat;\nvarying vec2 vWind;\nvarying vec3 vWPos;\nvarying float vAO;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vMat = aMat; vWind = aWind; vAO = aAO; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", "#include <common>\n" + GROUND_GLSL)
         .replace("#include <color_fragment>", "#include <color_fragment>\n  diffuseColor.rgb *= groundTint(vWPos.xz);\n  { vec3 oc = diffuseColor.rgb; groundOverlay(oc); diffuseColor.rgb = oc; }")
+        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.4, vMat.w * 0.85);")
         .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n  normal = groundNormal(normal, vWPos.xz);")
-        .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n  totalEmissiveRadiance += gEmit;");
+        .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n  totalEmissiveRadiance += gEmit;")
+        .replace("#include <aomap_fragment>", "#include <aomap_fragment>\n  reflectedLight.indirectDiffuse *= vAO; reflectedLight.directDiffuse *= mix(1.0, vAO, 0.15);");
     };
     m.customProgramCacheKey = () => "ground";
     m.extensions = { derivatives: true };
@@ -1846,6 +1967,7 @@ void groundOverlay(inout vec3 col) {
       const kind = OBS[i] === 3 ? 1 : (THEME.ground[SURF[i]] || 0), slope = Math.hypot(gx[i], gz[i]);
       const steep = clamp((slope - 0.55 * MAP.max_grade) / (0.45 * MAP.max_grade), 0, 1) * 0.85;
       for (let k = 0; k < 3; k++) mat[i * 4 + k] = (k === kind ? 1 : 0) * (1 - steep) + (k === 2 ? steep : 0);
+      mat[i * 4 + 3] = OBS[i] === 3 ? 0 : [0, 1, 0.55, 0.15][WDIST[i]] || 0;   // wet: right by the water, drying within 3 m
     }
     // the main axis of the slopes (dunes face the wind), then each vertex's own, smoothed over 5 x 5 cells
     let jxx = 0, jzz = 0, jxz = 0;
@@ -1862,6 +1984,40 @@ void groundOverlay(inout vec3 col) {
       wind[(r * C + c) * 2] = wx / wl; wind[(r * C + c) * 2 + 1] = wz / wl;
     }
     return { mat, wind };
+  }
+  // Ambient occlusion, baked once per map: how much of the sky each point of the ground sees (the horizon round it in
+  // 16 directions, out to 16 m), less again round the foot of every tree and rock. It dims the sky's light in hollows,
+  // gullies and under the trees, so the hills read in depth from any angle at no cost per frame.
+  function bakeAO() {
+    const n = R * C, ao = new Float32Array(n), DIRS = 16, STEPS = [1, 2, 3, 4.5, 6.5, 9, 12, 16];
+    const dr = [], dc = [];
+    for (let k = 0; k < DIRS; k++) { const a = (k + 0.5) / DIRS * Math.PI * 2; dr.push(Math.sin(a)); dc.push(Math.cos(a)); }
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+      const i = r * C + c, h0 = H[i];
+      let occ = 0;
+      for (let k = 0; k < DIRS; k++) {
+        let best = 0;
+        for (const s of STEPS) {
+          const rr = Math.round(r + dr[k] * s), cc = Math.round(c + dc[k] * s);
+          if (rr < 0 || cc < 0 || rr >= R || cc >= C) break;
+          const t = (H[rr * C + cc] - h0) / s;        // the rise's slope (cells are a metre): the horizon's tangent
+          if (t > best) best = t;
+        }
+        occ += best / Math.sqrt(1 + best * best);     // the sine of the horizon's height
+      }
+      ao[i] = Math.pow(1 - occ / DIRS, 1.4);
+    }
+    for (let i = 0; i < n; i++) {                     // trees and rocks shade the ground round them
+      if (OBS[i] !== 1 && OBS[i] !== 2) continue;
+      const r = (i / C) | 0, c = i - r * C, rad = OBS[i] === 2 ? 2.5 : 1.2, k0 = OBS[i] === 2 ? 0.24 : 0.15;
+      for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) {
+        const rr = r + a, cc = c + b, d = Math.hypot(a, b);
+        if (rr < 0 || cc < 0 || rr >= R || cc >= C || d > rad) continue;
+        ao[rr * C + cc] *= 1 - k0 * (1 - d / (rad + 0.5));
+      }
+    }
+    for (let i = 0; i < n; i++) ao[i] = Math.max(0.4, ao[i]);
+    return ao;
   }
   let world = null;
   function buildWorld() {
@@ -1890,25 +2046,27 @@ void groundOverlay(inout vec3 col) {
     const detail = groundDetail();
     geo.setAttribute("aMat", new THREE.BufferAttribute(detail.mat, 4));
     geo.setAttribute("aWind", new THREE.BufferAttribute(detail.wind, 2));
+    const ao = bakeAO();
+    geo.setAttribute("aAO", new THREE.BufferAttribute(ao, 1));
     geo.computeVertexNormals();
     const ground = new THREE.Mesh(geo, groundMaterial());
     ground.receiveShadow = true; group.add(ground);
     // earth skirt so the map reads as a model, not a floating sheet
-    const skirtMat = std(THEME.skirt, { roughness: 1, side: THREE.DoubleSide });
+    const skirtV = [];                             // all four sides in one mesh (one draw)
     const edge = pts => {
-      const g = new THREE.BufferGeometry(), v = [];
       for (let k = 0; k < pts.length - 1; k++) {
         const [ax, az, ah] = pts[k], [bx, bz, bh] = pts[k + 1], base = hMin - 3;
-        v.push(ax, ah, az, bx, bh, bz, ax, base, az, bx, bh, bz, bx, base, bz, ax, base, az);
+        skirtV.push(ax, ah, az, bx, bh, bz, ax, base, az, bx, bh, bz, bx, base, bz, ax, base, az);
       }
-      g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals();
-      group.add(new THREE.Mesh(g, skirtMat));
     };
     const line = (f, n) => Array.from({ length: n }, (_, k) => f(k));
     edge(line(k => [toX(k), toZ(0), hAt(0, k)], C));
     edge(line(k => [toX(k), toZ(R - 1), hAt(R - 1, k)], C));
     edge(line(k => [toX(0), toZ(k), hAt(k, 0)], R));
     edge(line(k => [toX(C - 1), toZ(k), hAt(k, C - 1)], R));
+    const skirt = new THREE.BufferGeometry();
+    skirt.setAttribute("position", new THREE.Float32BufferAttribute(skirtV, 3)); skirt.computeVertexNormals();
+    group.add(new THREE.Mesh(skirt, std(THEME.skirt, { roughness: 1, side: THREE.DoubleSide })));
     // water: the island's sea or the desert's ponds, reflecting this map's sky
     let waterEnv = null;
     if (WL.some(w => w === w)) {
@@ -1956,7 +2114,7 @@ void groundOverlay(inout vec3 col) {
         }
       }
     }
-    const tufts = grassTufts(group) || null;
+    const tufts = grassTufts(group, ao) || null;
     const tick = THEME.oasis ? oasisLife(group) : null;
     scene.add(group);
     world = { group, ground, waterEnv, tick, tufts };
@@ -1965,7 +2123,7 @@ void groundOverlay(inout vec3 col) {
   // Grass tufts: seven thin blades each, instanced over the grassy cells and swaying with the wind. Tall grass and
   // jungle grow taller, denser tufts, so slow ground reads at a glance. Tufts shrink away beyond ~30 m (no shimmer
   // from afar, nothing to draw in the overview) and take shadows without casting any.
-  function grassTufts(group) {
+  function grassTufts(group, ao) {
     const spec = THEME.tufts, gr = mulberry(MAP.seed * 17 + 3), cells = [];
     for (let i = 0; i < OBS.length; i++) {
       const t = spec[SURF[i]];
@@ -1987,16 +2145,51 @@ void groundOverlay(inout vec3 col) {
     const mat = windy(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.9 }), "tuft", null,
       `  vec3 tuftBase = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
   mvPosition.xyz = tuftBase + (mvPosition.xyz - tuftBase) * (1.0 - smoothstep(22.0, 34.0, distance(tuftBase, cameraPosition)));`);
-    const mesh = new THREE.InstancedMesh(g, mat, cells.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(),
-          v = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
-    cells.forEach(([i, h], k) => {
+    const q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+    const mats = [], cols = [];
+    cells.forEach(([i, h]) => {
       const r = (i / C) | 0, cc = i - r * C, x = toX(cc) + (gr() - 0.5) * 0.9, z = toZ(r) + (gr() - 0.5) * 0.9, s = h * (0.75 + gr() * 0.5);
-      mesh.setMatrixAt(k, m4.compose(v.set(x, groundH(x, z) - 0.02, z), q.setFromEuler(e.set(0, gr() * 6.3, 0)), sc.set(s, s, s)));
+      mats.push(new THREE.Matrix4().compose(v.set(x, groundH(x, z) - 0.02, z), q.setFromEuler(e.set(0, gr() * 6.3, 0)), sc.set(s, s, s)));
       const [cr, cg, cb] = groundRGB(i);
-      mesh.setColorAt(k, c.setRGB(cr, cg, cb).convertSRGBToLinear().offsetHSL((gr() - 0.5) * 0.03, 0.05, 0.02 + (gr() - 0.5) * 0.06));
+      cols.push(new THREE.Color(cr, cg, cb).convertSRGBToLinear().offsetHSL((gr() - 0.5) * 0.03, 0.05, 0.02 + (gr() - 0.5) * 0.06)
+        .multiplyScalar(0.5 + 0.5 * ao[i]));         // in a hollow or under a tree, as dim as the ground
     });
-    mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.visible = !!QUALITY[qLevel].tufts; group.add(mesh);
-    return mesh;
+    // in tiles of 16 x 16 m, so the tiles beyond the grass's reach (and out of view) aren't drawn at all
+    const tiles = new THREE.Group();
+    for (const mesh of instancedTiles(g, mat, mats, cols, 16, 0.3)) { mesh.receiveShadow = true; tiles.add(mesh); }
+    tiles.visible = !!QUALITY[qLevel].tufts; group.add(tiles);
+    return tiles;
+  }
+  // Instances in square tiles of `size` metres: one instanced mesh per tile, sharing the geometry's buffers and the
+  // material, with bounds round its own instances (plus `slack` metres for the wind), so three.js skips the tiles
+  // out of view, and out of the sun's box when it draws the shadows.
+  function instancedTiles(geo, mat, mats, cols, size, slack) {
+    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    const bs = geo.boundingSphere, by = new Map(), out = [], box = new THREE.Box3(), c = new THREE.Vector3(), corner = new THREE.Vector3();
+    mats.forEach((m, k) => {
+      const key = Math.floor((m.elements[12] + C / 2) / size) * 4096 + Math.floor((m.elements[14] + R / 2) / size);
+      if (!by.has(key)) by.set(key, []);
+      by.get(key).push(k);
+    });
+    for (const ks of by.values()) {
+      const g = new THREE.BufferGeometry();
+      for (const name of Object.keys(geo.attributes)) g.setAttribute(name, geo.attributes[name]);
+      if (geo.index) g.setIndex(geo.index);
+      const mesh = new THREE.InstancedMesh(g, mat, ks.length);
+      box.makeEmpty();
+      ks.forEach((k, j) => {
+        const m = mats[k];
+        mesh.setMatrixAt(j, m);
+        if (cols) mesh.setColorAt(j, cols[k]);
+        c.copy(bs.center).applyMatrix4(m);
+        const r = bs.radius * m.getMaxScaleOnAxis() + slack;
+        box.expandByPoint(corner.set(c.x - r, c.y - r, c.z - r)).expandByPoint(corner.set(c.x + r, c.y + r, c.z + r));
+      });
+      g.boundingBox = box.clone();
+      g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+      out.push(mesh);
+    }
+    return out;
   }
   // reeds in the shallows and leaves floating on the ponds; returns a function that lets the leaves drift
   function oasisLife(group) {
@@ -4258,13 +4451,13 @@ void main() {
   const EYE_CAP = { net: "What the network sees", pixel: "What classic ML sees", colour: "What colour alone sees", truth: "Perfect labels" };
   const EYE_HASH = { net: "network", pixel: "classic", colour: "colour", truth: "perfect" };
   const KNOWN_COL = "#74d39a", EYES_PACE = 0.35;      // the drive that knows the ground; playback in camera mode (8× → 2.8×)
-  const eyes = { on: false, eye: "net", truth: false, obs: true, turnPick: null, rulePick: null, lensPick: null, guessPick: null, core: null, scene: null, sceneOf: null, worker: undefined, workerMap: "",
+  const eyes = { on: false, eye: "net", truth: false, obs: true, turnPick: null, rulePick: null, lensPick: null, guessPick: null, fillPick: null, core: null, scene: null, sceneOf: null, worker: undefined, workerMap: "",
                  id: 0, live: null, dirty: false, built: 0, tex: null, cv: null, img: null, texMap: null, texOf: null, texK: -1,
                  texTruth: false, k: 0, line: null, lineOf: null, linePl: null, shown: undefined, shownTruth: false, hudT: 1, note: "",
                  lift: 0 };
   const EY = { panel: $("eyes"), cam: $("ey-cam"), camCap: $("ey-cam-cap"), lab: $("ey-lab"), labCap: $("ey-lab-cap"), key: $("ey-key"),
                spot: $("ey-spot"), seen: $("ey-seen"), right: $("ey-right"), vs: $("ey-vs"), msg: $("ey-msg"), study: $("ey-study"),
-               truth: $("ey-truth"), obs: $("ey-obs"), turn: $("ey-turn"), lens: $("ey-lens"), guess: $("ey-guess"), chips: [...document.querySelectorAll("[data-eye]")] };
+               truth: $("ey-truth"), obs: $("ey-obs"), turn: $("ey-turn"), lens: $("ey-lens"), guess: $("ey-guess"), fill: $("ey-fill"), chips: [...document.querySelectorAll("[data-eye]")] };
   function eyesCore() {                              // the same code on this thread: the drives with no camera, and a fallback
     if (!eyes.core) { eyes.core = new Function(EYES_SRC + "\nreturn EYES;")(); eyes.core.init(VIS); }
     return eyes.core;
@@ -4296,10 +4489,14 @@ void main() {
   const eyesGuessRule = eye => (VIS.guesses || {})[eye] || null;   // stage 4g: what a guess from the heights changes
   const eyesGuesses = eye => !!(VIS.chosen[eye] && VIS.chosen[eye].ground_prior === "heights");   // ... chosen to guess
   const eyesGuessOn = eye => !!eyesGuessRule(eye) && (eyes.guessPick === null ? eyesGuesses(eye) : eyes.guessPick);
+  const eyesFillRule = eye => (VIS.fills || {})[eye] || null;    // stage 4h: what the fill-in network changes
+  const eyesFills = eye => !!(VIS.chosen[eye] && VIS.chosen[eye].ground_fill === "net");   // ... chosen to fill in
+  const eyesFillOn = eye => !!eyesFillRule(eye) && (eyes.fillPick === null ? eyesFills(eye) : eyes.fillPick);
   const eyesSettings = eye => Object.assign({}, VIS.settings, VIS.chosen[eye] || {}, eyes.obs ? {} : { obstacles: "lidar" },
                                             eyesTurnOn(eye) ? eyesTurnRule(eye) : { turn: "ahead" },
                                             { lens: eyesLensOn(eye) ? eyesLensWide(eye) : LENS },
-                                            eyesGuessRule(eye) ? eyesGuessRule(eye)[eyesGuessOn(eye) ? "on" : "off"] : {});
+                                            eyesGuessRule(eye) ? eyesGuessRule(eye)[eyesGuessOn(eye) ? "on" : "off"] : {},
+                                            eyesFillRule(eye) ? eyesFillRule(eye)[eyesFillOn(eye) ? "on" : "off"] : {});
   function eyesLook(start, goal) {                   // the light: one per preset trip (as Python draws them), one for trips you set
     const i = MAP.presets.findIndex(p => sameCell(p.start, start) && sameCell(p.goal, goal)), L = VIS.looks[MAP.key].looks;
     return L[i >= 0 && i < L.length - 1 ? i : L.length - 1];
@@ -4377,7 +4574,8 @@ void main() {
     const rt = Object.assign(eyesRoute("eyes-live", EYE_ROW[eyes.eye], "Camera", FRIEND, si),
                              { gi, look, eye: eyes.eye, id: ++eyes.id, finds: eyesSettings(eyes.eye).obstacles === "camera",
                                turns: eyesTurnOn(eyes.eye), rule: eyesSettings(eyes.eye).turn, slack: eyesSettings(eyes.eye).turn_slack,
-                               lens: eyesSettings(eyes.eye).lens, guess: eyesSettings(eyes.eye).ground_prior === "heights" });
+                               lens: eyesSettings(eyes.eye).lens, guess: eyesSettings(eyes.eye).ground_prior === "heights",
+                               fill: eyesSettings(eyes.eye).ground_fill === "net" });
     eyes.live = rt;
     const w = eyesWorker();
     if (w) {
@@ -4423,10 +4621,12 @@ void main() {
       eyes.cv = document.createElement("canvas"); eyes.cv.width = C; eyes.cv.height = R;
       eyes.img = eyes.cv.getContext("2d").createImageData(C, R);
       eyes.kindAt = new Int16Array(R * C); eyes.markAt = new Uint8Array(R * C);   // per cell: the kind shown, the camera's mark
+      eyes.fillAt = new Int8Array(R * C).fill(-1);  // ... and the kind the fill-in network expects there (4h)
       eyes.texMap = MAP; eyes.texOf = null;
     }
     const d = eyes.tex.image.data, cols = eyesCore().colours(), truth = eyes.truth, want = Math.min(k, rt.recs.length - 1);
-    const kindAt = eyes.kindAt, markAt = eyes.markAt, guess = rt.guess && !truth ? eyesGuess() : null;
+    const kindAt = eyes.kindAt, markAt = eyes.markAt, filled = rt.fill && !truth;
+    const guess = filled ? eyes.fillAt : rt.guess && !truth ? eyesGuess() : null;
     const ground = i => {                            // a cell as the ground he believes it to be (or hasn't seen)
       const kd = kindAt[i];
       if (kd < 0) { eyesUnseen(d, null, i, guess); return; }
@@ -4435,7 +4635,7 @@ void main() {
     };
     let changed = false;
     if (eyes.texOf !== rt || truth !== eyes.texTruth || want < eyes.texK) {
-      d.fill(0); kindAt.fill(-1); markAt.fill(0); eyes.texOf = rt; eyes.texTruth = truth; eyes.texK = -1; changed = true;
+      d.fill(0); kindAt.fill(-1); markAt.fill(0); eyes.fillAt.fill(-1); eyes.texOf = rt; eyes.texTruth = truth; eyes.texK = -1; changed = true;
       eyes.bandOn = null; eyes.guessOn = guess;
       if (truth) for (let i = 0; i < R * C; i++) { kindAt[i] = SURF[i]; ground(i); }
       else if (guess) for (let i = 0; i < R * C; i++) ground(i);
@@ -4443,7 +4643,8 @@ void main() {
     if (truth) eyes.texK = want;
     else if (want > eyes.texK) {
       for (let j = eyes.texK + 1; j <= want; j++) {
-        const m = rt.recs[j].map, o = rt.recs[j].obs;
+        const m = rt.recs[j].map, o = rt.recs[j].obs, f = filled ? rt.recs[j].fill : null;
+        if (f) for (let q = 0; q < f.length; q += 2) { eyes.fillAt[f[q]] = f[q + 1]; if (kindAt[f[q]] < 0 && !markAt[f[q]]) ground(f[q]); }
         for (let q = 0; q < m.length; q += 2) { kindAt[m[q]] = m[q + 1]; if (!markAt[m[q]]) ground(m[q]); }
         if (o) for (let q = 0; q < o.length; q += 2) {   // 1: his camera spotted it; 2: his sensor found it there; 0: not there
           const i = o[q], st = o[q + 1];
@@ -4545,7 +4746,8 @@ void main() {
     EY.labCap.textContent = eyes.truth ? "What's really there" : EYE_CAP[eyes.eye];
     const done = !rt.growing && simT >= rt.cost - 1e-9, say = TURN_SAY[rt.rule] || TURN_SAY.plan;
     const band = rt.turns && rt.rule === "value" ? ` Pale: ground he hasn't seen on routes at most ${Math.round(100 * (rt.slack == null ? 0.05 : rt.slack))}% slower than his plan, which his camera turns to.` : "";
-    const tinted = rt.guess && !eyes.truth && eyesGuess() ? " Tinted: what the heights round it say ground he hasn't seen is likely to be." : "";
+    const tinted = rt.fill && !eyes.truth ? " Tinted: what the network that reads his whole map expects of ground he hasn't seen."
+      : rt.guess && !eyes.truth && eyesGuess() ? " Tinted: what the heights round it say ground he hasn't seen is likely to be." : "";
     let html;
     if (rt === Q) html = "The quickest route there is: A* with everything known, the ground and the obstacles. Each drive is scored against it.";
     else if (rt === Mk) html = done && Q ? `Knowing the ground, he took <b>${fmtTime(rt.cost)}</b>, ${eyesPct(rt, Q)} on the quickest: all that's left to find is obstacles, within 5 m.`
@@ -4558,7 +4760,8 @@ void main() {
       + (finds && spotted ? ` It spotted ${spotted} obstacle${spotted === 1 ? "" : "s"} early: his sensor found ${there} there and ${gone} not.` : "");
     else if (frames < 4) html = `He knows the heights, not the ground. His camera${rt.lens > LENS ? `, with a ${Math.round(lensDeg(rt.lens))}° lens,` : ""} looks ${rt.turns ? say.how : "the way he is about to go"}, ${EYE_NAME[eyes.eye]} labels every pixel, the ground it sees goes on his map in its colour, and D* Lite plans on that map.`
       + (finds ? " Where it sees a tree, a rock or water meet the ground, he marks an obstacle." : "")
-      + (rt.guess ? (eyesGuess() ? " Ground he hasn't seen he guesses from the heights round it."
+      + (rt.fill ? " Ground he hasn't seen a network fills in, reading his whole map so far: the ground he has seen and what the heights say."
+        : rt.guess ? (eyesGuess() ? " Ground he hasn't seen he guesses from the heights round it."
         : " The heights say nothing of where the tall grass lies, so ground he hasn't seen he prices by how common each kind is.") : "");
     else if (finds && spotted) html = `Coloured: the ground he has seen; dimmed: not seen yet. Red: obstacles his camera spotted, which he steers round; dark red once his 5 m sensor finds one there (${there} so far), gone if it isn't (${gone}). Dashed: his plan.${band}${tinted}${waiting ? " <b>Looking…</b>" : ""}`;
     else html = `Coloured: the ground he has seen, as he believes it to be. Dimmed: not seen yet, priced by the ground round it. Dashed: his plan, which changes as he sees more.${band}${tinted}${waiting ? " <b>Looking…</b>" : ""}`;
@@ -4570,7 +4773,8 @@ void main() {
     const st = VIS && VIS.study, p = (v, m) => `${(100 * (m || st.mean)[v]).toFixed(1)}%`, e = eyes.eye;
     const hist = !st || !st.sensor ? [] : [[st.sensor, "when only his 5 m sensor found obstacles"],   // what each stage
       [st.ahead, "once his camera spotted them too"], [st.narrow, "once it turned as well"],          // changed, with the
-      [st.shares, "with a wider lens"], [st.mean, "guessing unseen ground from the heights"]]          // model on show
+      [st.shares, "with a wider lens"], [st.guess || st.mean, "guessing unseen ground from the heights"],   // model on show
+      [st.guess ? st.mean : null, "filling it in from what he had seen"]]
       .filter(([m]) => m);
     const steps = hist.filter(([m], i) => i === 0 || m[e] !== hist[i - 1][0][e]).map(([m, say]) => `${p(e, m)} ${say}`);
     if (st) EY.study.innerHTML = `In the study (${st.trips} trips on 45 maps he never drove) his drives took <b>${p("net")}</b> longer than the quickest with the network, ${p("pixel")} with classic ML, ${p("colour")} with colour alone and ${p("blind")} with no camera.`
@@ -4590,6 +4794,11 @@ void main() {
     EY.guess.title = !gr ? "He prices ground he hasn't seen by how common each kind is"
       : "He guesses ground he hasn't seen from the heights round it: soft sand on the desert's dune crests, sand along the island's shore (off: by how common each kind is; the grassland's heights say nothing of its tall grass)."
       + (gs && gs.on != null && gs.off != null ? ` On the ${gs.trips} validation trips: ${pct2(gs.on)} slower than the quickest with it, ${pct2(gs.off)} without.` : "");
+    const fr = eyesFillRule(eyes.eye), fs = (VIS.fillStudy || {})[eyes.eye];
+    EY.fill.disabled = !fr; EY.fill.setAttribute("aria-pressed", String(eyesFillOn(eyes.eye)));
+    EY.fill.title = !fr ? "He prices ground he hasn't seen by the ground round it"
+      : "A network fills in ground he hasn't seen, reading his whole map so far: the ground he has seen and what the heights say (off: priced by the ground round it)."
+      + (fs && fs.on != null && fs.off != null ? ` On the ${fs.trips} validation trips: ${pct2(fs.on)} slower than the quickest with it, ${pct2(fs.off)} without.` : "");
     const can = eyesFinds(eyes.eye);
     EY.obs.disabled = !can; EY.obs.setAttribute("aria-pressed", String(can && eyes.obs));
     EY.obs.title = can ? "His camera finds obstacles too, where it sees them meet the ground (off: only his 5 m sensor finds them)"
@@ -4717,6 +4926,10 @@ void main() {
   EY.guess.onclick = () => {                         // a guess for every cell from the heights, or the kinds' shares
     if (EY.guess.disabled) return;
     eyes.guessPick = !eyesGuessOn(eyes.eye); eyesReplan();
+  };
+  EY.fill.onclick = () => {                          // the fill-in network, or the spread round seen ground
+    if (EY.fill.disabled) return;
+    eyes.fillPick = !eyesFillOn(eyes.eye); eyesReplan();
   };
   const eyesBtn = document.createElement("button");  // placed beside the AI button
 
@@ -5386,25 +5599,30 @@ void main() {
   tourBtn.className = "tour-btn"; tourBtn.id = "tour-btn"; tourBtn.setAttribute("aria-pressed", "false"); tourBtn.textContent = "▶ Tour";
   tourBtn.title = "A guided run through all three maps, about two and a quarter minutes. Touch anything to take over.";
   $("maps").appendChild(tourBtn);
+  // The map's colours in the current look (console or cinematic): its palette, sky and light, and the scenery built in it.
+  function themeMap() {
+    THEME = (look.cine ? CINE : THEMES)[MAP.key];
+    const W = THEME.water || { shallow: "#3fd3c7", deep: "#0a4a74" };
+    PAL = { surf: THEME.surf.map(p => p.map(hex)), steep: hex(THEME.steep), water: hex(W.shallow), waterDeep: hex(W.deep),
+            seabed: hex(THEME.seabed || "#c9b98a"), wet: THEME.wet ? hex(THEME.wet) : null };
+    DUSTS = THEME.dust.map(d => Object.assign({}, d, { col: hex(d.col) }));
+    applyTheme(); rover.setSky(THEME); buildWorld();
+    settleUntil = performance.now() + 2500; slowFor = fastFor = 0; upBlocked = false;
+    marks.mesh.material.color.copy(lin(THEME.marks));
+  }
   function loadMap(i, intro) {
     if (plan.mode) exitPlan();
     stopReplay(); if (senseView.arming) armBlock(false);
     sensor.blocks = []; senseClear(); buildBlocks();  // roadblocks belong to a trip on this map: none on the next one
-    mapIdx = i; MAP = SCENE.maps[i]; THEME = THEMES[MAP.key];
+    mapIdx = i; MAP = SCENE.maps[i];
     R = MAP.rows; C = MAP.cols; H = MAP.heights; SURF = MAP.surface; OBS = MAP.obstacle;
     OVER.uGrid.value.set(C, R); OVER.uContour.value.set(1, MAP.sea != null ? MAP.sea : -1e4);
     SCOST = MAP.surfaces.map(s => s.cost);
     hMin = Infinity; hMax = -Infinity;
     for (const h of H) { if (h < hMin) hMin = h; if (h > hMax) hMax = h; }
-    const W = THEME.water || { shallow: "#3fd3c7", deep: "#0a4a74" };
-    PAL = { surf: THEME.surf.map(p => p.map(hex)), steep: hex(THEME.steep), water: hex(W.shallow), waterDeep: hex(W.deep),
-            seabed: hex(THEME.seabed || "#c9b98a"), wet: THEME.wet ? hex(THEME.wet) : null };
     waterLevels();
-    DUSTS = THEME.dust.map(d => Object.assign({}, d, { col: hex(d.col) }));
     courseCenter.set(0, hMin + (hMax - hMin) * 0.35, 0);
-    applyTheme(); rover.setSky(THEME); buildWorld();
-    settleUntil = performance.now() + 2500; slowFor = 0;
-    marks.mesh.material.color.copy(lin(THEME.marks));
+    themeMap();
     mapBtns.forEach((b, k) => b.setAttribute("aria-pressed", String(k === i)));
     $("eyebrow").textContent = `${MAP.name} · seed ${MAP.seed}`;
     const blockedN = OBS.filter(o => o === 1 || o === 2).length;
@@ -5441,6 +5659,31 @@ void main() {
       startFly(2.8, 0, true);
     }
   }
+
+  // The Cinematic switch: the map rebuilt in its own colours under the natural sky, the filmic tone curve on, the
+  // contour lines off and a vignette round the picture; off again, the console's look. The tone curve is compiled into
+  // every material's shader, so they all recompile (once each way; the programs are kept).
+  const lookBtn = $("look-btn");
+  function setLook(on) {
+    on = !!on;
+    if (look.cine === on) return;
+    look.cine = on;
+    document.body.classList.toggle("cine", on);
+    lookBtn.setAttribute("aria-pressed", String(on));
+    renderer.toneMapping = on ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    renderer.toneMappingExposure = on ? CINE_EXPOSURE : 1;
+    OVER.uCine.value = on ? 1 : 0;
+    sky.material.uniforms.uSunDisc.value = on ? 1 : 0;
+    sky.material.uniforms.uCloudK.value.set(...(on ? [0.46, 0.72, 0.86] : [0.53, 0.78, 0.55]));
+    if (!MAP) return;
+    themeMap(); paintBase(); drawMapLayer();
+    scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); });
+  }
+  lookBtn.onclick = () => setLook(!look.cine);
+  addEventListener("keydown", ev => {
+    if ((ev.key === "l" || ev.key === "L") && !ev.metaKey && !ev.ctrlKey && !ev.altKey
+        && !(ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement || ev.target instanceof HTMLTextAreaElement)) setLook(!look.cine);
+  });
 
   // ---------------------------------------------------------------- the tour: the viewer shows itself off
   // One press (or #tour in the address) plays a guided loop for showing the project to someone: each map flies in and
@@ -5545,7 +5788,7 @@ void main() {
     },
     camera() {                                      // the same trip, knowing the heights but not the ground (stage 4)
       if (!VIS) return;
-      eyes.eye = "net"; eyes.truth = false; eyes.obs = true; eyes.turnPick = eyes.rulePick = eyes.lensPick = eyes.guessPick = null;   // the network reads the camera, as the study chose
+      eyes.eye = "net"; eyes.truth = false; eyes.obs = true; eyes.turnPick = eyes.rulePick = eyes.lensPick = eyes.guessPick = eyes.fillPick = null;   // the network reads the camera, as the study chose
       setEyes(true, true);
       EY.panel.hidden = false; eyesSide(true);      // this stop is about what the panel shows: it takes the board's place
       setMode("drone");
@@ -7169,6 +7412,9 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       if (w === "wide") out.wide = true;
       if (w === "guess") out.guess = true;
       if (w === "noguess") out.noguess = true;
+      if (w === "cinematic") out.cinematic = true;
+      if (w === "fill") out.fill = true;
+      if (w === "nofill") out.nofill = true;
       const ew = Object.keys(EYE_HASH).find(k => EYE_HASH[k] === w);
       if (ew) out.eye = ew;
       const tm = /^t(\d{1,3})$/.exec(w);
@@ -7191,10 +7437,12 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       else if (eyesTurnOn(eyes.eye) !== eyesTurns(eyes.eye)) parts.push(eyesTurnOn(eyes.eye) ? "turning" : "ahead");
       if (eyesLensOn(eyes.eye) !== eyesWide(eyes.eye)) parts.push(eyesLensOn(eyes.eye) ? "wide" : "narrow");
       if (eyesGuessOn(eyes.eye) !== eyesGuesses(eyes.eye)) parts.push(eyesGuessOn(eyes.eye) ? "guess" : "noguess");
+      if (eyesFillOn(eyes.eye) !== eyesFills(eyes.eye)) parts.push(eyesFillOn(eyes.eye) ? "fill" : "nofill");
     }
     else if (replay.on) parts.push("search");
     else if (sensing()) parts.push("sensor");
     if (!plan.mode && !ops.on && VIEW_WORD[mode]) parts.push(VIEW_WORD[mode]);
+    if (look.cine) parts.push("cinematic");
     const h = "#" + parts.join("/");
     if (h === hashNow) return;
     hashNow = h;
@@ -7205,7 +7453,8 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
   // Drives each map's tour path and, for the drone view, the overview and the split-screen search, measures the frame
   // rate the browser actually delivers (capped by the display's refresh rate) and the time to draw one frame with the
   // GPU waited on (readPixels after the draw), at full quality; then the drone view once more at the governor's lowest
-  // quality. Results show in a panel, go to the console as BENCH_JSON and to window.__bench.
+  // quality, and each map's drone view in the cinematic look. Results show in a panel, go to the console as
+  // BENCH_JSON and to window.__bench.
   const BENCH = { on: false, rec: false, dts: [] };
   const sleep = ms => new Promise(res => setTimeout(res, ms));
   const quantile = (a, q) => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[Math.min(b.length - 1, Math.floor(q * b.length))] : NaN; };
@@ -7229,20 +7478,22 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     const info = { gpu: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
                    webgl: renderer.capabilities.isWebGL2 ? 2 : 1, window: [innerWidth, innerHeight], dpr: devicePixelRatio,
                    ua: navigator.userAgent, when: new Date().toISOString() };
-    const savedQ = qLevel;
-    qLevel = 0; applyQuality();
+    const savedQ = qLevel, savedLook = look.cine;
+    qLevel = 0; applyQuality(); setLook(false);
     info.buffer = [dbSize.x, dbSize.y];
     $("bench-gpu").textContent = `${info.gpu} · WebGL ${info.webgl} · ${info.window[0]}×${info.window[1]} window, drawn at ${info.buffer[0]}×${info.buffer[1]} (full quality)`;
     const keys = ["grassland", "desert", "island"].filter(k => SCENE.maps.some(m => m.key === k));
     const jobs = [];
-    for (const k of keys) for (const v of ["drone", "course", "search"]) jobs.push([k, v, 0]);
-    jobs.push(["desert", "drone", QUALITY.length - 1]);
+    for (const k of keys) for (const v of ["drone", "course", "search"]) jobs.push([k, v, 0, false]);
+    jobs.push(["desert", "drone", QUALITY.length - 1, false]);
+    for (const k of keys) jobs.push([k, "drone", 0, true]);
     const rows = [], VIEWN = { drone: "Drone", course: "Overview", search: "Search, split" };
     let mapNow = "";
     for (let j = 0; j < jobs.length; j++) {
-      const [k, v, q] = jobs[j], i = SCENE.maps.findIndex(m => m.key === k);
-      prog.textContent = `${j + 1} of ${jobs.length}: ${SCENE.maps[i].name}, ${VIEWN[v].toLowerCase()}…`;
+      const [k, v, q, cine] = jobs[j], i = SCENE.maps.findIndex(m => m.key === k);
+      prog.textContent = `${j + 1} of ${jobs.length}: ${SCENE.maps[i].name}, ${VIEWN[v].toLowerCase()}${cine ? ", cinematic" : ""}…`;
       if (q !== qLevel) { qLevel = q; applyQuality(); }
+      if (cine !== look.cine) { setLook(cine); mapNow = ""; }
       if (k !== mapNow) { stopReplay(); loadMap(i, false); drivePreset(THEMES[k].tour.path, false); mapNow = k; await sleep(1500); }
       if (v === "search") startReplay(["dijkstra", "astar"]);
       else { stopReplay(); setMode(v, true); }
@@ -7253,7 +7504,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       while (performance.now() - t0 < 2500 || (BENCH.dts.length < 12 && performance.now() - t0 < 30000)) await sleep(100);
       BENCH.rec = false;
       const draws = syncDraws(20), dts = BENCH.dts.length > 6 ? BENCH.dts.slice(2) : BENCH.dts.slice();
-      const row = { map: SCENE.maps[i].name, view: VIEWN[v] + (q ? ", lowest quality" : ""), fps: 1000 / quantile(dts, 0.5),
+      const row = { map: SCENE.maps[i].name, view: VIEWN[v] + (q ? ", lowest quality" : "") + (cine ? ", cinematic" : ""), fps: 1000 / quantile(dts, 0.5),
                     low1: 1000 / quantile(dts, 0.99), drawMs: quantile(draws, 0.5), drawP90: quantile(draws, 0.9), frames: dts.length,
                     calls: renderer.info.render.calls, tris: renderer.info.render.triangles };
       rows.push(row);
@@ -7262,12 +7513,12 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
         + `<td>${row.drawMs.toFixed(1)}</td>`;
       rowsB.appendChild(tr);
     }
-    qLevel = savedQ; applyQuality();
+    qLevel = savedQ; applyQuality(); setLook(savedLook);
     stopReplay(); setMode("course");
     const res = { info, rows };
     window.__bench = res;
     console.log("BENCH_JSON " + JSON.stringify(res));
-    const full = rows.filter(r => !r.view.includes("lowest"));
+    const full = rows.filter(r => !r.view.includes("lowest") && !r.view.includes("cinematic"));
     prog.textContent = "Done";
     $("bench-note").textContent = `Median ${Math.round(quantile(full.map(r => r.fps), 0.5))} fps at full quality; drawing a frame takes `
       + `${quantile(full.map(r => r.drawMs), 0.5).toFixed(1)} ms (median), so the GPU could manage about ${Math.round(1000 / quantile(full.map(r => r.drawMs), 0.5))} fps. `
@@ -7390,13 +7641,15 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
   }
   // ---------------------------------------------------------------- quality governor
   // Full quality to start. While frames stay slow (under ~40 fps for a few seconds) it steps down, once per
-  // slow spell and never back up: render scale first, then soft leaf edges, then the grass and the shadow
-  // map's size. A just-loaded map gets a moment to settle first (shaders compile on its first frames).
-  // ?quality=high in the address pins full quality.
+  // slow spell: render scale first, then soft leaf edges, then the grass and the shadow map's size. After a long
+  // smooth spell (about 12 s at 50 fps or better) it tries one step back up, so a passing slow moment (a split-screen
+  // search, a busy tab) doesn't cost the rest of the visit; if the step up brings a slow spell within 6 s, it steps
+  // down again and stays there for this map. A just-loaded map gets a moment to settle first (shaders compile on
+  // its first frames). ?quality=high in the address pins full quality.
   const QUALITY = [{ scale: 2, a2c: true, tufts: true, shadow: 2048 }, { scale: 1.5, a2c: true, tufts: true, shadow: 2048 },
                    { scale: 1.25, a2c: false, tufts: true, shadow: 2048 }, { scale: 1, a2c: false, tufts: false, shadow: 1024 }];
   const qualityPinned = /[?&]quality=high\b/.test(location.search);
-  let qLevel = 0, slowFor = 0, settleUntil = 0;
+  let qLevel = 0, slowFor = 0, settleUntil = 0, fastFor = 0, upAt = -1e9, upBlocked = false;
   function applyQuality() {
     const Q = QUALITY[qLevel];
     if (renderer.getPixelRatio() !== Math.min(devicePixelRatio, Q.scale)) { renderer.setPixelRatio(Math.min(devicePixelRatio, Q.scale)); sizeRenderer(); }   // the view stays put
@@ -7410,9 +7663,15 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       o.material.alphaToCoverage = Q.a2c; o.material.needsUpdate = true; } });
   }
   function govern(realDt, now) {
-    if (qualityPinned || BENCH.on || document.hidden || now < settleUntil || qLevel >= QUALITY.length - 1) return;
+    if (qualityPinned || BENCH.on || document.hidden || now < settleUntil) return;
     slowFor = realDt > 1 / 40 ? slowFor + Math.min(realDt, 0.5) : Math.max(0, slowFor - realDt);
-    if (slowFor > 2.5) { qLevel++; slowFor = 0; settleUntil = now + 1500; applyQuality(); }
+    fastFor = realDt < 1 / 50 ? fastFor + realDt : Math.max(0, fastFor - 3 * Math.min(realDt, 0.5));
+    if (slowFor > 2.5 && qLevel < QUALITY.length - 1) {
+      if (now - upAt < 6000) upBlocked = true;      // the step up didn't hold
+      qLevel++; slowFor = fastFor = 0; settleUntil = now + 1500; applyQuality();
+    } else if (fastFor > 12 && qLevel > 0 && !upBlocked) {
+      qLevel--; slowFor = fastFor = 0; upAt = now; settleUntil = now + 1500; applyQuality();
+    }
   }
   let prevT = performance.now(), hudT = 1, emitAcc = 0;
   function frame(now) {
@@ -7473,6 +7732,8 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     }
     dust.update(dt);
     if (!reduceMotion) { waterClock.value = windClock.value = t; if (world.tick) world.tick(t); }
+    if (world.tufts && world.tufts.visible)          // grass tiles wholly beyond the tufts' 34 m reach are skipped
+      for (const m of world.tufts.children) m.visible = m.geometry.boundingSphere.distanceToPoint(camera.position) < 34;
     drapeRing(P.x, P.z, 1 + 0.03 * Math.sin(t * 3));
     ringMat.opacity = 0.7 + 0.25 * Math.sin(t * 3);
     if (current.tube) {                             // the route ahead of the rover (the planner shows all of it);
@@ -7612,6 +7873,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
   resize();
   sizeMinimap();
   const link = readHash();
+  if (link.cinematic) setLook(true);                // before the first map is built, so it is built once
   if (link.tour) startTour(link.map !== undefined ? SCENE.maps[link.map].key : null);   // the tour opens the first map itself
   else {
     loadMap(link.map !== undefined ? link.map : 0, link.path === undefined && !link.view);
@@ -7622,7 +7884,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       if (link.trips === 0 || AIS.nets.some(n => n.trips === link.trips)) ai.trips = link.trips;
       setAi(true, !!link.view);
     }
-    if (link.camera && VIS) { if (link.eye) eyes.eye = link.eye; if (link.sensorOnly) eyes.obs = false; if (link.ahead) eyes.turnPick = false; if (link.turning) eyes.turnPick = true; if (link.value) { eyes.rulePick = "value"; eyes.turnPick = true; } if (link.narrow) eyes.lensPick = false; if (link.wide) eyes.lensPick = true; if (link.guess) eyes.guessPick = true; if (link.noguess) eyes.guessPick = false; setEyes(true, !!link.view); }
+    if (link.camera && VIS) { if (link.eye) eyes.eye = link.eye; if (link.sensorOnly) eyes.obs = false; if (link.ahead) eyes.turnPick = false; if (link.turning) eyes.turnPick = true; if (link.value) { eyes.rulePick = "value"; eyes.turnPick = true; } if (link.narrow) eyes.lensPick = false; if (link.wide) eyes.lensPick = true; if (link.guess) eyes.guessPick = true; if (link.noguess) eyes.guessPick = false; if (link.fill) eyes.fillPick = true; if (link.nofill) eyes.fillPick = false; setEyes(true, !!link.view); }
     if (link.view && mode !== link.view) setMode(link.view);
     if (link.search && !parked) startReplay();
     if (link.ops) { setOps(true); if (link.demo) opsDemo(); }

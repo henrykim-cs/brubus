@@ -333,15 +333,18 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path, m
     bit (the card's checksum); the other models' to rounding, with the same likeliest class for every pixel; and a
     seeing drive's first steps, every way of seeing, step for step, with the camera finding obstacles (its marks
     dearer to cross, or blocked outright) for each model, turning by each rule (the value rule's band, cell for cell),
-    and with a guess for every cell from the heights (the guesses and their features bit for bit)."""
+    with a guess for every cell from the heights (the guesses and their features bit for bit), and with the fill-in
+    network reading his map (stage 4h: its probabilities bit for bit, on the desert's map and the grassland's)."""
     import base64
     import subprocess
     from pathlib import Path
 
     from robotnav.scene3d import map_core, page_look, vision_scene
+    from robotnav.terrain import make_map
     t, sc = desert
     models, a, card = committed
-    vis = vision_scene([t])
+    grass = make_map("grassland", size=96, seed=3)                             # (for the fill-in network's check)
+    vis = vision_scene([t, grass])
     b64 = lambda x: base64.b64encode(np.ascontiguousarray(x).tobytes()).decode()   # noqa: E731
     dec = lambda s, dt: np.frombuffer(base64.b64decode(s), dtype=dt)               # noqa: E731
     poses, looks = [(50.0, 30.0, 1.2), (70.4, 20.7, 4.1), (61.3, 44.8, 2.6)], [cam.random_look(np.random.default_rng(k))
@@ -364,7 +367,11 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path, m
     guessed = [("truth", dict(ground_prior="heights")), ("net", dict(ground_prior="heights")),   # stage 4g: a guess
                ("blind", dict(ground_prior="heights")), ("pixel", dict(ground_prior="heights", spread_weight=10.0)),
                ("colour", dict(ground_prior="cells")), ("truth", dict(ground_prior="heights", guess_weight=50.0))]
-    runs = [(eye, {}, steps) for eye in V.VARIANTS] + [(eye, over, 20) for eye, over in found + turning + lensed + guessed]
+    filled = [("truth", dict(ground_fill="net")), ("net", dict(ground_fill="net", fill_every=4)),   # stage 4h
+              ("blind", dict(ground_fill="net", fill_reach=10)), ("colour", dict(ground_fill="net", mode="likeliest")),
+              ("pixel", dict(ground_fill="net", ground_prior="cells")), ("truth", dict(ground_fill="net", fill_reach=6))]
+    runs = [(eye, {}, steps) for eye in V.VARIANTS] + [(eye, over, 20) for eye, over in found + turning + lensed + guessed
+                                                       + filled]
     bands, plan_band = [], V.plan_band
 
     def spy(b, start, goal, slack):                  # each frame the value rule looks by: the band's unseen cells
@@ -379,7 +386,14 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path, m
         drives.append(V.see_drive(t, sc, s, g, models.get(eye, eye), looks[0], prior, max_steps=n,
                                   **{**V.SETTINGS, **V.CHOSEN.get(eye, {}), **over}))
     page = lambda over: {k: (None if v == math.inf else v) for k, v in over.items()}   # noqa: E731 (JSON has no inf)
-    cases = dict(vision=vis, uphill=t.uphill_penalty, maps={"desert": map_core(t)},
+    from robotnav.learn import fill as FL
+    from robotnav.learn import heights as HT
+    fills = []                                       # partial maps of the desert's and the grassland's (stage 4h)
+    for key, m, k in (("desert", t, 0), ("grassland", grass, 1), ("desert", t, 2)):
+        lp = HT.prior_for(key, np.asarray(m.height, float))
+        _, _, _, known, kp = FL.partial_map(m.height, m.surface, m.obstacle, lp, np.random.default_rng(10 + k))
+        fills.append((key, m, lp, known, kp))
+    cases = dict(vision=vis, uphill=t.uphill_penalty, maps={"desert": map_core(t), "grassland": map_core(grass)},
                  frames=[dict(map="desert", r=r, c=c, dir=[math.cos(h), math.sin(h)], look=page_look(lk), seed=lk.seed,
                               lens=w) for (r, c, h), lk, w in zip(poses, looks, lenses)],
                  models=[dict(eye=e, theme="desert", image=b64(a["reference.image"]), dcode=b64(a["reference.dist"]),
@@ -387,6 +401,8 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path, m
                  + [dict(eye=e, theme="desert", image=b64(wide.image), dcode=b64(V.encode_dist(wide.dem_dist)),
                          label=b64(wide.label), lens=224) for e in eyes],
                  priors=[dict(map="desert", kind=k) for k in ("heights", "cells")],
+                 fills=[dict(map=key, known=b64(known.astype(np.uint8)), kp=b64(kp.astype("<f8")),
+                             prior=b64(np.ravel(lp).astype("<f8"))) for key, _, lp, known, kp in fills],
                  drives=[dict(map="desert", si=s[0] * t.cols + s[1], gi=g[0] * t.cols + g[1], eye=eye, look=page_look(looks[0]),
                               settings={**vis["settings"], **vis["chosen"].get(eye, {}), **page(over), "max_steps": n})
                          for eye, over, n in runs])
@@ -417,10 +433,14 @@ def test_the_pages_camera_and_drives_match_python(desert, committed, tmp_path, m
         assert ((js["frames"], js["work"], js["seen"], js["seenRight"], js["marks"], js["wrong"], js["doubts"])
                 == (py["frames"], py["work"], py["seen"], py["seen_right"], py["marks"], py["wrong"], py["doubts"])), (eye, over)
         assert js["heads"] == py["heads"] and js["turned"] == py["turned"], (eye, over)   # where the camera looked
-    from robotnav.learn import heights as HT
     for kind, js in zip(("heights", "cells"), out["priors"]):                 # the guesses, bit for bit
         assert np.array_equal(dec(js["lp"], "<f8"), np.ravel(HT.prior_for("desert", t.height, kind))), kind
         assert all(np.array_equal(dec(f, "<f8"), F) for f, F in zip(js["features"], HT.features(t.height).T))
+    for (key, m, lp, known, kp), js in zip(fills, out["fills"]):              # the fill-in network, bit for bit
+        guess = FL.guess_probs(lp, m.rows * m.cols)
+        assert np.array_equal(dec(js["guess"], "<f8"), guess.ravel()), key
+        want = FL.models_from()[key].cell_probs(FL.inputs(known, kp, guess, m.rows, m.cols), m.rows, m.cols)
+        assert np.array_equal(dec(js["p"], "<f8"), want.ravel()), key
     for (eye, over, n), band, js in zip(runs, bands, out["drives"]):
         assert js["bands"] == band and (len(band) > 0) == (over.get("turn") == "value"), (eye, over)
     assert all(py["marks"] > 0 for py in drives[len(V.VARIANTS):len(V.VARIANTS) + len(found)])
