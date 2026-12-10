@@ -11,6 +11,8 @@ with nothing to install. Press **▶ Tour** for a guided run through all three m
 operator console tasks the tank, assigns a survey to three drones, re-plans around a roadblock, and a
 watchtower detects and tracks a drone. It is the real page, filmed frame by frame.
 
+New here? [Who it is for](#who-it-is-for) says what problem it solves, and what it does not claim.
+
 The rover is **Bruce**: a tracked, matte-black rhomboid tank with a hedgehog coat of steel spikes. He finds his way
 across three hilly maps (grassland, desert dunes with oasis ponds, and a tropical island) using five pathfinding
 algorithms. Each map opens empty: add any of its 20 preset routes, or set your own start and
@@ -56,6 +58,24 @@ driving blind from 9.7% to 8.9%. Press **◉ Camera** in the
 what the network makes of it, his map filling in as he drives, and the obstacles he spots ahead.
 
 ![Watch the search on the desert: Dijkstra (left) spreads out evenly while A* (right) heads for the finish; both find the same 2:25 route, but A* searches 2.5 times fewer cells](docs/search.gif)
+
+## Who it is for
+
+Bruce is a simulation, so there is no real fleet behind him. The question he is built around is one a real
+operator would ask: **which way do I send this vehicle, and how much should I trust the plan?**
+
+- **The person sending a ground vehicle across ground they cannot fully see.** They need a route that is quick
+  over the hills, avoids water and roadblocks, and does not fall apart when the vehicle's sensors are weak. A wrong
+  route costs time, a stuck vehicle, or being seen. The camera study measures that cost: with no camera at all, a
+  drive ends 8.9% slower than the quickest route, and camera labels plus the fill-in guess bring it down to
+  roughly 4 to 4.5% (scored once, on trips held out from all tuning).
+- **The person choosing between plans.** The operator console puts three plans side by side by time and by the
+  risk of being detected, and the operator approves one. The decision stays with the person; the software's job is to
+  make the trade-off visible.
+
+What this project does not claim: the maps are generated, not surveyed, no real vehicle or sensor feeds it, and the
+console has not yet been tried by people outside the project. The next step is to put it in front of a few
+real users, write down where they get stuck, and fix those places.
 
 ## Show it to someone
 
