@@ -64,16 +64,16 @@ what the network makes of it, his map filling in as he drives, and the obstacles
 Bruce is a simulation, so there is no real fleet behind him. The question he is built around is one a real
 operator would ask: **which way do I send this vehicle, and how much should I trust the plan?**
 
-- **The person sending a ground vehicle across ground they cannot fully see.** They need a route that is quick
+- 🧭 **The person sending a ground vehicle across ground they cannot fully see.** They need a route that is quick
   over the hills, avoids water and roadblocks, and does not fall apart when the vehicle's sensors are weak. A wrong
   route costs time, a stuck vehicle, or being seen. The camera study measures that cost: with no camera at all, a
   drive ends 8.9% slower than the quickest route, and camera labels plus the fill-in guess bring it down to
   roughly 4 to 4.5% (scored once, on trips held out from all tuning).
-- **The person choosing between plans.** The operator console puts three plans side by side by time and by the
+- 🎛️ **The person choosing between plans.** The operator console puts three plans side by side by time and by the
   risk of being detected, and the operator approves one. The decision stays with the person; the software's job is to
   make the trade-off visible.
 
-What this project does not claim: the maps are generated, not surveyed, no real vehicle or sensor feeds it, and the
+⚠️ What this project does not claim: the maps are generated, not surveyed, no real vehicle or sensor feeds it, and the
 console has not yet been tried by people outside the project. The next step is to put it in front of a few
 real users, write down where they get stuck, and fix those places.
 
@@ -82,18 +82,18 @@ real users, write down where they get stuck, and fix those places.
 Most pathfinding demos stop at "the algorithm found a path". BRUBUS asks what happens next, when the world is only
 partly known and the answer has to be trusted. It is one project built to show four habits:
 
-- **Start from a decision, not a technique.** Every stage answers one question an operator would ask: which route,
+- 🎯 **Start from a decision, not a technique.** Every stage answers one question an operator would ask: which route,
   how sure, and what does not knowing cost. The camera study puts a number on it: 8.9% slower with no camera,
   roughly 4 to 4.5% with one.
-- **Make the answer checkable.** The code that picks every route exists three times, in Python, C++ and JavaScript,
+- ✅ **Make the answer checkable.** The code that picks every route exists three times, in Python, C++ and JavaScript,
   and all three must agree to the last bit. When two versions disagree, there is a bug, and the tests find it.
-- **Test the learning honestly.** Settings are chosen on validation trips and scored once on trips held out from
+- 🧪 **Test the learning honestly.** Settings are chosen on validation trips and scored once on trips held out from
   all tuning. Several ideas lost and the README says so: the learned heuristic lost to landmarks, the wider lens
   gave no measurable gain, and the first fill-in network memorised its training maps before it was fixed.
-- **Ship it so anyone can try it.** The whole thing runs in a browser tab with nothing to install, with the
+- 🚀 **Ship it so anyone can try it.** The whole thing runs in a browser tab with nothing to install, with the
   operator console, the camera view and a guided tour.
 
-The name is BRUBUS, and the tank is Bruce.
+The name is BRUBUS, and the tank is Bruce. 🛡️
 
 ## Show it to someone
 
