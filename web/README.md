@@ -56,13 +56,17 @@ Done (stage 1):
 - The stage board, ranked by drive time, with cells searched; click a row to drive that planner's route.
 - Bruce driving the chosen route at its true per-cell times; Overview, Chase and Top-down cameras.
 - The four watchtowers.
+- The classic page's procedural ground shader (`src/scene/groundMaterial.ts`, `src/core/groundDetail.ts`): grass,
+  sand and rock detail from a noise texture made in code, sand ripples along the wind, lumps and strata on rock, wet
+  ground at the water, and baked ambient occlusion. No image files; `groundDetail.test.ts` holds it to the classic
+  page's numbers.
 
 Still on the classic page, in the order they'll move:
 
 1. The rest of the logic as typed modules with parity tests: D\* Lite (`robotnav/replan.py`), the air route
    (`robotnav/airspace.py`), the learned speeds (stage 3), the camera models (`robotnav/eyes.js`, in a Web Worker),
    and the C++ core as WebAssembly.
-2. The screens: watch the search (split view), the limited-sensor drive and roadblocks, ✈ Air, ◆ AI, ◉ Camera,
+2. The screens (their overlays draw through the ground shader above): watch the search (split view), the limited-sensor drive and roadblocks, ✈ Air, ◆ AI, ◉ Camera,
    the operator console, the tour, and links to a view (`#desert/p19/drone`).
 3. The look: the sky and haze shaders, the cinematic grade (via `@react-three/postprocessing`), the intro, the
    MIL-STD-2525 symbols, dust and tread marks, the mini-map.
