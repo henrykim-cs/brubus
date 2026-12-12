@@ -95,6 +95,23 @@ partly known and the answer has to be trusted. It is one project built to show f
 
 The name is BRUBUS, and the tank is Bruce. 🛡️
 
+## In industry terms
+
+For readers who know the usual names, here is what BRUBUS does under them, and where each part is explained.
+
+| Term | What BRUBUS does |
+|---|---|
+| **Terrain rendering** | Three hilly 96 × 96 m maps drawn in the browser with Three.js and its own shaders: contour lines, shading in hollows, wet ground by the water, in a console look and a cinematic one ([more](#the-sky-light-and-scenery)). |
+| **Viewshed** | For each of 8 flight levels, the cells the four watchtowers can see: within 24 m, and only along a clear line of sight past the ground and the trees. The drone's stealth route keeps out of them where it can; over the grassland's rolling hills it cuts the median time in sight by 98% ([more](#the-air-route-a-drone-that-stays-out-of-sight)). |
+| **Terrain classification** | Three models label Bruce's camera frames by kind of ground. On 720 test frames from maps none of them trained on, the U-Net gets 94.3% of ground pixels right, against 90.6% for classic machine learning and 83.6% for colour alone ([more](#stage-4-bruce-learns-to-see-the-ground)). |
+| **Persistent world model** | A map of the kind of ground in every cell, built up as he drives from the camera's labels and a 5 m range sensor, with a learned guess for ground he has not seen yet. D\* Lite re-plans on it: on 90 test trips held out from all tuning, his drives end 3.2% over the quickest route with the U-Net, against 8.9% with no camera ([more](#stage-4h-filling-in-the-ground-he-hasnt-seen)). |
+| **Tracking** | The watchtowers' noisy range-and-bearing detections feed an extended Kalman filter track on each vehicle, confirmed after two detections and dropped after four seconds without one, drawn with its 95% ellipse ([more](#detection-tracks-and-risk)). |
+| **Operator interface** | The console: task a ground vehicle and three drones, compare three plans by time and by the risk of being detected, approve one, and follow it on a timeline, an event log and an after-action report ([more](#the-operator-console)). |
+
+What these names do not mean here: it is a simulation on generated maps, with no real vehicle, sensor feed or deployment.
+The world model is a grid over the height map, not a full 3D scene, and every tower detection already knows which
+vehicle it came from, so the tracker does no data association.
+
 ## Show it to someone
 
 - **The live demo** (https://henrykim-cs.github.io/brubus/) is the same page as `output/course_3d.html`,
