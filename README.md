@@ -11,7 +11,7 @@ with nothing to install. Press **▶ Tour** for a guided run through all three m
 operator console tasks the tank, assigns a survey to three drones, re-plans around a roadblock, and a
 watchtower detects and tracks a drone. It is the real page, filmed frame by frame.
 
-New here? [Who it is for](#who-it-is-for) says what problem it solves, and what it does not claim.
+New here? [Who it is for](#who-it-is-for) says what problem it solves and what it does not claim, and [Why Brubus?](#why-brubus) says what the project is meant to show.
 
 The rover is **Bruce**: a tracked, matte-black rhomboid tank with a hedgehog coat of steel spikes. He finds his way
 across three hilly maps (grassland, desert dunes with oasis ponds, and a tropical island) using five pathfinding
@@ -76,6 +76,24 @@ operator would ask: **which way do I send this vehicle, and how much should I tr
 What this project does not claim: the maps are generated, not surveyed, no real vehicle or sensor feeds it, and the
 console has not yet been tried by people outside the project. The next step is to put it in front of a few
 real users, write down where they get stuck, and fix those places.
+
+## Why Brubus?
+
+Most pathfinding demos stop at "the algorithm found a path". BRUBUS asks what happens next, when the world is only
+partly known and the answer has to be trusted. It is one project built to show four habits:
+
+- **Start from a decision, not a technique.** Every stage answers one question an operator would ask: which route,
+  how sure, and what does not knowing cost. The camera study puts a number on it: 8.9% slower with no camera,
+  roughly 4 to 4.5% with one.
+- **Make the answer checkable.** The code that picks every route exists three times, in Python, C++ and JavaScript,
+  and all three must agree to the last bit. When two versions disagree, there is a bug, and the tests find it.
+- **Test the learning honestly.** Settings are chosen on validation trips and scored once on trips held out from
+  all tuning. Several ideas lost and the README says so: the learned heuristic lost to landmarks, the wider lens
+  gave no measurable gain, and the first fill-in network memorised its training maps before it was fixed.
+- **Ship it so anyone can try it.** The whole thing runs in a browser tab with nothing to install, with the
+  operator console, the camera view and a guided tour.
+
+The name is BRUBUS, and the tank is Bruce.
 
 ## Show it to someone
 
