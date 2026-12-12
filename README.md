@@ -1,13 +1,13 @@
 # Rover Hill Course — 3D Off-Road Robot Navigation
 
-[![CI](https://github.com/R0CK574R/brubus/actions/workflows/ci.yml/badge.svg)](https://github.com/R0CK574R/brubus/actions/workflows/ci.yml)
+[![CI](https://github.com/henrykim-cs/brubus/actions/workflows/ci.yml/badge.svg)](https://github.com/henrykim-cs/brubus/actions/workflows/ci.yml)
 
-**[▶ Open the live demo](https://r0ck574r.github.io/brubus/)**: it runs in your browser, on a laptop or a phone,
+**[▶ Open the live demo](https://henrykim-cs.github.io/brubus/)**: it runs in your browser, on a laptop or a phone,
 with nothing to install. Press **▶ Tour** for a guided run through all three maps (about two and a quarter minutes).
 
-[![Watch the 69-second demo: the operator console tasks a tank and three drones, a roadblock forces a re-plan, and a watchtower detects and tracks a drone](docs/demo-poster.jpg)](https://r0ck574r.github.io/brubus/brubus-demo.mp4)
+[![Watch the 69-second demo: the operator console tasks a tank and three drones, a roadblock forces a re-plan, and a watchtower detects and tracks a drone](docs/demo-poster.jpg)](https://henrykim-cs.github.io/brubus/brubus-demo.mp4)
 
-**[▶ Watch the demo video](https://r0ck574r.github.io/brubus/brubus-demo.mp4)** (69 seconds, no sound): the
+**[▶ Watch the demo video](https://henrykim-cs.github.io/brubus/brubus-demo.mp4)** (69 seconds, no sound): the
 operator console tasks the tank, assigns a survey to three drones, re-plans around a roadblock, and a
 watchtower detects and tracks a drone. It is the real page, filmed frame by frame.
 
@@ -44,7 +44,7 @@ maps he had never driven, his routes went from 6.9% slower than the quickest to 
 scouting trips onto ground he was unsure of) and a bigger network then went after that stage's two weak spots: the
 worst of 720 trips went from 13.7% slow to 1.2%, and beach sand, which he had hardly driven, is better learned.
 Last, Bruce picks his network's size himself, from a held-out slice of his own driving log, and so gets the small
-network's quick start and the bigger one's finish. Press **◆ AI** in the [live demo](https://r0ck574r.github.io/brubus/#desert/p19/ai)
+network's quick start and the bigger one's finish. Press **◆ AI** in the [live demo](https://henrykim-cs.github.io/brubus/#desert/p19/ai)
 to watch him plan with what he learned, against his built-in model and the true speeds. Then, in stage 4, he loses
 his map of the ground (he keeps its heights) and has to see it: a camera, a small U-Net that labels 94% of the ground
 right (colour alone, 84%), and a map that prices unseen ground by the ground round it bring his routes on maps he has
@@ -54,7 +54,7 @@ side as he drives, to 3.5%; a wider lens left it there, and so did aiming it whe
 most; guessing the ground he hasn't seen from the heights round it took it to 3.2%. A second network that fills in
 that ground from his whole map so far left the best eyes there but helped the weakest: colour alone from 5.2% to 4.5%,
 driving blind from 9.7% to 8.9%. Press **◉ Camera** in the
-[live demo](https://r0ck574r.github.io/brubus/#desert/p19/camera) to watch him do it: each frame from his camera,
+[live demo](https://henrykim-cs.github.io/brubus/#desert/p19/camera) to watch him do it: each frame from his camera,
 what the network makes of it, his map filling in as he drives, and the obstacles he spots ahead.
 
 ![Watch the search on the desert: Dijkstra (left) spreads out evenly while A* (right) heads for the finish; both find the same 2:25 route, but A* searches 2.5 times fewer cells](docs/search.gif)
@@ -97,7 +97,7 @@ The name is BRUBUS, and the tank is Bruce. 🛡️
 
 ## Show it to someone
 
-- **The live demo** (https://r0ck574r.github.io/brubus/) is the same page as `output/course_3d.html`,
+- **The live demo** (https://henrykim-cs.github.io/brubus/) is the same page as `output/course_3d.html`,
   served by GitHub Pages from `docs/`. Shared links show a preview card with a picture of the
   air route over the grassland: the drone's flight, the watchtowers' symbols and their sight domes.
 - **▶ Tour** (top left, or add `#tour` to the address) plays a guided loop: each map flies in and five planners race
@@ -115,13 +115,13 @@ The name is BRUBUS, and the tank is Bruce. 🛡️
   shows what each route really takes and what he expected it to take, the rover drives at the true speeds, and
   the **Trips** buttons (0, 10, 30, 100, 300) step through his learning. In the browser his network and the
   hidden world give the same routes and times as Python, to the last digit.
-  [`#desert/p19/ai`](https://r0ck574r.github.io/brubus/#desert/p19/ai) opens it on the desert's path P19, and
-  [`#desert/p19/ai/t10`](https://r0ck574r.github.io/brubus/#desert/p19/ai/t10) after only 10 trips.
+  [`#desert/p19/ai`](https://henrykim-cs.github.io/brubus/#desert/p19/ai) opens it on the desert's path P19, and
+  [`#desert/p19/ai/t10`](https://henrykim-cs.github.io/brubus/#desert/p19/ai/t10) after only 10 trips.
 - **◉ Camera** (beside ◆ AI) shows [stage 4](#stage-4-bruce-learns-to-see-the-ground) as it happens: Bruce knows the
   heights, not the ground, and sees it with his camera as he drives. A panel shows each frame beside what the network
   makes of it, the ground he has seen takes the colour of what he believes it is, ground he hasn't seen is tinted with
   what the heights say it likely is, obstacles his camera spots ahead go on his map in red, and the stage board races
-  the drive against the same trip with no camera, knowing the ground, and the quickest route there is. [`#desert/p19/camera`](https://r0ck574r.github.io/brubus/#desert/p19/camera) opens it
+  the drive against the same trip with no camera, knowing the ground, and the quickest route there is. [`#desert/p19/camera`](https://henrykim-cs.github.io/brubus/#desert/p19/camera) opens it
   on the desert's path P19; add `/classic`, `/colour` or `/perfect` to read the camera another way, `/sensoronly`
   to leave finding obstacles to his 5 m sensor, `/ahead` to keep his camera from turning, `/value` to turn it where
   a frame could change his plan most, `/narrow` to keep its 90° lens, `/noguess` to price unseen ground by how
@@ -131,17 +131,17 @@ The name is BRUBUS, and the tank is Bruce. 🛡️
   [4f](#stage-4f-a-camera-that-looks-where-a-frame-could-change-his-plan) and
   [4g](#stage-4g-a-guess-for-the-ground-he-hasnt-seen) and [4h](#stage-4h-filling-in-the-ground-he-hasnt-seen).
 - **Links to a view**: the address keeps up with what's on screen, so you can copy it and send it.
-  [`#desert/p19/search`](https://r0ck574r.github.io/brubus/#desert/p19/search) opens the search replay,
-  [`#island/p20/sensor`](https://r0ck574r.github.io/brubus/#island/p20/sensor) the sensor drive,
-  [`#grassland/p15/air`](https://r0ck574r.github.io/brubus/#grassland/p15/air) the air route,
-  [`#desert/p19/drone`](https://r0ck574r.github.io/brubus/#desert/p19/drone) the desert's path P19 past
+  [`#desert/p19/search`](https://henrykim-cs.github.io/brubus/#desert/p19/search) opens the search replay,
+  [`#island/p20/sensor`](https://henrykim-cs.github.io/brubus/#island/p20/sensor) the sensor drive,
+  [`#grassland/p15/air`](https://henrykim-cs.github.io/brubus/#grassland/p15/air) the air route,
+  [`#desert/p19/drone`](https://henrykim-cs.github.io/brubus/#desert/p19/drone) the desert's path P19 past
   both oases with the drone camera, and `#tour/island` starts the tour on the island.
-- **The operator console**: [`#grassland/ops/demo`](https://r0ck574r.github.io/brubus/#grassland/ops/demo) opens the
+- **The operator console**: [`#grassland/ops/demo`](https://henrykim-cs.github.io/brubus/#grassland/ops/demo) opens the
   console and runs a short mission by itself: the tank is tasked, three drones are assigned a survey
   and fly it together, a roadblock appears in front of the tank and it plans again. See [The operator console](#the-operator-console).
 - **Cinematic** (beside the camera views, or press **L**): the same scene in each map's own colours under a natural
   sky, a low golden sun with long shadows, the sun's disc and a filmic tone curve, with the console's panels on top.
-  [`#island/p19/drone/cinematic`](https://r0ck574r.github.io/brubus/#island/p19/drone/cinematic) opens it over the
+  [`#island/p19/drone/cinematic`](https://henrykim-cs.github.io/brubus/#island/p19/drone/cinematic) opens it over the
   island's beach. See [The sky, light and scenery](#the-sky-light-and-scenery).
 - **How fast it runs**: add `#bench` to the address for a frame-rate benchmark on that device, or
   `?fps` (or press F) for a live frame counter. See [Frame rate](#frame-rate).
@@ -156,7 +156,7 @@ Paste the lines one block at a time into a terminal (Terminal on Mac, PowerShell
 **1. Download the project**
 
 ```bash
-git clone https://github.com/R0CK574R/brubus.git
+git clone https://github.com/henrykim-cs/brubus.git
 cd brubus
 ```
 
@@ -205,7 +205,7 @@ Or double-click `output/course_3d.html` in your file browser. The page needs int
 time to load the 3D library (Three.js). Pick a map at the top left, then click **More paths** or
 **Set start & finish** to send the tank driving.
 
-> Just want to look? Open the [live demo](https://r0ck574r.github.io/brubus/), or download
+> Just want to look? Open the [live demo](https://henrykim-cs.github.io/brubus/), or download
 > `output/course_3d.html` from the repo and open it. Neither needs Python.
 
 ### More commands
@@ -527,7 +527,7 @@ he drives, not only by how many pixels it gets right.
 The classical planners stay as they are, exact and checked bit for bit; anything learned sits beside them and is
 judged against them.
 
-In the [live demo](https://r0ck574r.github.io/brubus/#desert/p19/ai), **◆ AI** shows what he learned on any trip,
+In the [live demo](https://henrykim-cs.github.io/brubus/#desert/p19/ai), **◆ AI** shows what he learned on any trip,
 and the tour stops on the grassland to show it:
 
 ![The tour's AI stop on the grassland, path P15: the camera rises over the map while Bruce plans the trip three ways, with the terrain speeds he learned (blue), with his built-in model (amber) and with the true speeds he can't see (dashed, the quickest there is); then the drone camera follows him on his learned route and the caption gives the numbers: his built-in model expected 2:12 and its route really takes 2:50, his learned route takes 2:38, 0.2% off the quickest, and over 720 test trips learning cut the average from 6.9% slower than the quickest to 0.06%](docs/ai.gif)
@@ -813,7 +813,7 @@ still under a minute on a CPU. And beach sand stays thin, 56 moves and 12 climbs
 and it carries over to a robot learning on the job: Bruce matches the network to how much he has driven, with
 nothing to go on but his own log. His network is now stage 3c's (`robotnav/assets/speeds.txt`, with a card holding
 all five careers, and `speeds-10-trips.txt`, `-30-` and `-100-` for the way there); `python main.py speeds eval`
-scores it against stage 3's. To watch him plan with it, press **◆ AI** in the [live demo](https://r0ck574r.github.io/brubus/#desert/p19/ai).
+scores it against stage 3's. To watch him plan with it, press **◆ AI** in the [live demo](https://henrykim-cs.github.io/brubus/#desert/p19/ai).
 
 ### Stage 4: Bruce learns to see the ground
 
@@ -940,7 +940,7 @@ eval --sensor-only` this test (about 16 minutes on two cores).
 
 ![The tour's camera stop on the desert, path P19: the drone camera comes down behind Bruce while a panel in the stage board's place shows each frame from his camera, through a 121° lens, looking ahead, right, ahead and left by turns, beside the network's labels for it (firm sand, soft sand, oasis grass, water, palms, sky), with red where it sees obstacles meet the ground; the ground he has seen takes the colour of the kind he believes it is, the rest is dimmed and faintly tinted with what the heights say it likely is, red squares mark the obstacles his camera spotted ahead, his plan is dashed ahead and the mini-map fills in with his map; then the overview and the board give the numbers: with his camera he took 2:27, 1.3% over the quickest, against 2:33 with no camera, and over 90 test trips the camera cut the average from 9.7% slower than the quickest to 3.2%](docs/camera.gif)
 
-Press **◉ Camera** in the [live demo](https://r0ck574r.github.io/brubus/#desert/p19/camera) and Bruce drives the trip
+Press **◉ Camera** in the [live demo](https://henrykim-cs.github.io/brubus/#desert/p19/camera) and Bruce drives the trip
 as in stage 4: he knows the heights, not the ground. A panel shows each frame from his camera beside what the network
 makes of it, pixel by pixel. On the ground, a cell takes the colour of the kind he believes it is as soon as he has
 seen it (dimmed: not seen yet, and priced by the ground round it; tinted faintly, since stage 4g, with what the
@@ -1044,7 +1044,7 @@ ground is.
 **In the live demo.** The ◉ Camera mode shows it: a red square on his map where his camera spotted an obstacle, lit
 until his sensor reaches it, then dark red if something is there, or gone if not; the panel draws the feet on the
 model's labels in red and counts what he has spotted, and **Camera spots obstacles** turns it off, to drive the trip
-with only his sensor finding obstacles ([#desert/p19/camera/sensoronly](https://r0ck574r.github.io/brubus/#desert/p19/camera/sensoronly)).
+with only his sensor finding obstacles ([#desert/p19/camera/sensoronly](https://henrykim-cs.github.io/brubus/#desert/p19/camera/sensoronly)).
 The ▶ Tour's camera stop shows it too. The page's copy follows Python here as well: `tests/test_vision.py` drives
 every model with camera obstacles under Node (marks dearer, dearer at the corners too, and blocking) and holds the
 route, the marks and the wrong ones to Python's, step for step. `python main.py vision choose` scores the frames,
@@ -1116,7 +1116,7 @@ for narrowing the field, not for picking the winner.
 tank's roof; the panel says where it looks (*His camera · 45° right*), and the ▶ Tour's camera stop shows the
 network's camera sweeping (above, and stage 4b's GIF). **Camera turns** switches it: on for the network and classic
 ML, as chosen, and off for perfect labels and colour, where switching it on shows their finalist rule (since stage
-4f, the value rule). Links: [#desert/p19/camera/ahead](https://r0ck574r.github.io/brubus/#desert/p19/camera/ahead)
+4f, the value rule). Links: [#desert/p19/camera/ahead](https://henrykim-cs.github.io/brubus/#desert/p19/camera/ahead)
 keeps the network's camera looking ahead, `/perfect/turning` turns the perfect one. `tests/test_vision.py` holds the
 page's copy to Python on drives with every rule, heading for heading. `python main.py vision choose` drives the 18
 runs and the 8 finals again (`TURN_RUNS` and `TURN_FINALS` in `robotnav/learn/vision.py`), and
@@ -1187,7 +1187,7 @@ chose, but nothing here says they're worth their cost: for the network, nearly t
 through 113°: the panel's two pictures widen with the lens, the view drawn on the ground opens to its angle, and the
 caption names it (*His camera, 121° lens · ahead*). **Camera wide lens** switches it: on where chosen, and for
 classic ML switching it on shows its finalist, 113°. Links:
-[#desert/p19/camera/narrow](https://r0ck574r.github.io/brubus/#desert/p19/camera/narrow) keeps the network's 90° lens,
+[#desert/p19/camera/narrow](https://henrykim-cs.github.io/brubus/#desert/p19/camera/narrow) keeps the network's 90° lens,
 `/classic/wide` widens classic ML's. The page's copy renders the wider frames byte for byte as Python does, and
 `tests/test_vision.py` holds the models on a wide frame and drives through every lens to Python's. `python main.py
 vision choose` drives the 13 runs and the finals again (`LENS_RUNS` and `LENS_FINALS` in `robotnav/learn/vision.py`),
@@ -1278,8 +1278,8 @@ too: the network still loses 1.9 points more than perfect labels on these trips.
 by the value rule, their finalist (it showed stage 4d's before), and the band shows pale on the ground and on the
 mini-map, frame by frame: the cells he hasn't seen on routes at most 10% slower than his plan. The network and
 classic ML still sweep when it's on; the word `value` in the address swaps the value rule in for any model. Links:
-[#desert/p19/camera/perfect/turning](https://r0ck574r.github.io/brubus/#desert/p19/camera/perfect/turning) (above),
-[#desert/p19/camera/value](https://r0ck574r.github.io/brubus/#desert/p19/camera/value) for the network. The switch's
+[#desert/p19/camera/perfect/turning](https://henrykim-cs.github.io/brubus/#desert/p19/camera/perfect/turning) (above),
+[#desert/p19/camera/value](https://henrykim-cs.github.io/brubus/#desert/p19/camera/value) for the network. The switch's
 note quotes the finals. `python main.py vision choose` drives the 12 runs and the 8 finals again (`VALUE_RUNS` and
 `VALUE_FINALS` in `robotnav/learn/vision.py`; a run with the same settings as an earlier one is driven once), and the
 card keeps them and the breakdown above (`value` in `robotnav/assets/vision.card.json`).
@@ -1388,8 +1388,8 @@ seen by how common each kind is, as before (link word `noguess`). With it on, th
 the heights say it likely is, where they are at least 60% sure: on the desert the dune crests' soft sand, the troughs'
 firm sand and the rocky high ground show before he sees them, on the island the shore's sand; the grassland's guess is
 the shares, so nothing shows there. The switch's note quotes the finals. Links:
-[#desert/p19/camera](https://r0ck574r.github.io/brubus/#desert/p19/camera) (the network, guessing) and
-[#desert/p19/camera/noguess](https://r0ck574r.github.io/brubus/#desert/p19/camera/noguess) (pricing by the shares).
+[#desert/p19/camera](https://henrykim-cs.github.io/brubus/#desert/p19/camera) (the network, guessing) and
+[#desert/p19/camera/noguess](https://henrykim-cs.github.io/brubus/#desert/p19/camera/noguess) (pricing by the shares).
 `python main.py vision heights` trains the three networks (PyTorch, under a minute; `robotnav/assets/heights.npz`,
 24 KB, and `heights.card.json`), `python main.py vision choose` drives the 22 runs and the 10 finals again
 (`PRIOR_RUNS` and `PRIOR_FINALS` in `robotnav/learn/vision.py`), and `python main.py vision eval` this test
@@ -1495,9 +1495,9 @@ classic ML and no camera, as chosen, and off for the network and perfect labels,
 ground he hasn't seen near what he has (within 10 cells for colour; everywhere for the others) shows tinted with the
 kind the network expects there, where it is at least 60% sure, in its 2 × 2 blocks, and the tint moves as he sees
 more. The switch's note quotes the finals. Links:
-[#grassland/p14/camera/colour](https://r0ck574r.github.io/brubus/#grassland/p14/camera/colour) (colour alone, filled
-in), [#grassland/p14/camera/colour/nofill](https://r0ck574r.github.io/brubus/#grassland/p14/camera/colour/nofill)
-(the spread) and [#desert/p19/camera/fill](https://r0ck574r.github.io/brubus/#desert/p19/camera/fill) (the network,
+[#grassland/p14/camera/colour](https://henrykim-cs.github.io/brubus/#grassland/p14/camera/colour) (colour alone, filled
+in), [#grassland/p14/camera/colour/nofill](https://henrykim-cs.github.io/brubus/#grassland/p14/camera/colour/nofill)
+(the spread) and [#desert/p19/camera/fill](https://henrykim-cs.github.io/brubus/#desert/p19/camera/fill) (the network,
 filled in). `python main.py vision fill` trains the three networks with PyTorch (about 25 minutes on two cores,
 the first try's record included; `robotnav/assets/fill.npz`, 270 KB, and `fill.card.json`), `python main.py vision
 choose` drives the 17 runs and the 10 finals again (`FILL_RUNS` and `FILL_FINALS` in `robotnav/learn/vision.py`),
@@ -1622,7 +1622,7 @@ What's on the ground, in both looks:
 
 ## Frame rate
 
-Add `#bench` to the address ([on the live demo](https://r0ck574r.github.io/brubus/#bench))
+Add `#bench` to the address ([on the live demo](https://henrykim-cs.github.io/brubus/#bench))
 and the viewer measures itself on that device, at full quality, in about a minute. On each map it
 drives the tour path and records the frame rate in the drone view, the overview and the split-screen
 search (the median and the slowest 1% of frames), then times drawing single frames while waiting for
