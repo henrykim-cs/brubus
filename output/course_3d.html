@@ -2395,10 +2395,15 @@ const CORE_B64 = "AGFzbQEAAAAByAItYAAAYAN/f38Bf2ADf35/AX9gAX8Bf2AEf35/fwF/YAR/f3
     if (tint) { const l = c.getHSL({}).l; c.lerp(OLIVE_TINT, tint); const h2 = c.getHSL({}); c.setHSL(h2.h, h2.s, l); }
     return "#" + c.getHexString();
   }
+  function knee(s) {                                // light ground (dune sand) rolls off above 40% lightness, so it
+    const c = new THREE.Color(s), hsl = c.getHSL({});   // doesn't glare from above next to the darker maps
+    if (hsl.l > 0.4) c.setHSL(hsl.h, hsl.s, 0.4 + (hsl.l - 0.4) * 0.5);
+    return "#" + c.getHexString();
+  }
   function muteTheme(T) {
     for (const k of ["skirt", "steep", "rock", "leaf", "trunk", "marks", "seabed", "wet"]) if (T[k]) T[k] = muteHex(T[k], 0.36, 0.66, 0.18);
     if (T.skirt) T.skirt = muteHex(T.skirt, 0.5, 0.55);   // the cut face of the model: darker, so the surface leads
-    T.surf = T.surf.map(pair => pair.map(c => muteHex(c, 0.34, 0.64, 0.16)));
+    T.surf = T.surf.map(pair => pair.map(c => knee(muteHex(c, 0.34, 0.64, 0.16))));
     if (T.water) Object.assign(T.water, { shallow: muteHex(T.water.shallow, 0.45, 0.78), deep: muteHex(T.water.deep, 0.5, 0.78),
                                          foam: muteHex(T.water.foam, 0.2, 0.75) });
     if (T.oasis) for (const k of ["trunk", "leaf", "reed", "pad"]) T.oasis[k] = muteHex(T.oasis[k]);
@@ -4270,7 +4275,7 @@ float gridLine(float v, float step, float px) {      // 1 on a line every step m
     rt.mat = new THREE.MeshStandardMaterial({ color: rt.color, emissive: rt.color, emissiveIntensity: 0.3, roughness: 0.55, transparent: true });
     rt.mat.color.convertSRGBToLinear(); rt.mat.emissive.convertSRGBToLinear();     // show the route's true colour
     if (rt.dashed) dashMap(rt.mat, rt.len, 1.4);
-    rt.tube = new THREE.Mesh(new THREE.TubeGeometry(rt.curve, rt.segs, rt.user ? 0.15 : 0.11, RADIAL, false), rt.mat);
+    rt.tube = new THREE.Mesh(new THREE.TubeGeometry(rt.curve, rt.segs, rt.user ? 0.1 : 0.065, RADIAL, false), rt.mat);   // close up: a slim line
     rt.tube.renderOrder = 4.5;                      // above the optional preset lines (4)
     scene.add(rt.tube);
     rt.planMat = new THREE.MeshBasicMaterial({ color: rt.color, transparent: true, depthTest: false, depthWrite: false });
@@ -7056,9 +7061,9 @@ void main() {
         pts = f.stealth.pts;
       } else for (let k = 0; k < p.path.length; k += 2) pts.push(new THREE.Vector3(toX(p.path[k + 1]), hAt(p.path[k], p.path[k + 1]) + 0.35, toZ(p.path[k])));
       // drawn before the raced routes (renderOrder 4 < 4.5 / 5) so those stay on top where lines cross
-      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: focus ? 1 : 0.62, depthWrite: false }); mat.color.convertSRGBToLinear();
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: focus ? 0.92 : 0.62, depthWrite: false }); mat.color.convertSRGBToLinear();
       const curve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
-      for (const [lod, radius] of [["near", focus ? 0.16 : 0.08], ["far", focus ? 0.32 : 0.14]]) {   // thin up close, thicker far away
+      for (const [lod, radius] of [["near", focus ? 0.075 : 0.05], ["far", focus ? 0.32 : 0.14]]) {   // slim up close, thicker far away
         const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, pts.length * 2, radius, RADIAL, false), mat);
         tube.userData.lod = lod; tube.userData.focus = focus; tube.renderOrder = focus ? 4.2 : 4;
         tube.visible = lod === (farView ? "far" : "near");
