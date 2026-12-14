@@ -28,7 +28,8 @@ discovers the hills, the water and any roadblock you drop in its way. Press **�
 UAV-01, flies to the finish through the sky instead, keeping **out of the watchtowers' sight** behind
 the hills. Press **▣ Console** and the same map becomes a small **mission-planning system**: you task the
 tank and the drone, weigh three plans by time and by the **risk of being detected**, approve one, and watch it
-run while the towers' **Kalman-filter tracks** show where they think your vehicles are.
+run while the towers' **Kalman-filter tracks**, built from detections with no names on them and false
+alarms among them, show where they think your vehicles are.
 
 Python generates the maps and picks the routes. The code that decides every route exists three times:
 in Python (the reference), in C++ (a core 27 to 68 times faster, with a command-line tool and a Python
@@ -105,12 +106,12 @@ For readers who know the usual names, here is what BRUBUS does under them, and w
 | **Viewshed** | For each of 8 flight levels, the cells the four watchtowers can see: within 24 m, and only along a clear line of sight past the ground and the trees. The drone's stealth route keeps out of them where it can; over the grassland's rolling hills it cuts the median time in sight by 98% ([more](#the-air-route-a-drone-that-stays-out-of-sight)). |
 | **Terrain classification** | Three models label Bruce's camera frames by kind of ground. On 720 test frames from maps none of them trained on, the U-Net gets 94.3% of ground pixels right, against 90.6% for classic machine learning and 83.6% for colour alone ([more](#stage-4-bruce-learns-to-see-the-ground)). |
 | **Persistent world model** | A map of the kind of ground in every cell, built up as he drives from the camera's labels and a 5 m range sensor, with a learned guess for ground he has not seen yet. D\* Lite re-plans on it: on 90 test trips held out from all tuning, his drives end 3.2% over the quickest route with the U-Net, against 8.9% with no camera ([more](#stage-4h-filling-in-the-ground-he-hasnt-seen)). |
-| **Tracking** | The watchtowers' noisy range-and-bearing detections feed an extended Kalman filter track on each vehicle, confirmed after two detections and dropped after four seconds without one, drawn with its 95% ellipse ([more](#detection-tracks-and-risk)). |
+| **Multi-target tracking** | The four watchtowers report noisy range-and-bearing detections with no names on them, plus false alarms. A tracker turns them into tracks: a Kalman filter per track, gating, global nearest neighbour assignment (the Hungarian method) and a likelihood-ratio score to confirm a track. Its settings were chosen on validation missions and it was scored once on 90 held-out ones with GOSPA: at the console's false-alarm rate it scores 3.3 m against 6.6 m for the first tracker's rules, with 0.2 false tracks a minute against 7 ([more](#tracks-without-names)). |
 | **Operator interface** | The console: task a ground vehicle and three drones, compare three plans by time and by the risk of being detected, approve one, and follow it on a timeline, an event log and an after-action report ([more](#the-operator-console)). |
 
 What these names do not mean here: it is a simulation on generated maps, with no real vehicle, sensor feed or deployment.
-The world model is a grid over the height map, not a full 3D scene, and every tower detection already knows which
-vehicle it came from, so the tracker does no data association.
+The world model is a grid over the height map, not a full 3D scene, and the towers' detections and false alarms come
+from a simple model (one look a second, false alarms spread evenly over a tower's reach), not from recorded sensor data.
 
 ## Show it to someone
 
@@ -256,7 +257,8 @@ Run these from the same terminal, with the virtual environment active.
 | `python main.py vision fill` | Stage 4h's [network that fills in the ground he hasn't seen](#stage-4h-filling-in-the-ground-he-hasnt-seen): one per kind of map, trained on partial maps of 2,000 fresh training maps and scored on the validation maps', with the first try's record (needs PyTorch; about 25 minutes) |
 | `python main.py vision choose` | The validation runs each way of seeing's drive settings were chosen from: stage 4's 41, stage 4c's 23 and its oracle, stage 4d's 18, stage 4e's 13, stage 4f's 12, stage 4g's 22 and stage 4h's 17, then their finals on all 90 validation trips (about seven hours on two cores) |
 | `python main.py vision eval` | How well each one labels the test frames, then 90 test trips driven every way of seeing (about 25 minutes on two cores; `--sensor-only`, `--ahead`, `--narrow`, `--shares` and `--spread` drive stage 4's, 4c's, 4d's, 4e's and 4g's settings) |
-| `python -m pytest -q` | Run the 411 tests (59 of them hold the C++ core against Python; skipped until it's built) |
+| `python main.py tracking show` | The [towers' tracker](#tracks-without-names) on the test missions: GOSPA, false tracks a minute and detections given to the right track, for the chosen tracker and the ones it was compared with (`tracking test` scores them again, in about a minute; `tracking choose` runs the whole choice again, about 8 minutes on two cores) |
+| `python -m pytest -q` | Run the 420 tests (59 of them hold the C++ core against Python; skipped until it's built) |
 | `python main.py demo`, `python main.py benchmark` | The original 2D grid version |
 
 `python main.py course` writes the viewer twice: `output/course_3d.html` to open yourself, and
@@ -444,7 +446,7 @@ waits, and **Live** returns to now. Drop a roadblock (**B**) in front of the tan
 5 m away and plans again from where it stands; if nothing gets past, the task fails and the log says why.
 
 **After-action report.** **Report** (or **R**) puts the mission on one page: how long it took, tasks
-done and failed, detections, a map of where each vehicle went (amber in view, red while tracked), each
+done and failed, detections, false tracks, a map of where each vehicle went (amber in view, red while tracked), each
 task as planned against how it went, and the whole log. It's a self-contained HTML page you can download
 or print.
 
@@ -504,32 +506,127 @@ it), so hazard adds along a path the way time does, and "time + w × hazard" has
 the usual straight-line estimate finds it (the estimate ignores hazard, so it never overestimates), and
 sweeping w gives every trade between quick and safe that a weighted sum can reach: the line on the chart.
 
-**Tracks.** Each detection is a noisy range (±1.5 m) and bearing (±5°) from its tower. An **extended
-Kalman filter** fuses them, from whichever towers detect, into a track: position and velocity, with a
+**Tracks.** Each detection is a noisy range (±1.5 m) and bearing (±5°) from its tower. A **Kalman
+filter** fuses them, from whichever towers detect, into a track: position and velocity, with a
 covariance that says how sure the towers are. The model is a target at steady velocity shaken by random
-accelerations (1.5 m/s²). Two detections confirm a track; 4 s without one and it is dropped, its
-ellipse swelling while it coasts. On the map the track is its 95% ellipse on the ground with a cross
-at the estimate, and the tower's searchlight follows the *estimate*, not the vehicle: you see where the
-towers think it is next to where it really is.
+accelerations (1.5 m/s²). The console's first tracker knew which vehicle each detection came from: an
+extended Kalman filter per vehicle, confirmed after two detections. Now the detections carry no names
+and false alarms come mixed in, and a tracker has to sort them out ([below](#tracks-without-names)). A
+confirmed track is dropped after 2 s without a detection, its ellipse swelling while it coasts. On the
+map the track is its 95% ellipse on the ground with a cross at the estimate, and the tower's searchlight
+follows the *estimate*, not the vehicle: you see where the towers think it is next to where it really is.
 
 **What's checked.**
-- `robotnav/sensing.py` is the reference for the detection curve, the hazard, the filter and the
-  confidence interval, with its constants; the page takes the constants from it. `tests/test_sensing.py`
-  checks that hazard adds up to the chance of no detection, that 20,000 simulated crossings agree
-  with the risk figure, that a track beats any single detection (1.7 m against 3.4 m on average) and
-  learns the velocity, and that the filter is honest about its error (the error measured in its own
-  covariance averages 1.7, against 2 for a perfectly tuned filter).
-- A headless browser clicks through the console (53 checks). The page's chance per look, its Kalman
-  filter after six detections, its ellipse and its interval match the Python reference to nine
-  digits. Each plan's risk, recomputed from the towers' chance per look at every step, is the figure
-  shown. Flown 120 times each in the live simulation, the three plans were detected 99%, 36% and 0%
-  of the time against figures of 98.5%, 31% and 0%, inside the 95% intervals; over 200,000 trials the
-  figure and the count agree to a tenth of a percent (26.6% against 26.7%).
+- `robotnav/sensing.py` is the reference for the detection curve, the hazard, the first tracker's
+  filter and the confidence interval, with its constants; the page takes the constants from it.
+  `tests/test_sensing.py` checks that hazard adds up to the chance of no detection, that 20,000
+  simulated crossings agree with the risk figure, that a track beats any single detection (1.7 m
+  against 3.4 m on average) and learns the velocity, and that the filter is honest about its error
+  (the error measured in its own covariance averages 1.7, against 2 for a perfectly tuned filter).
+- A headless browser clicked through the console (53 checks) when it was built. The page's chance per
+  look, its first Kalman filter after six detections, its ellipse and its interval matched the Python
+  reference to nine digits. Each plan's risk, recomputed from the towers' chance per look at every
+  step, is the figure shown. Flown 120 times each in the live simulation, the three plans were detected
+  99%, 36% and 0% of the time against figures of 98.5%, 31% and 0%, inside the 95% intervals; over
+  200,000 trials the figure and the count agree to a tenth of a percent (26.6% against 26.7%). The
+  tracker that replaced the first filter is checked against its Python reference in the tests
+  ([below](#tracks-without-names)).
 - Also: a detected task with a risk limit ends failed and says which tower, the tank never drives
   through a roadblock, and the replay puts the vehicles back where the recording says.
 
-The console's planning and tracking run in the browser; the Python module is the reference for the
-sensing arithmetic, not a second planner, and the C++ core doesn't have these yet.
+The console's planning and tracking run in the browser; the Python modules are the reference for the
+sensing arithmetic and the tracker, not a second console, and the C++ core doesn't have these yet.
+
+### Tracks without names
+
+![The console on the grassland after the drones and the tank were sent on their fastest routes past the towers: TWR-4 is tracking, and its tracks on the drone UAV-01 and the tank UGV-01 are drawn on the ground as 95% ellipses; near TWR-2 a third ellipse, with a cross at its estimate, is a track built from false alarms; the log reads "track T9 confirmed, on false alarms", "track T14 confirmed on UAV-01" and "track T15 confirmed on UGV-01"](docs/console-tracks.png)
+
+A real tower doesn't know whose echo it got. So the console's towers now report each look's detections
+in no particular order, with no names on them, and with false alarms among them: 0.1 a look per tower
+on average, scattered evenly over its 24 m reach, so about one look in ten brings one. A tracker
+(`robotnav/tracking.py`, ported to the page as `robotnav/tracker.js`) works out which detections
+belong together:
+
+- **A filter per track.** Each range and bearing becomes a position with its own covariance (a
+  converted measurement), so the Kalman update is linear and stays sound right beside a tower, where a
+  metre's move swings the bearing a long way.
+- **Gating.** A detection can join a track only inside the track's 95% gate: its squared Mahalanobis
+  distance from the predicted position, under the track's and the detection's uncertainty together,
+  must be under 5.99.
+- **Assignment.** Each look is one assignment problem: at most one detection per track and one track
+  per detection, at the least total distance. The survey's Hungarian method (`robotnav/assign.py`)
+  solves it exactly, which is called global nearest neighbour. Confirmed tracks choose first, then
+  tentative ones, and a detection left over starts a tentative track.
+- **Confirming by score.** A tentative track keeps a log-likelihood ratio, as in a sequential test.
+  Each detection adds how much likelier it is to come from a target than from a false alarm (more for
+  a close fit, less where false alarms are common), and each look that should have seen the target
+  and didn't takes a little away. At 3 the track is confirmed; below −2, or still tentative after 4 s,
+  it is deleted. A confirmed track is dropped after 2 s without a detection.
+
+The console knows which detections were false alarms, since it made them, so its log can say a track
+was built from them and the after-action report counts false tracks. The tracker never sees that.
+
+**How it was chosen and scored.** Python simulates the towers' looks the way the page does. In each
+mission the tank drives past one tower and three drones fly four passes each across it; there are 30
+missions per map. The settings were chosen on missions over the viewer's three maps, and the test
+missions run over three other maps, made with another seed and used once, at the end. Every mission is
+run at four false-alarm rates: none, the console's 0.1 a look, 0.25 and 0.5.
+
+The yardstick is **GOSPA** (generalized optimal sub-pattern assignment), taken once a second. It pairs
+the tracker's confirmed tracks with the reference's, adds up the squared distances of the pairs, and
+charges each track missed or extra like a pair 7.1 m apart (half the square of a 10 m cut-off; tracks
+further apart than that aren't paired). So one number covers accuracy, missed tracks and false ones,
+and lower is better. The reference isn't the vehicles' true positions. It is an oracle: the first
+tracker's rules, told each detection's true source, with no false alarms. Its own tracks are about 4 m
+from the vehicles on average, the limit of towers that see a drone at 12 m on a quarter of their looks,
+so scoring against it measures what the missing names and the false alarms cost rather than that limit.
+
+900 settings were screened on 10 missions per map: gate, acceleration noise, starting speed spread,
+drop time, and either *M detections within a window* or the score's thresholds. The best 5 were scored
+again on all 90 validation missions, and the rule was the least GOSPA averaged over the four rates. A
+first pass chose at the console's rate alone and picked "two detections within 2 s". On the
+validation missions that rule made 20 false tracks a minute at the highest rate and scored worse than
+holding no tracks at all (6.7 m against 4.8 m), so the rule became the average over the rates before
+the test missions were touched. The card (`robotnav/assets/tracking.card.json`) keeps both passes.
+
+On the test missions, GOSPA in metres (lower is better), about 7,700 scored seconds at each rate:
+
+| Tracker | No false alarms | 0.1 a look (the console's) | 0.25 | 0.5 |
+|---|---|---|---|---|
+| **Chosen**: global nearest neighbour, confirmed by score | **2.95** | **3.29** | **3.62** | **4.11** |
+| The same, each detection to its nearest track | 3.02 | 3.40 | 3.83 | 4.28 |
+| The best rule by count (3 detections within 3 s) | 3.72 | 3.75 | 3.95 | 4.44 |
+| The first tracker's rules (2 detections, 4 s, nearest) without names | 3.49 | 6.55 | 10.54 | 15.46 |
+| No tracks at all | 4.80 | 4.77 | 4.75 | 4.89 |
+
+At the console's rate, against the first tracker's rules without names, the chosen tracker makes 0.2
+false tracks a minute against 7.0, puts 80% of the vehicles' detections that reach a confirmed track on
+that vehicle's own track against 54%, and its matched tracks are 2.3 m from the oracle's against 3.4 m.
+
+What it doesn't do as well:
+
+- **It holds tracks less of the time.** It wants more evidence before confirming and lets go after 2 s,
+  so at the console's rate it holds 46% of the oracle's track-seconds, against 71% for the first
+  tracker's rules. It wins on GOSPA by not making false tracks, not by holding more.
+- **At the highest rate the margin is thin.** At 0.5 false alarms a look it is 16% better than
+  holding no tracks at all: with false alarms that common, the score needs more detections to confirm
+  a track, and it holds 30% of the oracle's track-seconds.
+- **It's told the false-alarm rate.** The score uses the rate each mission runs at (in the console,
+  0.1 a look); estimating the rate from the looks themselves isn't done.
+- **The grid's edge.** The chosen gate, acceleration noise, score threshold and drop time are all the
+  smallest the screen tried, so a wider search might do better.
+- **One hypothesis.** Global nearest neighbour commits to one assignment per look. Joint probabilistic
+  data association or multiple-hypothesis tracking would keep alternatives open; neither is here.
+
+**What's checked** (`tests/test_tracking.py`, 9 tests). The filter's basics, and two tracks a metre
+apart where giving the first its nearest detection leaves the second a poor one: the assignment finds
+the better pairing and nearest-first doesn't. Confirming by count confirms and drops when it should; by
+score, a steady target confirms and a lone false alarm fades. GOSPA's parts add up, the missions and
+looks repeat exactly, and the Python towers' chance per look matches the sensing model's. The page's
+tracker, run under Node (`tools/track_check.js`) on the same looks with false alarms, gives every
+detection to the same track as Python and the same confirmed tracks, to the last bit, in four variants.
+The card's chosen settings are the ones the page uses, and they beat the first tracker's rules on the
+test missions at every rate with false alarms. `python main.py tracking show` prints the test table.
 
 ## Learning from the planner
 
@@ -1879,7 +1976,9 @@ the C++ tests under AddressSanitizer and UndefinedBehaviorSanitizer.
 | `robotnav/algorithms.py` | BFS, Dijkstra, A*, Weighted A*, Greedy — one shared priority-queue engine |
 | `robotnav/replan.py` | Driving with a limited sensor: D\* Lite, the rover's belief about the terrain, roadblocks, and the A\*-from-scratch comparison |
 | `robotnav/airspace.py` | The air route: flight levels, watchtowers and their lines of sight, the stealth and direct flights |
-| `robotnav/sensing.py` | How the towers detect and track, for the operator console: the chance per look against range (Swerling 1), hazard and route risk, the extended Kalman filter, Wilson's interval; the page takes its constants from here |
+| `robotnav/sensing.py` | How the towers detect, for the operator console: the chance per look against range (Swerling 1), hazard and route risk, the first tracker's extended Kalman filter, Wilson's interval; the page takes its constants from here |
+| `robotnav/tracking.py` | The towers' tracker: converted-measurement Kalman filters, gating, global nearest neighbour assignment, confirming by count or by score; the missions, false alarms, oracle and GOSPA it is scored with, and the screen that chose its settings |
+| `robotnav/tracker.js` | The tracker's port, inlined in the page for the console; `tools/track_check.js` runs it under Node for the tests |
 | `robotnav/scene3d.py` | Exports the three maps and their preset paths into the self-contained viewer (and the live demo page, with link previews), with Bruce's learned networks and the hidden world for the AI mode, and his camera's models, lights and constants for the camera mode |
 | `robotnav/intro_art.py` | The intro's art: draws the sonar backdrop (range rings, bearing lines and a tick every 5 degrees, in the badge's olive on near-black) as SVG and inlines the badge |
 | `tools/shark_logo.py` | Prepares the badge (`robotnav/assets/logo.webp`) from the logo's artwork: clears its black ground so the backdrop shows around it, and saves a 900 px WebP |
@@ -1889,6 +1988,7 @@ the C++ tests under AddressSanitizer and UndefinedBehaviorSanitizer.
 | `robotnav/learn/` | The learning work: the labels (true time to the goal, A\* with a table of estimates, re-expanding A\*), the data set, the baseline, the network's features and inference (`features.py`, `model.py`), training with PyTorch (`train.py`), the benchmark (`evaluate.py`), stage 3's learned terrain speeds (`speeds.py`: the hidden true world, the driving logs, the network and the study), and stage 4's seeing (`camera.py`: the camera and its exact labels; `vision.py`: the frames, the colour and classic baselines, the U-Net and its NumPy inference, the map built from what he sees, the drives and the study; `rng.py`: NumPy's random numbers written out, which the page's camera noise follows; `heights.py`: stage 4g's guess for the ground he hasn't seen, from the heights round each cell; `fill.py`: stage 4h's network that fills it in from his whole map so far, its partial maps and fresh training maps) |
 | `robotnav/landmarks.py` | A\* with landmarks (ALT): the landmarks, their fields, the lower bound and the search |
 | `robotnav/assets/heuristic.txt`, `speeds*.txt`, `vision.npz`, `heights.npz`, `fill.npz` | The trained networks, with model cards: the A\* estimate, and Bruce's learned speeds (plain text, exact doubles; stage 3c's after 10, 30, 100 and 300 trips, and stage 3's for comparison), stage 4's three ways of labelling a pixel (the network's weights as 32-bit floats, with the frame they are checked on), stage 4g's three guesses from the heights and stage 4h's three fill-in networks (32-bit weights); `normal-tables.json` is NumPy's ziggurat tables, for the page's camera noise |
+| `robotnav/assets/tracking.card.json` | The tracker's card: the settings screened, the validation finals and both passes of the choice, the chosen settings and the test missions' scores |
 | `tools/learn_figure.py` | Draws the learning section's four pictures: the labels and the search, the benchmark, the learning curve, and what the camera sees and what it is worth |
 | `robotnav/assign.py` | Who goes where: the Hungarian method for a survey's assignment, and the nearest-first rule it is compared with |
 | `robotnav/cpp.py`, `parity.py`, `mapfile.py` | Run the C++ core from Python, compare it with the reference, and write the map files it reads |
@@ -1896,7 +1996,7 @@ the C++ tests under AddressSanitizer and UndefinedBehaviorSanitizer.
 | `docs/` | The live demo served by GitHub Pages (`index.html`, built by `python main.py course`), its preview image, and the README's pictures |
 | `robotnav/terrain_bench.py` | Sweeps hill height, slope limit and obstacle density |
 | `robotnav/grid.py`, `visualize.py`, `benchmark.py` | Original 2D grid world, plots and benchmark |
-| `tests/` | 411 checks: stage 4's camera (rays against a fine march, labels against the map, a flat field against geometry) and seeing (the frames reproducible, what a pixel can be, the belief and the fields it spreads to, drives that get there, the committed network to the last bit), stage 4c's obstacles from the camera (where they meet the ground, a mark's price, drives that see them coming), stage 4d's turning camera (where it can look, each rule's headings), stage 4e's wider lens (the 90° frame its middle, byte for byte; drives that see more), stage 4f's value rule (the routes nearly as quick as his, against two plain searches, cell for cell), stage 4g's guess from the heights (the features on known shapes, the committed networks' guesses, a belief with a guess for every cell, drives with each prior), stage 4h's fill-in network (its convolutions' order to the last bit, PyTorch's network, partial maps like a drive's, fresh maps never from validation or test, the committed networks, a belief filled in near what he knows, drives with it), the page's camera mode against Python under Node (frames byte for byte, the network to the last bit, drives step for step, camera obstacles, every turning rule, the value rule's band cell for cell, wider lenses, the heights' guesses and the fill-in network's probabilities bit for bit too), the tour's camera stop, and NumPy's random numbers step by step, Bruce's learned speeds (the move tables against the planners, the true world, exploring, choosing the network's size, the committed networks' accuracy and routes, and the copies the viewer carries, weight for weight), landmarks (never too high, consistent, the quickest route), the network (its file, its accuracy on fresh maps, the capped search's promise), the learning data's exact labels and split by map, optimality on every map, the shortest route, all 20 presets per map, the desert's oases, grade limit, water, route rules, D\* Lite (legal routes, optimal repairs, roadblocks), the air route (towers, lines of sight, hiding behind a ridge), the C++ core against Python, map rebuilds, the command line, the page head and link previews, the survey's assignment against every pairing, the console look (fonts, map symbols, tags, read-outs), the intro's flag and logo |
+| `tests/` | 420 checks: the towers' tracker (assignment, confirming and dropping, GOSPA, repeatable missions, the page's port bit for bit, the card), stage 4's camera (rays against a fine march, labels against the map, a flat field against geometry) and seeing (the frames reproducible, what a pixel can be, the belief and the fields it spreads to, drives that get there, the committed network to the last bit), stage 4c's obstacles from the camera (where they meet the ground, a mark's price, drives that see them coming), stage 4d's turning camera (where it can look, each rule's headings), stage 4e's wider lens (the 90° frame its middle, byte for byte; drives that see more), stage 4f's value rule (the routes nearly as quick as his, against two plain searches, cell for cell), stage 4g's guess from the heights (the features on known shapes, the committed networks' guesses, a belief with a guess for every cell, drives with each prior), stage 4h's fill-in network (its convolutions' order to the last bit, PyTorch's network, partial maps like a drive's, fresh maps never from validation or test, the committed networks, a belief filled in near what he knows, drives with it), the page's camera mode against Python under Node (frames byte for byte, the network to the last bit, drives step for step, camera obstacles, every turning rule, the value rule's band cell for cell, wider lenses, the heights' guesses and the fill-in network's probabilities bit for bit too), the tour's camera stop, and NumPy's random numbers step by step, Bruce's learned speeds (the move tables against the planners, the true world, exploring, choosing the network's size, the committed networks' accuracy and routes, and the copies the viewer carries, weight for weight), landmarks (never too high, consistent, the quickest route), the network (its file, its accuracy on fresh maps, the capped search's promise), the learning data's exact labels and split by map, optimality on every map, the shortest route, all 20 presets per map, the desert's oases, grade limit, water, route rules, D\* Lite (legal routes, optimal repairs, roadblocks), the air route (towers, lines of sight, hiding behind a ridge), the C++ core against Python, map rebuilds, the command line, the page head and link previews, the survey's assignment against every pairing, the console look (fonts, map symbols, tags, read-outs), the intro's flag and logo |
 
 ## Findings
 

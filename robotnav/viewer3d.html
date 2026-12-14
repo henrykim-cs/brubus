@@ -802,6 +802,7 @@ body.ops-on .hud { display: none; }
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script id="eyes-core" type="text/plain">/*__EYES__*/</script>
+<script>/*__TRACKER__*/</script>
 <script>
 const SCENE = /*__SCENE__*/null;
 const CORE_B64 = "__CORE_WASM__";   // the C++ core as WebAssembly, in base64 (robotnav/assets/robotnav_core.wasm)
@@ -6074,7 +6075,7 @@ void main() {
   const OPS_SENSE = 5, OPS_ACK = 0.8;               // how far the tank notices a roadblock (m); seconds from sent to running
   const OPS_DRONES = 3, OPS_SEP = 3, OPS_W_FLEET = 4;   // drones in the fleet; metres two of them in the air keep apart; what a survey's plans pay per unit of hazard
   const ops = { on: false, epoch: 0, clock: 0, view: null, viewPlay: false, paused: false, speed: 4, sel: "UAV-01", vehs: [], tasks: [], events: [],
-                blocks: new Map(), draft: null, picking: null, gmask: null, ghaz: null, ahaz: null, gmap: null, rng: Math.random, nextLook: [], trkViz: [], seq: 0, prevMode: "course", demo: null, uiT: 1, tlT: 1,
+                blocks: new Map(), draft: null, picking: null, gmask: null, ghaz: null, ahaz: null, gmap: null, rng: Math.random, nextLook: [], trkViz: [], trk: null, tinfo: new Map(), ftShow: [], frec: { t: [], trk: [] }, falseTracks: 0, seq: 0, prevMode: "course", demo: null, uiT: 1, tlT: 1,
                 sig: "", mission: "", followY: 0, dirty: true, syms: {}, shown: null, models: [air.drone], survey: null, sep: { d: Infinity }, groups: 0 };
   const OE = { root: $("ops"), top: $("ops-top"), left: $("ops-left"), right: $("ops-right"), bottom: $("ops-bottom"), ents: $("ops-ents").tBodies[0],
                tasks: $("ops-tasks").tBodies[0], tasksEmpty: $("ops-tasks-empty"), log: $("ops-log"), tl: $("ops-tl"), utc: $("ops-utc"), tplus: $("ops-tplus"),
@@ -6173,76 +6174,80 @@ void main() {
   }
   const opsMeets = (d, p) => (d.maxRisk == null || p.rt.risk * 100 <= d.maxRisk + 1e-9) && (d.arriveBy == null || p.rt.cost <= d.arriveBy + 1e-9);
 
-  // -- tracking. Each detection is a noisy range and bearing from its tower. An extended Kalman filter (a target at
-  // steady velocity, shaken by random accelerations) turns them into a track: where the towers think the vehicle is,
-  // and how sure they are. Two detections confirm a track; four seconds without one and it is dropped.
+  // -- tracking. Each detection is a noisy range and bearing from its tower, with no name on it, and now and then a
+  // look comes up with a false alarm. The towers' tracker (robotnav/tracker.js, the same as robotnav/tracking.py, the
+  // README's "Tracking several vehicles") works out which detection belongs to which track: it gates, assigns with the
+  // Hungarian method, and confirms or drops tracks by its rules. The console knows which of our vehicles each detection
+  // came from (the towers don't), and calls a track after the vehicle that gave it most of its detections.
   function mulberry(seed) {                         // a small seeded random-number generator (mulberry32)
     let a = seed >>> 0;
     return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   }
   const gauss = rng => Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
-  function ekfStart(tx, tz, rho, beta, t) {         // a track from one detection: its position, with the measurement's own spread
-    const sn = Math.sin(beta), cs = Math.cos(beta), r2 = SENSE.sr * SENSE.sr, b2 = SENSE.sb * SENSE.sb, a = rho * cs, b = -rho * sn, v = SENSE.vel0 * SENSE.vel0;
-    return { x: [tx + rho * sn, tz + rho * cs, 0, 0], t,
-             P: [sn * sn * r2 + a * a * b2, sn * cs * r2 + a * b * b2, 0, 0,  sn * cs * r2 + a * b * b2, cs * cs * r2 + b * b * b2, 0, 0,  0, 0, v, 0,  0, 0, 0, v] };
-  }
-  function ekfPredict(k, t) {                       // on to time t: x = F x, P = F P F' + Q (state: x, z, vx, vz)
-    const dt = t - k.t;
-    if (dt <= 0) return;
-    const P = k.P, A = new Array(16), B = new Array(16), q = SENSE.qa * SENSE.qa, d2 = dt * dt, q11 = q * d2 * d2 / 4, q12 = q * d2 * dt / 2, q22 = q * d2;
-    k.x = [k.x[0] + k.x[2] * dt, k.x[1] + k.x[3] * dt, k.x[2], k.x[3]];
-    for (let j = 0; j < 4; j++) { A[j] = P[j] + dt * P[8 + j]; A[4 + j] = P[4 + j] + dt * P[12 + j]; A[8 + j] = P[8 + j]; A[12 + j] = P[12 + j]; }
-    for (let i = 0; i < 4; i++) { B[4 * i] = A[4 * i] + dt * A[4 * i + 2]; B[4 * i + 1] = A[4 * i + 1] + dt * A[4 * i + 3]; B[4 * i + 2] = A[4 * i + 2]; B[4 * i + 3] = A[4 * i + 3]; }
-    B[0] += q11; B[5] += q11; B[2] += q12; B[8] += q12; B[7] += q12; B[13] += q12; B[10] += q22; B[15] += q22;
-    k.P = B; k.t = t;
-  }
-  function ekfUpdate(k, tx, tz, rho, beta) {        // take in a range and bearing measured from the tower at (tx, tz)
-    const dx = k.x[0] - tx, dz = k.x[1] - tz, r2 = Math.max(dx * dx + dz * dz, 1e-6), r = Math.sqrt(r2), P = k.P;
-    const h0 = [dx / r, dz / r], h1 = [dz / r2, -dx / r2];                       // the measurement's slope in x and z: range, then bearing
-    const y0 = rho - r, y1 = wrapPi(beta - Math.atan2(dx, dz)), PH = [];
-    for (let i = 0; i < 4; i++) PH.push([P[4 * i] * h0[0] + P[4 * i + 1] * h0[1], P[4 * i] * h1[0] + P[4 * i + 1] * h1[1]]);
-    const s00 = h0[0] * PH[0][0] + h0[1] * PH[1][0] + SENSE.sr * SENSE.sr, s01 = h0[0] * PH[0][1] + h0[1] * PH[1][1];
-    const s10 = h1[0] * PH[0][0] + h1[1] * PH[1][0], s11 = h1[0] * PH[0][1] + h1[1] * PH[1][1] + SENSE.sb * SENSE.sb, det = s00 * s11 - s01 * s10;
-    const K = PH.map(([a, b]) => [(a * s11 - b * s10) / det, (b * s00 - a * s01) / det]);
-    k.x = k.x.map((q, i) => q + K[i][0] * y0 + K[i][1] * y1);
-    const Q = P.slice();
-    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) Q[4 * i + j] -= K[i][0] * (h0[0] * P[j] + h0[1] * P[4 + j]) + K[i][1] * (h1[0] * P[j] + h1[1] * P[4 + j]);
-    for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) Q[4 * i + j] = Q[4 * j + i] = (Q[4 * i + j] + Q[4 * j + i]) / 2;
-    k.P = Q;
-  }
+  const TRK = SCENE.track;                          // the tracker's settings, from robotnav/tracking.py
   function ellipseOf(P) {                           // the position's 95% ellipse: half-axes, and the long one's angle from x toward z
     const a = P[0], b = P[1], d = P[5], mid = (a + d) / 2, dev = Math.sqrt((a - d) * (a - d) / 4 + b * b), l1 = mid + dev, l2 = Math.max(mid - dev, 1e-9), c = Math.sqrt(5.991);
     return [c * Math.sqrt(l1), c * Math.sqrt(l2), Math.abs(b) < 1e-12 ? (a >= d ? 0 : Math.PI / 2) : Math.atan2(l1 - a, b)];
   }
-  function opsTrackNow(k, t) {                      // a track as the map shows it at time t: x, z, the ellipse, confirmed?, which towers feed it
-    const c = { x: k.x, P: k.P, t: k.t };
-    ekfPredict(c, t);
+  function opsTrackShow(k, t) {                     // a track as the map shows it at time t: x, z, the ellipse, confirmed?, which towers fed it lately
+    const [x, P] = TRACKER.predict(k.x, k.P, t - k.t, TRK.qa), inf = ops.tinfo.get(k.id);
     let by = 0;
-    for (const n in k.by) if (t - k.by[n] <= 1.2) by |= 1 << n;
-    return [c.x[0], c.x[1], ...ellipseOf(c.P), k.confirmed ? 1 : 0, by];
+    if (inf) for (const n in inf.by) if (t - inf.by[n] <= 1.2) by |= 1 << n;
+    return [x[0], x[1], ...ellipseOf(P), k.confirmed ? 1 : 0, by, k.id];
   }
-  function opsLook(n, t) {                          // tower n takes a look: each of our movers in its view may be detected
-    const [tr, tc] = airspace.towers[n], tx = toX(tc), tz = toZ(tr);
-    for (const v of ops.vehs) {
+  function opsOwner(id) {                           // the vehicle (index) that gave a track most of its detections; -1 for false alarms
+    const inf = ops.tinfo.get(id);
+    if (!inf) return -1;
+    let best = -1, most = -1;
+    for (const [src, c] of [...inf.votes].sort((p, q) => p[0] - q[0])) if (c > most) { best = src; most = c; }
+    return best;
+  }
+  function opsLook(n, t) {                          // tower n takes a look: each of our movers in its view may be detected, and a false alarm may come up
+    const [tr, tc] = airspace.towers[n], tx = toX(tc), tz = toZ(tr), dets = [], srcs = [];
+    ops.vehs.forEach((v, vi) => {
       const tk = v.task;
-      if (!tk || tk.status !== "RUNNING" || !(v.spd > 0)) continue;
+      if (!tk || tk.status !== "RUNNING" || !(v.spd > 0)) return;
       const rt = v.route, nx = Math.min(v.k + 1, rt.tAt.length - 1), cell = rt.cells[nx];
       const pd = opsPd(n, cell[0], cell[1], v.kind === "uav" ? airspace.alt[Math.floor(rt.voxels[nx] / (R * C))] : H[rt.idx[nx]] + 1);
-      if (!(pd > 0) || ops.rng() >= pd) continue;
-      const dx = v.x - tx, dz = v.z - tz, rho = Math.hypot(dx, dz) + SENSE.sr * gauss(ops.rng), beta = Math.atan2(dx, dz) + SENSE.sb * gauss(ops.rng);
+      if (!(pd > 0) || ops.rng() >= pd) return;
+      const dx = v.x - tx, dz = v.z - tz;
+      dets.push([Math.hypot(dx, dz) + SENSE.sr * gauss(ops.rng), Math.atan2(dx, dz) + SENSE.sb * gauss(ops.rng)]);
+      srcs.push(vi);
       if (++tk.detections === 1) {
         tk.tDetect = t; tk.by = n;
         opsLog(`TWR-${n + 1}`, `detected ${v.id} at ${Math.hypot(dx, dz, v.dy + (v.kind === "uav" ? 0 : 1) - airspace.eyes[n]).toFixed(0)} m (${pctOf(pd)} a look)`, "bad");
         if (tk.maxRisk != null) opsLog(v.id, `${tk.id} is compromised: detected, with a risk limit of ${tk.maxRisk}%`, "bad");
       }
-      let k = v.trk;
-      if (!k) { k = v.trk = ekfStart(tx, tz, rho, beta, t); k.hits = 1; k.by = {}; }
-      else {
-        ekfPredict(k, t); ekfUpdate(k, tx, tz, rho, beta);
-        if (++k.hits === 2) { k.confirmed = true; tk.tracked = true; v.tspans.push([t, null]); opsLog(`TWR-${n + 1}`, `track on ${v.id} confirmed`, "bad"); }
-      }
-      k.last = t; k.by[n] = t; k.lastBy = n; ops.dirty = true;
+    });
+    if (ops.clutter > 0) {                          // false alarms: a Poisson number of them, anywhere in the tower's reach
+      const lim = Math.exp(-ops.clutter);
+      for (let q = ops.rng(); q > lim; q *= ops.rng()) { dets.push([AIRC.sight * Math.sqrt(ops.rng()), 2 * Math.PI * ops.rng() - Math.PI]); srcs.push(-1); }
     }
+    for (let i = dets.length - 1; i > 0; i--) {     // in no particular order: the towers can't tell which is which
+      const j = Math.floor(ops.rng() * (i + 1));
+      [dets[i], dets[j]] = [dets[j], dets[i]]; [srcs[i], srcs[j]] = [srcs[j], srcs[i]];
+    }
+    const meas = dets.map(([rho, beta]) => TRACKER.measure(tx, tz, rho, beta, TRK.sr, TRK.sb));
+    const held = () => new Set(ops.trk.tracks.filter(k => k.confirmed).map(k => k.id)), before = held();
+    const got = ops.trk.look(n, t, meas, tx, tz);
+    got.forEach((id, j) => {
+      let inf = ops.tinfo.get(id);
+      if (!inf) ops.tinfo.set(id, inf = { votes: new Map(), by: {} });
+      inf.votes.set(srcs[j], (inf.votes.get(srcs[j]) || 0) + 1);
+      inf.by[n] = t;
+    });
+    const after = held(), name = id => { const o = opsOwner(id); return o >= 0 ? ops.vehs[o].id : null; };
+    for (const id of before) if (!after.has(id)) {
+      const who = name(id);
+      opsLog(`TWR-${n + 1}`, who ? `track T${id} on ${who} dropped: no detection for ${TRK.drop} s` : `track T${id} dropped (it was false alarms)`);
+    }
+    for (const id of after) if (!before.has(id)) {
+      const who = name(id);
+      if (!who) ops.falseTracks++;
+      opsLog(`TWR-${n + 1}`, who ? `track T${id} confirmed on ${who}` : `track T${id} confirmed, on false alarms`, who ? "bad" : "info");
+    }
+    for (const id of ops.tinfo.keys()) if (!ops.trk.tracks.some(k => k.id === id)) ops.tinfo.delete(id);
+    ops.dirty = true;
   }
   function opsVisual(rt) { if (!rt.tube && rt.found) buildRouteVisual(rt, 0.25, rt.air ? rt.pts : undefined); }
   function opsPaint(rt, sel, show, from) {          // one route's line: ours in blue, an alternative in grey
@@ -6269,7 +6274,7 @@ void main() {
     const x = toX(cell[1]), z = toZ(cell[0]), y = groundH(x, z) + (kind === "uav" ? 0.36 : 0);
     return { id, kind, cell: cell.slice(), x, y, z, dy: y, yaw: MODES.course.theta + Math.PI, yawS: MODES.course.theta + Math.PI, roll: 0, spd: 0, climb: 0, mask: 0,
              status: kind === "uav" ? "LANDED" : "IDLE", task: null, route: null, rt: 0, k: 0, u: 0, dist: 0, sPrev: 0, markS: 0, spans: [], tspans: [],
-             trk: null, trkShow: null, rec: { t: [], x: [], y: [], z: [], yaw: [], spd: [], climb: [], mask: [], st: [], trk: [] } };
+             trkShow: null, rec: { t: [], x: [], y: [], z: [], yaw: [], spd: [], climb: [], mask: [], st: [], trk: [] } };
   }
   function opsPad(from, taken = []) {               // open ground a few metres from the tank, for a drone to stand on (clear of the others' pads)
     let best = null, bestD = Infinity;
@@ -6295,7 +6300,13 @@ void main() {
     Object.assign(ops, { epoch: Date.now(), clock: 0, view: null, viewPlay: false, paused: false, sig: "", dirty: true });
     ops.rng = mulberry(ops.seed != null ? ops.seed : ops.epoch % 4294967296);
     ops.nextLook = airspace.towers.map((_, n) => SENSE.look * (n + 1) / airspace.towers.length);   // the towers take turns
-    while (ops.trkViz.length < 1 + OPS_DRONES) {                  // a track on the map: its 95% ellipse on the ground (filled, with a pale rim) and a cross at its middle
+    Object.assign(ops, { trk: TRACKER.make(TRK), tinfo: new Map(), ftShow: [], frec: { t: [], trk: [] }, falseTracks: 0 });
+    if (ops.clutter == null) ops.clutter = TRK.clutter;
+    opsTrkVizAt(OPS_DRONES);
+    opsNewMission();
+  }
+  function opsTrkVizAt(i) {                         // the i-th track drawn on the map (made when first needed)
+    while (ops.trkViz.length <= i) {                // a track on the map: its 95% ellipse on the ground (filled, with a pale rim) and a cross at its middle
       const N = 48, flat = (n, idx) => { const g = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3)); if (idx) g.setIndex(idx); return g; };
       const fanIdx = [], rimIdx = [];
       for (let i = 0; i < N; i++) { const j = (i + 1) % N; fanIdx.push(N, i, j); rimIdx.push(2 * i, 2 * i + 1, 2 * j, 2 * j, 2 * i + 1, 2 * j + 1); }
@@ -6306,6 +6317,9 @@ void main() {
       [fill, rim, cross].forEach((o, n) => { o.frustumCulled = false; o.renderOrder = 8 + n; });
       scene.add(g); ops.trkViz.push({ g, fill, rim, cross });
     }
+    return ops.trkViz[i];
+  }
+  function opsNewMission() {
     const d = new Date(ops.epoch);
     ops.mission = `M-${String(d.getUTCFullYear()).slice(2)}${p2(d.getUTCMonth() + 1)}${p2(d.getUTCDate())}-${p2(d.getUTCHours())}${p2(d.getUTCMinutes())}`;
     ops.vehs = [opsVeh("UGV-01", "ugv", home)];
@@ -6319,6 +6333,7 @@ void main() {
     if (!opsEnt(ops.sel)) ops.sel = "UAV-01";
     ops.vehs.forEach(opsRecord);
     opsLog("OPERATOR", `Mission ${ops.mission} opened on ${MAP.name}: ${ops.vehs.length} vehicles, ${air.list.length} hostile sensors`);
+    opsLog("OPERATOR", `the sensors' tracker sees ${ops.clutter > 0 ? `a false alarm on about ${pctOf(ops.clutter)} of looks` : "no false alarms"}`);
     opsBuildEnts(); snap = true; airShow(); opsLayers();
   }
   const opsEnts = () => ops.vehs.concat(air.list.map((tw, n) => ({ id: `TWR-${n + 1}`, kind: "tower", n, tw, cell: [tw.r, tw.c] })));
@@ -6439,16 +6454,35 @@ void main() {
       if (d < ops.sep.d) Object.assign(ops.sep, { d, a: up[a].id, b: up[b].id, t: ops.clock });
       if (d < OPS_SEP - 0.5 && !ops.sep.warned) { ops.sep.warned = true; opsLog(up[a].id, `within ${d.toFixed(1)} m of ${up[b].id}`, "bad"); }
     }
-    for (let n = 0; n < ops.nextLook.length; n++) while (ops.nextLook[n] <= ops.clock) { opsLook(n, ops.nextLook[n]); ops.nextLook[n] += SENSE.look; }
-    for (const v of ops.vehs) {
-      const k = v.trk;
-      if (k && ops.clock - k.last > SENSE.drop) {   // nothing for too long: the track is dropped
-        if (k.confirmed) { v.tspans[v.tspans.length - 1][1] = ops.clock; opsLog(`TWR-${k.lastBy + 1}`, `track on ${v.id} dropped: no detection for ${SENSE.drop} s`); }
-        v.trk = null; ops.dirty = true;
-      }
-      v.trkShow = v.trk ? opsTrackNow(v.trk, ops.clock) : null;
-      opsRecord(v);
+    for (;;) {                                      // the towers' looks up to now, in time order (the tracker takes them so)
+      let n = -1;
+      for (let i = 0; i < ops.nextLook.length; i++) if (ops.nextLook[i] <= ops.clock && (n < 0 || ops.nextLook[i] < ops.nextLook[n])) n = i;
+      if (n < 0) break;
+      opsLook(n, ops.nextLook[n]); ops.nextLook[n] += SENSE.look;
     }
+    const own = ops.vehs.map(() => null), extra = [];   // each vehicle's latest confirmed track; the rest (false alarms, a second track on one vehicle)
+    for (const k of ops.trk.tracks) {
+      if (!k.confirmed || ops.clock - k.last > TRK.drop) continue;
+      const o = opsOwner(k.id);
+      if (o < 0) extra.push(opsTrackShow(k, ops.clock));
+      else if (!own[o] || k.last > own[o].last) { if (own[o]) extra.push(opsTrackShow(own[o], ops.clock)); own[o] = k; }
+      else extra.push(opsTrackShow(k, ops.clock));
+    }
+    ops.vehs.forEach((v, vi) => {
+      const had = !!v.trkShow;
+      v.trkShow = own[vi] ? opsTrackShow(own[vi], ops.clock) : null;
+      if (v.trkShow && !had) { v.tspans.push([ops.clock, null]); if (v.task) v.task.tracked = true; }
+      else if (!v.trkShow && had && v.tspans.length) v.tspans[v.tspans.length - 1][1] = ops.clock;
+      opsRecord(v);
+    });
+    ops.ftShow = extra; ops.frec.t.push(ops.clock); ops.frec.trk.push(extra);
+  }
+  function opsExtraAt(t) {                          // the towers' other tracks as they were at mission time t
+    const T = ops.frec.t;
+    let lo = 0, hi = T.length - 1;
+    if (hi < 0 || t < T[0]) return [];
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (T[mid] <= t) lo = mid; else hi = mid; }
+    return ops.frec.trk[T[hi] <= t ? hi : lo];
   }
 
   // -- tasking: destination, limits, three plans, approve
@@ -6773,8 +6807,10 @@ void main() {
       tw.lensM.color.setRGB(1, on ? 0.12 : 0.32, on ? 0.08 : 0.2);
       if (on !== tw.watching) { tw.watching = on; tw.tag.set(on ? "TRACKING" : "", on ? "hostile" : ""); }
     });
-    st.forEach((s, k) => {                          // where the towers think each vehicle is: the track's 95% ellipse, draped on the ground
-      const q = ops.trkViz[k], tr = s.trk;
+    const shows = st.map(s => s.trk).concat(isLive ? ops.ftShow : opsExtraAt(now));
+    for (let k = shows.length; k < ops.trkViz.length; k++) ops.trkViz[k].g.visible = false;
+    shows.forEach((tr, k) => {                      // where the towers think there is something: each confirmed track's 95% ellipse, draped on the ground
+      const q = opsTrkVizAt(k);
       q.g.visible = !!tr;
       if (!tr) return;
       const [ex, ez, a, b, ang] = tr, fp = q.fill.geometry.attributes.position, rp = q.rim.geometry.attributes.position, cp = q.cross.geometry.attributes.position;
@@ -7208,7 +7244,7 @@ td small{display:block;color:#6b7178;font-size:11px}.n{white-space:nowrap}.DONE_
 footer{margin-top:28px;color:#6b7178;font-size:11px}@media(max-width:640px){.tiles{grid-template-columns:repeat(2,1fr)}.fig{grid-template-columns:1fr}main{padding:22px 16px 32px}.scroll{overflow-x:auto}}@media print{main{padding:0}h2{break-after:avoid}tr{break-inside:avoid}}
 </style></head><body><main><div class="eyebrow">After-action report · simulation</div><h1>Mission ${ops.mission}</h1>
 <p class="meta">${esc(MAP.name)} map (${C}×${R} m, seed ${MAP.seed}) · <span class="m">${opsUTC(0, true)}</span> to <span class="m">${opsUTC(end)}</span> · ${ops.vehs.length} vehicles, ${air.list.length} hostile sensors</p>
-<div class="tiles">${tile("Duration", fmtTime(end), "mission time")}${tile("Tasks", `${done} / ${ops.tasks.length}`, `done${failed ? ` · ${failed} failed` : ""}${cancelled ? ` · ${cancelled} cancelled` : ""}`)}${tile("Detections", ops.vehs.reduce((q, v) => q + hitsOf(v), 0), `${ops.vehs.map(v => `${v.id} ${hitsOf(v)}`).join(" · ")} · tracked ${ops.vehs.reduce((q, v) => q + span(v.tspans), 0).toFixed(1)} s`)}${tile("Re-plans", replans, `${ops.blocks.size} roadblock${ops.blocks.size === 1 ? "" : "s"} placed`)}</div>
+<div class="tiles">${tile("Duration", fmtTime(end), "mission time")}${tile("Tasks", `${done} / ${ops.tasks.length}`, `done${failed ? ` · ${failed} failed` : ""}${cancelled ? ` · ${cancelled} cancelled` : ""}`)}${tile("Detections", ops.vehs.reduce((q, v) => q + hitsOf(v), 0), `${ops.vehs.map(v => `${v.id} ${hitsOf(v)}`).join(" · ")} · tracked ${ops.vehs.reduce((q, v) => q + span(v.tspans), 0).toFixed(1)} s`)}${tile("Re-plans", replans, `${ops.blocks.size} roadblock${ops.blocks.size === 1 ? "" : "s"} placed`)}${tile("False tracks", ops.falseTracks, ops.clutter > 0 ? `confirmed on false alarms (about ${pctOf(ops.clutter)} of looks bring one)` : "no false alarms this mission")}</div>
 <h2>Routes taken</h2><div class="fig"><img alt="Map of the routes taken" src="${map.toDataURL("image/png")}"><ul class="key"><li><i style="background:#5cc2ff"></i>Where a vehicle went (dashed: a drone)</li><li><i style="background:#e2ad48"></i>In a watchtower's view (it may be detected)</li><li><i style="background:#ff5a52"></i>While the towers held a track on it</li><li><i style="background:rgba(255,90,82,.35);height:10px;vertical-align:-1px"></i>A watchtower's ${AIRC.sight} m reach</li><li><i style="background:#e2ad48;height:9px;width:9px;vertical-align:-1px"></i>Roadblock</li>
 ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${seenOf(v).toFixed(1)} s in view, ${hitsOf(v)} detection${hitsOf(v) === 1 ? "" : "s"}</li>`).join("")}</ul></div>
 <h2>In view and tracked</h2><img alt="When each vehicle was in a watchtower's view, and when the towers held a track on it" src="${ch.toDataURL("image/png")}"><p class="meta" style="margin-top:6px;font-size:12px">Amber: in a watchtower's view, where each look may detect it. Red: the towers held a confirmed track. A look detects with a probability that falls with range (${pctOf(pdAt(8))} at 8 m, ${pctOf(pdAt(16))} at 16 m, ${pctOf(pdAt(24))} at 24 m).</p>

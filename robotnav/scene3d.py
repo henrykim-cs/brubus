@@ -16,11 +16,13 @@ import numpy as np
 from .airspace import AIR, place_towers
 from .learn import speeds as SP
 from .sensing import SENSE
+from .tracking import page_settings
 from .intro_art import backdrop_svg, logo_uri
 from .terrain import SHORTEST_TIE, Terrain, preset_routes
 
 TEMPLATE = Path(__file__).with_name("viewer3d.html")
 EYES_JS = Path(__file__).with_name("eyes.js")                # the camera mode's camera, models and drive (stage 4b)
+TRACKER_JS = Path(__file__).with_name("tracker.js")          # the towers' tracker (the console)
 CORE_WASM = Path(__file__).with_name("assets") / "robotnav_core.wasm"
 NAMES = {"grassland": "Grassland", "desert": "Desert", "island": "Island"}
 
@@ -35,6 +37,13 @@ def core_wasm() -> str:
 def eyes_js() -> str:
     """robotnav/eyes.js, to ride in the page as the text of a script the page doesn't run itself (its worker does)."""
     text = EYES_JS.read_text()
+    assert "</script" not in text.lower()
+    return text
+
+
+def tracker_js() -> str:
+    """robotnav/tracker.js, to ride in the page as a script of its own (it defines TRACKER)."""
+    text = TRACKER_JS.read_text()
     assert "</script" not in text.lower()
     return text
 
@@ -263,11 +272,12 @@ def write_viewer(maps: list[Terrain], out: str | Path, scenes: list[dict] | None
     Pass `site_url` (where the page will be hosted, ending in "/") to add link-preview tags, so a shared
     link shows the title, a description and social.png from that address.
     """
-    scene = dict(cost=dict(uphill=maps[0].uphill_penalty, cell=maps[0].cell_size, short_tie=SHORTEST_TIE), air=AIR, sense=SENSE,
+    scene = dict(cost=dict(uphill=maps[0].uphill_penalty, cell=maps[0].cell_size, short_tie=SHORTEST_TIE), air=AIR, sense=SENSE, track=page_settings(),
                  ai=ai_scene(), vision=vision_scene(maps), maps=scenes if scenes is not None else [map_scene(t) for t in maps])
     body = (TEMPLATE.read_text().replace("/*__SCENE__*/null", json.dumps(scene, separators=(",", ":")))
             .replace("<!--__BACKDROP__-->", backdrop_svg()).replace("__LOGO_URI__", logo_uri())
-            .replace("__CORE_WASM__", core_wasm()).replace("/*__EYES__*/", eyes_js()))
+            .replace("__CORE_WASM__", core_wasm()).replace("/*__EYES__*/", eyes_js())
+            .replace("/*__TRACKER__*/", tracker_js()))
     head = ["<!doctype html>", '<html lang="en">', '<meta charset="utf-8">',
             f'<meta name="description" content="{escape(DESCRIPTION)}">']
     if site_url:

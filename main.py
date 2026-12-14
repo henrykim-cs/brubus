@@ -460,6 +460,34 @@ def speeds(args) -> None:
               f"{w['learned_uphill']:.1f}{drove}")
 
 
+def tracking(args) -> None:
+    """The towers' tracker: several vehicles, unlabelled detections and false alarms."""
+    import json
+    from robotnav import tracking as T
+
+    card_path = Path(__file__).with_name("robotnav") / "assets" / "tracking.card.json"
+    if args.action == "choose":
+        print("Screening the tracker's settings on the validation missions (about 8 minutes on 2 cores)")
+        card = T.choose()
+        print("chosen:", card["chosen"])
+        if args.out:
+            Path(args.out).write_text(json.dumps(card, indent=1))
+            print(f"saved {args.out}")
+        return
+    card = json.loads(card_path.read_text())
+    if args.action == "test":
+        print("Scoring the chosen settings on the test missions")
+        res = T.test(card["chosen"], card["best_hits"])
+    else:
+        res = card["test"]
+    print(f"Test missions ({len(T.TEST_MAPS)} maps x {T.PER_MAP}): GOSPA (m) against the tracker told whose each "
+          f"detection is, false tracks a minute, detections to the right track")
+    for name in res:
+        cells = "  ".join(f"{float(c):4.2f}: {v['gospa']:5.2f} m {v['false_tracks_per_min']:5.2f}/min {v['right']:4.0%}"
+                          for c, v in res[name].items())
+        print(f"  {name:<10} {cells}")
+
+
 def vision(args) -> None:
     """Stage 4: Bruce knows his map's heights but not its ground, and sees the ground with his camera."""
     from robotnav.learn import vision as V
@@ -773,6 +801,12 @@ def main() -> None:
     vi.add_argument("--audit", type=int, default=2, help="maps per split rendered again (check)")
     vi.add_argument("--out", help="save the numbers as JSON (choose, eval)")
     vi.set_defaults(func=vision)
+
+    tk = sub.add_parser("tracking", help="the towers' tracker: several vehicles, no names on the detections, false alarms")
+    tk.add_argument("action", choices=["show", "test", "choose"],
+                    help="show the card's test numbers, score the test missions again, or choose the settings again")
+    tk.add_argument("--out", help="save what choose found as JSON")
+    tk.set_defaults(func=tracking)
 
     eb = sub.add_parser("explore-bench", help="sensor drives on every preset: time lost, D* Lite vs A* from scratch")
     eb.add_argument("--ranges", type=float, nargs="+", default=[5.0, 10.0, 20.0], help="sensor ranges in metres")

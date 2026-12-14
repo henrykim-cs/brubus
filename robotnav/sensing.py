@@ -22,8 +22,10 @@ A *trial* runs a plan once with the looks left to chance (`trial`), and many tri
 The C++ core runs them on a thread pool (cpp/src/sensing.cpp); tests/test_cpp.py holds its field, its routes and
 its trials to the plain Python here, number for number.
 
-This module is the reference. The viewer (robotnav/viewer3d.html) carries the same arithmetic in JavaScript and takes
-its constants from SENSE here; the browser test compares the two number for number.
+This module is the reference for detection, hazard and trials. The viewer (robotnav/viewer3d.html) carries the same
+arithmetic in JavaScript and takes its constants from SENSE here. The filter below is the console's first tracker,
+which was told whose each detection was; the console now tracks with robotnav/tracking.py (several vehicles, no
+names on the detections, false alarms).
 """
 from __future__ import annotations
 
