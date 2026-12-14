@@ -6,28 +6,33 @@
 <style>
 /* Layout: full-bleed 3D stage filmed by a follow drone. Title + map picker top-left, stage board top-right,
    drone feed + course map bottom-left, telemetry or the route planner along the bottom; on phones the panels stack.
-   One look, an operations console: graphite panels over a dark map, neutral controls with one warm off-white
-   accent, and colour kept for meaning (blue: ours; red: the watchtowers and what they see; green: hidden;
-   amber: caution). Inter for words, JetBrains Mono for numbers so columns line up. */
+   One look, an operations console: obsidian and gunmetal panels over a dark map, neutral controls with one sand
+   accent, and colour kept for meaning (sensor blue-grey: ours; amber, for warnings only: the watchtowers, what they
+   see, what failed; sand: caution, and the controls' accent; olive: hidden). Inter for words, JetBrains Mono for numbers so columns line up.
+   The palette: obsidian #101311, gunmetal #242B25, olive #66745B, sand #B2A16C, steel #C4C9C2,
+   amber #D6A348 (warnings only), sensor #7796A0, white #E5E5E3. */
 :root {
-  --ink: #e6e7e8;
-  --muted: #9a9fa5;
-  --panel: rgba(13, 15, 18, 0.86);
-  --edge: rgba(230, 231, 232, 0.12);
-  --hover: rgba(230, 231, 232, 0.06);
-  --accent: #efe6d2;                                /* the one accent: pressed, primary, focus */
-  --accent-soft: rgba(239, 230, 210, 0.12);
-  --accent-ink: #111316;                            /* text on the accent */
-  --friend: #5cc2ff;                                /* ours: the rover, the drone, the selected route */
-  --friend-fill: #80e0ff;                           /* MIL-STD-2525 friendly fill */
-  --hostile: #ff5a52;                               /* the watchtowers and what they see */
-  --hostile-fill: #ff8080;                          /* MIL-STD-2525 hostile fill */
-  --hidden: #74d39a;                                /* out of every tower's sight */
-  --caution: #e2ad48;                               /* slow ground, roadblocks, a plan that broke */
-  --route: #8f969d;                                 /* routes that aren't selected */
-  --bad: #ff6a5f;                                   /* a message about something that can't be done */
-  --map-bg: #1a1d21;
-  --bg: #0d0f11;
+  --ink: #e5e5e3;
+  --muted: #8d918c;                                 /* steel, dimmed */
+  --panel: rgba(16, 19, 17, 0.88);                  /* obsidian */
+  --panel-2: rgba(36, 43, 37, 0.72);                /* gunmetal: headers and wells inside a panel */
+  --edge: rgba(196, 201, 194, 0.12);                /* steel, faint */
+  --edge-hi: rgba(196, 201, 194, 0.28);
+  --hover: rgba(196, 201, 194, 0.06);
+  --accent: #b2a16c;                                /* sand, the one accent: pressed, primary, focus */
+  --accent-soft: rgba(178, 161, 108, 0.14);
+  --accent-ink: #101311;                            /* text on the accent */
+  --steel: #c4c9c2;
+  --friend: #7796a0;                                /* ours: the rover, the drone, the selected route */
+  --friend-fill: #c4c9c2;                           /* MIL-STD-2525 friendly fill */
+  --hostile: #d6a348;                               /* the watchtowers and what they see */
+  --hostile-fill: #e5e5e3;                          /* MIL-STD-2525 hostile fill */
+  --hidden: #66745b;                                /* out of every tower's sight */
+  --caution: #b2a16c;                               /* slow ground, roadblocks, a plan that broke */
+  --route: #66745b;                                 /* routes that aren't selected */
+  --bad: #d6a348;                                   /* a message about something that can't be done */
+  --map-bg: #242b25;
+  --bg: #101311;
   --f-display: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --f-body: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --f-data: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -55,8 +60,9 @@ body.cine #stage::after {                           /* the cinematic look: a sof
 }
 .board {
   pointer-events: auto; min-width: 0;
-  background: var(--panel); border: 1px solid var(--edge); border-radius: 4px;
-  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  background: var(--panel); border: 1px solid var(--edge); border-radius: 2px;
+  box-shadow: inset 0 1px 0 rgba(196, 201, 194, 0.05), 0 1px 2px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(8px) saturate(0.8); -webkit-backdrop-filter: blur(8px) saturate(0.8);
 }
 
 .title { grid-column: 1 / 3; grid-row: 1; justify-self: start; align-self: start; padding: 12px 16px; max-width: min(31rem, 100%); }
@@ -64,7 +70,7 @@ body.cine #stage::after {                           /* the cinematic look: a sof
 h1 { font-family: var(--f-display); font-weight: 700; font-size: 24px; line-height: 1.05; margin: 5px 0 10px; letter-spacing: -0.015em; text-wrap: balance; }
 .maps { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
 .maps button { display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px; }
-.maps button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-ink); background: var(--accent); }
+.maps button[aria-pressed="true"] { border-color: rgba(178, 161, 108, 0.7); color: var(--ink); background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
 /* the free middle of the screen, above the controls: the sensor drive's panel and the tour's caption */
 .mid { grid-column: 2; grid-row: 2; align-self: end; justify-self: center; width: min(34rem, 100%); min-width: 0;
   display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
@@ -78,7 +84,7 @@ h1 { font-family: var(--f-display); font-weight: 700; font-size: 24px; line-heig
 .sense-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
 .sense-title { display: inline-flex; align-items: center; gap: 8px; font-family: var(--f-display); font-weight: 700; font-size: 11.5px;
   letter-spacing: 0.12em; text-transform: uppercase; color: var(--friend); }
-.sense-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--friend); box-shadow: 0 0 0 3px rgba(92, 194, 255, 0.22); }
+.sense-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--friend); box-shadow: 0 0 0 3px rgba(119, 150, 160, 0.22); }
 .sense-range { display: inline-flex; align-items: center; gap: 4px; font-family: var(--f-body); font-size: 11px; color: var(--muted); }
 .sense-range .chip { padding: 5px 8px; font-size: 12px; }
 .sense-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; font-variant-numeric: tabular-nums; }
@@ -86,14 +92,14 @@ h1 { font-family: var(--f-display); font-weight: 700; font-size: 24px; line-heig
 .sense-msg b { color: var(--ink); font-weight: 600; }
 .sense-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 /* AI mode's panel (it borrows the sensor panel's layout): how far Bruce has learned, and what it buys on this trip */
-.ai-dot { background: var(--accent); box-shadow: 0 0 0 3px rgba(239, 230, 210, 0.2); }
+.ai-dot { background: var(--accent); box-shadow: 0 0 0 3px rgba(229, 229, 227, 0.2); }
 .ai-key { display: inline-flex; align-items: center; gap: 5px; margin-right: 10px; white-space: nowrap; }
 .ai-key i { display: inline-block; width: 14px; height: 3px; border-radius: 1px; background: currentColor; }
 .ai-key i.dashed { background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 7px); }
 .ai-note { margin: 0; font-size: 11px; line-height: 1.45; color: var(--muted); }
 .ai-note b { color: var(--ink); font-weight: 600; }
 @media (max-width: 760px) { #ai .ai-note, #ai .ai-why { display: none; } }   /* on a phone the panel keeps to the essentials */
-.eyes-dot { background: #74d39a; box-shadow: 0 0 0 3px rgba(116, 211, 154, 0.22); }
+.eyes-dot { background: #66745b; box-shadow: 0 0 0 3px rgba(102, 116, 91, 0.22); }
 .eyes-frames { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .eyes-frames figure { margin: 0; display: grid; gap: 3px; min-width: 0; }
 .eyes-frames canvas { display: block; width: 100%; aspect-ratio: 2 / 1; image-rendering: pixelated; border-radius: 3px; background: #000;
@@ -115,7 +121,7 @@ h1 { font-family: var(--f-display); font-weight: 700; font-size: 24px; line-heig
   #eyes .eyes-frames { gap: 6px; } #eyes .eyes-frames figcaption { font-size: 9.5px; letter-spacing: 0.04em; }
 }
 @media (max-width: 380px) { #eyes .eyes-opts { font-size: 0; } }
-#sn-block[aria-pressed="true"] { border-color: var(--caution); color: var(--caution); background: rgba(226, 173, 72, 0.1); }
+#sn-block[aria-pressed="true"] { border-color: var(--caution); color: var(--caution); background: rgba(178, 161, 108, 0.1); }
 /* the frame-rate benchmark (#bench) */
 .bench { box-sizing: border-box; display: grid; gap: 6px; padding: 10px 14px 12px 16px; max-height: min(30rem, 62vh); overflow: auto; }
 .bench-title { font-family: var(--f-display); font-weight: 700; font-size: 11.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
@@ -140,7 +146,7 @@ h1 { font-family: var(--f-display); font-weight: 700; font-size: 24px; line-heig
 .rp-name .swatch { width: 18px; height: 4px; background: var(--friend); }
 .rp-count { font-family: var(--f-data); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .rp-count b { color: var(--ink); font-weight: 600; }
-.rp-split { position: absolute; background: rgba(230, 231, 232, 0.55); }
+.rp-split { position: absolute; background: rgba(229, 229, 227, 0.55); }
 .specs { display: flex; flex-wrap: wrap; gap: 4px 14px; font-family: var(--f-body); font-size: 11.5px; color: var(--muted); }
 .specs b { color: var(--ink); font-weight: 500; font-family: var(--f-data); font-size: 11px; font-variant-numeric: tabular-nums; }
 
@@ -196,8 +202,8 @@ tr[aria-selected="true"] .pos { color: var(--accent); }
 .k-rover { background: var(--friend-fill); border: 1px solid #000; border-radius: 50%; }              /* friendly ground equipment: a circle */
 .k-rover.air { border-radius: 50% 50% 0 0 / 80% 80% 0 0; }                                         /* friendly aircraft: a dome */
 .k-drone { background: var(--ink); clip-path: polygon(50% 100%, 0 0, 100% 0); }                       /* the camera and its view */
-.k-start { border: 1.5px solid var(--accent); border-radius: 50%; }
-.k-finish { background: var(--accent); border-radius: 50%; }
+.k-start { border: 1.5px solid var(--ink); border-radius: 50%; }
+.k-finish { background: var(--ink); border-radius: 50%; }
 .k-tower { background: var(--hostile-fill); border: 1px solid #000; transform: rotate(45deg) scale(0.8); }  /* hostile: a diamond */
 
 .tele, .drawbar { grid-column: 1 / -1; grid-row: 3; }
@@ -206,21 +212,22 @@ tr[aria-selected="true"] .pos { color: var(--accent); }
 /* every control looks the same; the accent marks what's on (pressed) and the one main action (primary) */
 button, .chip {
   font: 600 12px/1 var(--f-body); color: var(--ink); background: transparent; letter-spacing: 0.01em;
-  border: 1px solid var(--edge); border-radius: 3px; padding: 8px 11px; cursor: pointer;
+  border: 1px solid var(--edge); border-radius: 2px; padding: 8px 11px; cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
-button:hover, .chip:hover { border-color: rgba(230, 231, 232, 0.4); background: var(--hover); }
+button:hover, .chip:hover { border-color: var(--edge-hi); background: var(--hover); }
 button:focus-visible, .chip:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button:disabled { opacity: 0.4; cursor: not-allowed; }
 button.primary, button.go { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); min-width: 5.2em; }
-button.primary:hover, button.go:hover { background: #fff8e8; border-color: #fff8e8; }
-.chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-ink); background: var(--accent); }
-.views { display: inline-flex; border: 1px solid var(--edge); border-radius: 3px; overflow: hidden; }
+button.primary:hover, button.go:hover { background: #c4b47f; border-color: #c4b47f; }
+.chip[aria-pressed="true"] { border-color: rgba(178, 161, 108, 0.7); color: var(--ink); background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+.views { display: inline-flex; border: 1px solid var(--edge); border-radius: 2px; overflow: hidden; }
 .views button { border: 0; border-radius: 0; border-left: 1px solid var(--edge); }
 .views button:first-child { border-left: 0; }
 .views button:hover { background: var(--hover); }
-.views button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.views button[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
 .viewrow { display: inline-flex; gap: 6px; align-items: center; }
-.look-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-ink); background: var(--accent); }
+.look-btn[aria-pressed="true"] { border-color: rgba(178, 161, 108, 0.7); color: var(--ink); background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
 .gauges { display: flex; flex-wrap: wrap; gap: 6px 18px; font-variant-numeric: tabular-nums; flex: 1 1 22rem; min-width: 0; }   /* too little room: own line */
 .g { display: grid; gap: 3px; min-width: 4.4rem; }
 .g span { font-family: var(--f-body); font-weight: 600; font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
@@ -347,12 +354,12 @@ input[type=range] { accent-color: var(--accent); width: 84px; }
 .intro-sign { position: relative; opacity: 0; padding: 24px 40px; margin: -24px -40px; --reach: calc(100% + 40px);
   -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--reach) - 2px), transparent calc(var(--reach) + 2px));
   mask-image: linear-gradient(90deg, #000 calc(var(--reach) - 2px), transparent calc(var(--reach) + 2px)); }
-.intro-word { font: 900 var(--word)/0.9 "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif; color: #efe6d2;
+.intro-word { font: 900 var(--word)/0.9 "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif; color: #e5e5e3;
   letter-spacing: 0.015em; margin-right: -0.015em; white-space: nowrap; user-select: none; font-optical-sizing: auto; }
 .intro-logo { display: block; height: var(--logo-h); width: auto; aspect-ratio: 1 / 1; opacity: 0;
   transform-origin: 50% 58%; user-select: none; -webkit-user-drag: none; }
 .intro-skip { position: absolute; left: 0; right: 0; bottom: max(26px, env(safe-area-inset-bottom)); text-align: center;
-  font: 600 10.5px/1 var(--f-body); letter-spacing: 0.18em; text-transform: uppercase; color: rgba(239, 230, 210, 0.38);
+  font: 600 10.5px/1 var(--f-body); letter-spacing: 0.18em; text-transform: uppercase; color: rgba(229, 229, 227, 0.38);
   opacity: 0; transition: opacity 0.6s ease 1.3s; pointer-events: none; }
 .intro.on .intro-sign { animation: sign-on 0.62s forwards; }
 .intro.on .intro-back { animation: back-in 0.7s ease-out forwards; }
@@ -401,7 +408,7 @@ body.ops-on .hud { display: none; }
 .ops-seg { display: inline-flex; border: 1px solid var(--edge); border-radius: 4px; overflow: hidden; }
 .ops-seg button { border: 0; border-radius: 0; border-left: 1px solid var(--edge); }
 .ops-seg button:first-child { border-left: 0; }
-.ops-seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.ops-seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
 .ops-clock { display: flex; align-items: center; gap: 10px; margin-inline: auto; font-family: var(--f-data); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ops-clock output:first-of-type { font-size: 13px; color: var(--ink); }
 .ops-clock output:last-of-type { color: var(--muted); }
@@ -486,7 +493,7 @@ body.ops-on .hud { display: none; }
 .ops-log li.later { opacity: 0.3; }
 /* the command bar */
 .ops-veil { position: fixed; inset: 0; pointer-events: auto; background: rgba(5, 6, 8, 0.55); display: grid; justify-items: center; align-items: start; padding: 12vh 16px 16px; z-index: 30; }
-.ops-pal { width: min(34rem, 100%); background: #14171b; border: 1px solid rgba(230, 231, 232, 0.2); border-radius: 6px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6); overflow: hidden; }
+.ops-pal { width: min(34rem, 100%); background: #101311; border: 1px solid rgba(229, 229, 227, 0.2); border-radius: 6px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.6); overflow: hidden; }
 .ops-pal input { box-sizing: border-box; width: 100%; padding: 13px 14px; font: 14px/1 var(--f-body); color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--edge); outline: 0; }
 .ops-pal ul { list-style: none; margin: 0; padding: 4px; max-height: min(22rem, 50vh); overflow: auto; }
 .ops-pal li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 10px; border-radius: 4px; font-size: 13px; cursor: pointer; }
@@ -866,10 +873,10 @@ const CORE_B64 = "__CORE_WASM__";   // the C++ core as WebAssembly, in base64 (r
   const navHint = coarse ? "Drag to move the map, pinch to zoom." : "Drag to move the map, scroll to zoom.";
   // Colour means something, as in the CSS tokens of the same names: FRIEND is ours (the rover, the drone, the
   // selected route and its dashed comparison), HOSTILE the watchtowers and what they see, CAUTION roadblocks and a
-  // plan that broke; ROUTE greys every other line; ACCENT, the warm off-white of the controls, marks what you are
+  // plan that broke; ROUTE (olive) marks every other line; ACCENT (white) marks what you are
   // placing or drawing. The *_FILL colours are MIL-STD-2525's fills for friendly and hostile symbols.
-  const FRIEND = "#5cc2ff", FRIEND_FILL = "#80e0ff", HOSTILE = "#ff5a52", HOSTILE_FILL = "#ff8080",
-        CAUTION = "#e2ad48", ROUTE = "#8f969d", ACCENT = "#efe6d2", BAD = "#ff5a52";
+  const FRIEND = "#7796a0", FRIEND_FILL = "#c4c9c2", HOSTILE = "#d6a348", HOSTILE_FILL = "#e5e5e3",
+        CAUTION = "#b2a16c", ROUTE = "#66745b", ACCENT = "#e5e5e3", BAD = "#d6a348";
   const COST = SCENE.cost, RADIAL = 6;
   const PLANNERS = [{ key: "astar", name: "A*" }, { key: "dijkstra", name: "Dijkstra" }, { key: "wastar", name: "Weighted A*" },
     { key: "greedy", name: "Greedy" }, { key: "bfs", name: "BFS" },
@@ -925,21 +932,32 @@ const CORE_B64 = "__CORE_WASM__";   // the C++ core as WebAssembly, in base64 (r
   };
   // The console's dark map: every scenery colour keeps its hue but loses most of its saturation and some brightness,
   // the sky turns graphite and the sun neutral, so colour is left for what means something.
-  const GRAPHITE = { zen: "#090b0e", top: "#0d1014", mid: "#11151a", low: "#161b21", hor: "#1b2128", void: "#0d1013",
-                     glow: "#20252a", cloud: "#181c21", shade: "#121519" };
-  function muteHex(s, sat = 0.42, val = 0.78) {
+  // The sky runs from obsidian at the zenith to a gunmetal haze at the horizon, with a faint olive cast.
+  const GRAPHITE = { zen: "#0b0d0c", top: "#0f1210", mid: "#131714", low: "#181d19", hor: "#1e241f", void: "#0e110f",
+                     glow: "#272d26", cloud: "#191e1a", shade: "#111412" };
+  const OLIVE_TINT = new THREE.Color("#66745b");
+  function muteHex(s, sat = 0.42, val = 0.78, tint = 0) {   // tint: how far toward olive (the console's dark map)
     const c = new THREE.Color(s), hsl = c.getHSL({});
-    return "#" + c.setHSL(hsl.h, hsl.s * sat, hsl.l * val).getHexString();
+    c.setHSL(hsl.h, hsl.s * sat, hsl.l * val);
+    if (tint) { const l = c.getHSL({}).l; c.lerp(OLIVE_TINT, tint); const h2 = c.getHSL({}); c.setHSL(h2.h, h2.s, l); }
+    return "#" + c.getHexString();
+  }
+  function knee(s) {                                // light ground (dune sand) rolls off above 40% lightness, so it
+    const c = new THREE.Color(s), hsl = c.getHSL({});   // doesn't glare from above next to the darker maps
+    if (hsl.l > 0.4) c.setHSL(hsl.h, hsl.s, 0.4 + (hsl.l - 0.4) * 0.5);
+    return "#" + c.getHexString();
   }
   function muteTheme(T) {
-    for (const k of ["skirt", "steep", "rock", "leaf", "trunk", "marks", "seabed", "wet"]) if (T[k]) T[k] = muteHex(T[k]);
-    T.surf = T.surf.map(pair => pair.map(c => muteHex(c)));
+    for (const k of ["skirt", "steep", "rock", "leaf", "trunk", "marks", "seabed", "wet"]) if (T[k]) T[k] = muteHex(T[k], 0.36, 0.66, 0.18);
+    if (T.skirt) T.skirt = muteHex(T.skirt, 0.5, 0.55);   // the cut face of the model: darker, so the surface leads
+    T.surf = T.surf.map(pair => pair.map(c => knee(muteHex(c, 0.34, 0.64, 0.16))));
     if (T.water) Object.assign(T.water, { shallow: muteHex(T.water.shallow, 0.45, 0.78), deep: muteHex(T.water.deep, 0.5, 0.78),
                                          foam: muteHex(T.water.foam, 0.2, 0.75) });
     if (T.oasis) for (const k of ["trunk", "leaf", "reed", "pad"]) T.oasis[k] = muteHex(T.oasis[k]);
     T.dust.forEach(d => { d.col = muteHex(d.col, 0.4, 0.85); });
     T.sky = Object.assign({}, GRAPHITE);
-    T.sun = ["#f2f0ea", 1.5, T.sun[2]]; T.hemi = ["#8a94a0", "#2a2926", 0.6];
+    T.sun = ["#f1eee4", 1.75, T.sun[2]]; T.hemi = ["#8d9a9e", "#25291f", 0.5];   // a neutral key, a cool sky fill, a dark olive bounce
+    T.rim = ["#9fb3ba", 0.42];                       // the rim: sensor blue-grey, from behind the sun
   }
   // The cinematic look (the Cinematic switch, or "cinematic" in the address) keeps each map's own colours and puts
   // them under a natural sky: a deep blue zenith paling to a warm haze, a low golden sun with long shadows, a blue fill
@@ -1031,6 +1049,7 @@ const CORE_B64 = "__CORE_WASM__";   // the C++ core as WebAssembly, in base64 (r
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;   // a filmic curve in both looks (exposure per look: setLook)
   stage.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xffffff, 90, 230);   // only its near and far are used: the haze takes the sky's colour (below)
@@ -1042,6 +1061,9 @@ const CORE_B64 = "__CORE_WASM__";   // the C++ core as WebAssembly, in base64 (r
   const sun = new THREE.DirectionalLight(0xffffff, 1.2);
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
+  // A rim light: a cool, low back light opposite the sun (no shadows, so it costs one light term per pixel). It picks
+  // out ridgelines, the rover's edges and the trees' silhouettes against the shaded side.
+  const rim = new THREE.DirectionalLight(0xffffff, 0); scene.add(rim, rim.target);
 
   // The sky: a graphite gradient, a faint glow toward the sun and a slow deck of faint cloud, drawn on a dome round
   // the camera. Every fogged material shares the gradient (fog chunks below), so distant ground fades into exactly the
@@ -1210,6 +1232,7 @@ void main() {
   const skyColors = T => Object.fromEntries(Object.entries(T.sky).map(([k, v]) => [k, new THREE.Color(v)]));
   const sunDir = new THREE.Vector3(0, 1, 0);
   const CINE_EXPOSURE = 1.0;                        // the cinematic look's exposure, under its filmic tone curve
+  const CONSOLE_EXPOSURE = 1.2;                     // the console look's: the same curve, so highlights roll off softly
   function applyTheme() {
     const T = THEME, S = skyColors(T);
     for (const k of ["zen", "top", "mid", "low", "hor", "void", "glow"]) SKY_U["uSky" + k[0].toUpperCase() + k.slice(1)].value.copy(S[k]);
@@ -1219,6 +1242,9 @@ void main() {
     leafInside.value.copy(hemi.groundColor).lerp(hemi.color, 0.5).multiplyScalar(T.hemi[2]);   // the sky's light, halfway up
     OVER.uRipple.value = T.ripple == null ? 1 : T.ripple;
     sun.color.copy(lin(T.sun[0])); sun.intensity = T.sun[1];
+    const rimK = T.rim || ["#a9bcd0", 0.3];
+    rim.color.copy(lin(rimK[0])); rim.intensity = rimK[1];
+    rim.position.set(-sunDir.x, 0.45, -sunDir.z).normalize().multiplyScalar(100); rim.target.position.set(0, 0, 0);
     placeSun(0, 0, C * 0.75);
   }
   // The sun's shadow map covers a box round what the camera is looking at: the whole map from afar, a tighter box
@@ -1848,10 +1874,13 @@ float knownAt(vec2 cell) {                           // 1 once the rover has sen
 void groundOverlay(inout vec3 col) {
   vec2 g = vWPos.xz + (uGrid - 1.0) * 0.5;           // grid coordinates: cell (row r, col c) is centred on (c, r)
   if (uCine < 0.5) {                                 // the map's contour lines: a thin one every metre, firmer every 5 m
-    float k = max(contourAt(vWPos.y / uContour.x, 0.9, 0.12) * 0.1, contourAt(vWPos.y / (uContour.x * 5.0), 1.3, 0.3) * 0.22);
+    float k = max(contourAt(vWPos.y / uContour.x, 0.9, 0.12) * 0.07, contourAt(vWPos.y / (uContour.x * 5.0), 1.3, 0.3) * 0.16);
     k *= smoothstep(uContour.y - 0.02, uContour.y + 0.12, vWPos.y);   // none under the sea (nor in the cinematic look)
     col = mix(col, vec3(0.78, 0.77, 0.72), k);
     gEmit += vec3(0.78, 0.77, 0.72) * (k * 0.05);
+    vec2 gq = abs(fract(g / 10.0 + 0.5) - 0.5) * 10.0, gw = max(fwidth(g), vec2(1e-4));   // the 10 m grid, about 1 px
+    float gl = max(1.0 - smoothstep(0.5, 1.5, gq.x / gw.x), 1.0 - smoothstep(0.5, 1.5, gq.y / gw.y)) * (1.0 - smoothstep(0.25, 0.6, max(gw.x, gw.y)));
+    col = mix(col, vec3(0.52, 0.58, 0.6), gl * 0.16);
   }
   if (uSearchP.y > 0.5) {
     vec2 cell = floor(g + 0.5);
@@ -1869,7 +1898,7 @@ void groundOverlay(inout vec3 col) {
       gEmit += vec3(0.85, 0.9, 0.95) * (0.6 + 0.5 * edge);
     } else col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))) * 0.8, uSearchP.w);
   }
-  if (uThreatOn > 0.5) {                             // where the watchtowers see: red even low down, amber only up high
+  if (uThreatOn > 0.5) {                             // where the watchtowers see: amber even low down, sand only up high
     vec2 i0 = floor(g), w = g - i0;
     float a = threatAt(i0), b = threatAt(i0 + vec2(1.0, 0.0)), c = threatAt(i0 + vec2(0.0, 1.0)), d = threatAt(i0 + vec2(1.0));
     float hi = mix(mix(step(1.5, a), step(1.5, b), w.x), mix(step(1.5, c), step(1.5, d), w.x), w.y);
@@ -1877,9 +1906,9 @@ void groundOverlay(inout vec3 col) {
     hi = smoothstep(0.25, 0.75, hi); any = smoothstep(0.25, 0.75, any);
     float st = fract((vWPos.x + vWPos.z) * 0.6), sa = fwidth((vWPos.x + vWPos.z) * 0.6);   // hatched, so it reads as a map overlay
     float hatch = smoothstep(0.5 - sa, 0.5 + sa, st) * (1.0 - smoothstep(0.15, 0.4, sa));
-    col = mix(col, vec3(0.55, 0.06, 0.05), hi * (0.24 + 0.14 * hatch));
-    col = mix(col, vec3(0.6, 0.34, 0.07), (any - hi) * (0.12 + 0.08 * hatch));
-    gEmit += vec3(0.3, 0.02, 0.01) * hi * 0.18;
+    col = mix(col, vec3(0.67, 0.36, 0.065), hi * (0.22 + 0.16 * hatch));       // amber #D6A348 (linear)
+    col = mix(col, vec3(0.45, 0.36, 0.15), (any - hi) * (0.12 + 0.1 * hatch));  // sand #B2A16C (linear)
+    gEmit += vec3(0.3, 0.16, 0.03) * hi * 0.12;
   }
   if (uBeliefP.x > 0.5) {                           // camera mode: his map, coloured by what he believes each cell is
     vec2 cell = floor(g + 0.5);
@@ -2020,6 +2049,79 @@ void groundOverlay(inout vec3 col) {
     for (let i = 0; i < n; i++) ao[i] = Math.max(0.4, ao[i]);
     return ao;
   }
+  // ---------------------------------------------------------------- the survey plate under the model
+  // The map stands on a dark plate that runs out to the haze: the console's 10 m grid continues past the map's edges,
+  // a frame 2.5 m out carries a tick at every grid line, and the eastings and northings (metres, as the console's
+  // Grid column gives them: easting is the column, northing the row) are printed along two sides. The plate catches the
+  // model's shadow, so the map sits on something instead of floating. Two draws: the plate and the labels. In the
+  // cinematic look the plate is bare earth and the labels are off; round the island the sea takes its place.
+  const PLATE_STEP = 10;                             // metres between grid lines and labels
+  function groundPlate(group) {
+    const sea = MAP.sea != null, y0 = sea ? MAP.sea + 0.06 : hMin - 3;
+    if (!sea) {
+      const plateMat = new THREE.MeshStandardMaterial({ color: lin(look.cine ? muteHex(THEME.skirt, 0.6, 0.42) : "#0d100e"),
+                                                         roughness: 0.94, metalness: 0 });
+      const PU = { uPlateSize: { value: new THREE.Vector2(C, R) }, uPlateGrid: { value: look.cine ? 0 : 1 } };
+      plateMat.onBeforeCompile = sh => {
+        skyUniforms(sh); Object.assign(sh.uniforms, PU);
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vPlate;")
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vPlate = (modelMatrix * vec4(position, 1.0)).xz;");
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+varying vec2 vPlate;
+uniform vec2 uPlateSize;
+uniform float uPlateGrid;
+float gridLine(float v, float step, float px) {      // 1 on a line every step metres, about px pixels wide
+  float d = abs(fract(v / step + 0.5) - 0.5) * step, w = max(fwidth(v), 1e-4);
+  return 1.0 - smoothstep(0.5 * px, 0.5 * px + 1.0, d / w);
+}`).replace("#include <map_fragment>", `#include <map_fragment>
+  {
+    vec2 g = vPlate + (uPlateSize - 1.0) * 0.5;      // easting, northing (m): cell (r, c) sits at (c, r)
+    vec2 out2 = max(max(-g, g - (uPlateSize - 1.0)), 0.0);
+    float away = length(out2), fade = 1.0 - smoothstep(4.0, 45.0, away);
+    float w = max(fwidth(g.x), fwidth(g.y));
+    float major = max(gridLine(g.x, ${PLATE_STEP.toFixed(1)}, 1.0), gridLine(g.y, ${PLATE_STEP.toFixed(1)}, 1.0));
+    float minor = max(gridLine(g.x, 2.0, 0.8), gridLine(g.y, 2.0, 0.8)) * (1.0 - smoothstep(0.06, 0.25, w));
+    float box = max(max(-g.x, g.x - (uPlateSize.x - 1.0)), max(-g.y, g.y - (uPlateSize.y - 1.0))) - 2.5;   // the frame
+    float frame = 1.0 - smoothstep(0.6, 1.6, abs(box) / max(fwidth(box), 1e-4));
+    float ticks = major * step(0.0, box) * (1.0 - step(1.4, box));                 // ticks just outside the frame
+    vec3 lineCol = vec3(0.075, 0.085, 0.072);       // steel, dimmed to sit under the map
+    float k = (major * 0.4 + minor * 0.12) * fade + (frame * 0.6 + ticks * 0.8) * (1.0 - smoothstep(30.0, 80.0, away));
+    diffuseColor.rgb = mix(diffuseColor.rgb, lineCol, k * uPlateGrid);
+    diffuseColor.rgb *= mix(1.0, 0.55, smoothstep(10.0, 160.0, away));          // darker toward the haze
+  }`);
+      };
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(C * 8, R * 8), plateMat);
+      plate.rotation.x = -Math.PI / 2; plate.position.y = y0; plate.receiveShadow = true; group.add(plate);
+    }
+    if (look.cine) return;
+    // the labels: one atlas, one mesh of flat quads lying on the plate, reading from the south
+    const vals = [];
+    for (let v = 0; v < Math.max(R, C); v += PLATE_STEP) vals.push(v);
+    const cw = 128, ch = 48, cv = document.createElement("canvas");
+    cv.width = cw * vals.length; cv.height = ch;
+    const g = cv.getContext("2d");
+    g.font = "500 34px 'JetBrains Mono', ui-monospace, monospace"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillStyle = "#c4c9c2";
+    vals.forEach((v, k) => g.fillText(String(v).padStart(3, "0"), cw * (k + 0.5), ch / 2 + 2));
+    const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4;
+    const pos = [], uv = [], idx = [], lw = 4.4, lh = lw * ch / cw;
+    const quad = (x, z, k) => {
+      const n = pos.length / 3, u0 = k / vals.length, u1 = (k + 1) / vals.length;
+      pos.push(x - lw / 2, y0 + 0.02, z + lh / 2, x + lw / 2, y0 + 0.02, z + lh / 2, x + lw / 2, y0 + 0.02, z - lh / 2, x - lw / 2, y0 + 0.02, z - lh / 2);
+      uv.push(u0, 0, u1, 0, u1, 1, u0, 1); idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
+    };
+    const south = toZ(R - 1) + 2.5 + 1.4 + lh * 0.8, west = toX(0) - 2.5 - 1.4 - lw * 0.6;
+    vals.forEach((v, k) => { if (v < C) quad(toX(v), south, k); if (v < R) quad(west, toZ(v), k); });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    const labels = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.85, depthWrite: false }));
+    labels.renderOrder = 2; group.add(labels);
+    if (document.fonts && document.fonts.load) document.fonts.load(g.font).then(() => {   // again once the font is in
+      g.clearRect(0, 0, cv.width, ch); vals.forEach((v, k) => g.fillText(String(v).padStart(3, "0"), cw * (k + 0.5), ch / 2 + 2));
+      tex.needsUpdate = true;
+    }, () => 0);
+  }
   let world = null;
   function buildWorld() {
     if (world) { scene.remove(world.group); disposeTree(world.group); if (world.waterEnv) world.waterEnv.dispose(); }
@@ -2068,6 +2170,7 @@ void groundOverlay(inout vec3 col) {
     const skirt = new THREE.BufferGeometry();
     skirt.setAttribute("position", new THREE.Float32BufferAttribute(skirtV, 3)); skirt.computeVertexNormals();
     group.add(new THREE.Mesh(skirt, std(THEME.skirt, { roughness: 1, side: THREE.DoubleSide })));
+    groundPlate(group);
     // water: the island's sea or the desert's ponds, reflecting this map's sky
     let waterEnv = null;
     if (WL.some(w => w === w)) {
@@ -2716,10 +2819,10 @@ void groundOverlay(inout vec3 col) {
     rt.curve.arcLengthDivisions = pts.length * 8;
     rt.len = rt.curve.getLength();
     rt.segs = pts.length * (dense ? 2 : 3);
-    rt.mat = new THREE.MeshStandardMaterial({ color: rt.color, emissive: rt.color, emissiveIntensity: 0.45, roughness: 0.5, transparent: true });
+    rt.mat = new THREE.MeshStandardMaterial({ color: rt.color, emissive: rt.color, emissiveIntensity: 0.3, roughness: 0.55, transparent: true });
     rt.mat.color.convertSRGBToLinear(); rt.mat.emissive.convertSRGBToLinear();     // show the route's true colour
     if (rt.dashed) dashMap(rt.mat, rt.len, 1.4);
-    rt.tube = new THREE.Mesh(new THREE.TubeGeometry(rt.curve, rt.segs, rt.user ? 0.15 : 0.11, RADIAL, false), rt.mat);
+    rt.tube = new THREE.Mesh(new THREE.TubeGeometry(rt.curve, rt.segs, rt.user ? 0.1 : 0.065, RADIAL, false), rt.mat);   // close up: a slim line
     rt.tube.renderOrder = 4.5;                      // above the optional preset lines (4)
     scene.add(rt.tube);
     rt.planMat = new THREE.MeshBasicMaterial({ color: rt.color, transparent: true, depthTest: false, depthWrite: false });
@@ -2830,10 +2933,10 @@ void groundOverlay(inout vec3 col) {
       g.font = head; const w1 = g.measureText(callsign).width;
       g.font = body; const w2 = more ? g.measureText(more).width : 0;
       const w = w1 + (more ? 14 + w2 : 0) + 26;
-      g.fillStyle = "rgba(10, 12, 15, 0.74)"; roundRect(g, x0, cy - 22, Math.min(w, TAG_W - x0 - 4), 44, 6); g.fill();
+      g.fillStyle = "rgba(16, 19, 17, 0.74)"; roundRect(g, x0, cy - 22, Math.min(w, TAG_W - x0 - 4), 44, 6); g.fill();
       g.textBaseline = "middle";
       g.font = head; g.fillStyle = tone === "hostile" ? HOSTILE : "#f1ede4"; g.fillText(callsign, x0 + 13, cy + 1);
-      if (more) { g.font = body; g.fillStyle = tone === "hostile" ? HOSTILE : "#c9ced3"; g.fillText(more, x0 + 13 + w1 + 14, cy + 2); }
+      if (more) { g.font = body; g.fillStyle = tone === "hostile" ? HOSTILE : "#c4c9c2"; g.fillText(more, x0 + 13 + w1 + 14, cy + 2); }
       tex.needsUpdate = true; painted = data + tone;
     };
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, sizeAttenuation: false, transparent: true }));
@@ -2900,7 +3003,7 @@ void groundOverlay(inout vec3 col) {
       const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.95, 6, 1), clothMat);
       cloth.geometry.translate(0.75, 0, 0);
       cloth.position.set(0.03, 2.9, 0); cloth.castShadow = true; g.add(cloth);
-      const lab = finish ? labelSprite("FINISH", ACCENT, "#111316") : labelSprite("START", "rgba(13, 15, 18, 0.88)", ACCENT, 256, ACCENT);
+      const lab = finish ? labelSprite("FINISH", ACCENT, "#101311") : labelSprite("START", "rgba(16, 19, 17, 0.88)", ACCENT, 256, ACCENT);
       lab.position.y = 3.6; g.add(lab);
       placePole(g, cell);
       g.userData.cloth = cloth; g.userData.label = lab;
@@ -2945,10 +3048,10 @@ void groundOverlay(inout vec3 col) {
   function ringTex() {
     const cv = document.createElement("canvas"); cv.width = cv.height = 256;
     const g = cv.getContext("2d");
-    g.strokeStyle = "rgba(92, 194, 255, 0.28)"; g.lineWidth = 24; g.beginPath(); g.arc(128, 128, 102, 0, Math.PI * 2); g.stroke();
-    g.strokeStyle = "rgba(92, 194, 255, 0.95)"; g.lineWidth = 7; g.beginPath(); g.arc(128, 128, 102, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = "rgba(119, 150, 160, 0.28)"; g.lineWidth = 24; g.beginPath(); g.arc(128, 128, 102, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = "rgba(119, 150, 160, 0.95)"; g.lineWidth = 7; g.beginPath(); g.arc(128, 128, 102, 0, Math.PI * 2); g.stroke();
     // heading notch: the canvas bottom maps to the rover's front
-    g.fillStyle = "rgba(92, 194, 255, 0.95)";
+    g.fillStyle = "rgba(119, 150, 160, 0.95)";
     g.beginPath(); g.moveTo(128, 252); g.lineTo(106, 218); g.lineTo(150, 218); g.closePath(); g.fill();
     const t = new THREE.CanvasTexture(cv); t.encoding = THREE.sRGBEncoding; return t;
   }
@@ -3049,10 +3152,26 @@ void groundOverlay(inout vec3 col) {
   }
   function buildRover() {
     const g = new THREE.Group();
-    // Everything is matte black paint except the spikes, which are polished steel. Both are physically based.
-    const paint = new THREE.MeshStandardMaterial({ color: lin("#202020"), roughness: 0.84, metalness: 0, envMapIntensity: 0.55 }),
-          deep = new THREE.MeshStandardMaterial({ color: lin("#060606"), roughness: 0.95, metalness: 0 }),    // inside the slits
-          steel = new THREE.MeshStandardMaterial({ color: lin("#d9dde2"), roughness: 0.17, metalness: 1, envMapIntensity: 1.15 });
+    // Everything is a dark olive-gunmetal paint except the spikes, which are brushed steel. Both are physically based.
+    // The paint varies a little over the hull (roughness and tone, from the noise texture in the hull's own space), the
+    // way a field-worn finish does: worn sheen on the edges people touch, flatter where dust settles.
+    const paint = new THREE.MeshStandardMaterial({ color: lin("#2a3029"), roughness: 0.66, metalness: 0.05, envMapIntensity: 0.75 }),
+          deep = new THREE.MeshStandardMaterial({ color: lin("#070807"), roughness: 0.95, metalness: 0 }),    // inside the slits
+          steel = new THREE.MeshStandardMaterial({ color: lin("#b9bdb8"), roughness: 0.3, metalness: 1, envMapIntensity: 1.0 });
+    const wearU = { uWear: { value: noiseTex() } };
+    paint.onBeforeCompile = sh => {
+      skyUniforms(sh); Object.assign(sh.uniforms, wearU);
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vHull;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vHull = position;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vHull;\nuniform sampler2D uWear;")
+        .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+  {
+    vec3 q = vHull * 3.1;                            // three projections of the noise, blended by nothing: cheap and seamless enough
+    float n = (texture2D(uWear, q.xy).r + texture2D(uWear, q.yz + 0.31).g + texture2D(uWear, q.zx + 0.67).r) / 3.0;
+    roughnessFactor = clamp(roughnessFactor * mix(0.78, 1.22, n), 0.3, 1.0);
+    diffuseColor.rgb *= mix(0.86, 1.12, n);
+  }`);
+    };
     const add = (geo, mat, parent) => { const m = new THREE.Mesh(geo, mat || paint); m.castShadow = true; (parent || g).add(m); return m; };
     const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
     const rnd = (() => { let a = 90417; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
@@ -3416,8 +3535,8 @@ void groundOverlay(inout vec3 col) {
     if (air.on && airspace) {                       // watchtowers: their reach, and a hostile sensor's symbol where each stands
       for (const [r, c] of airspace.towers) {
         const x = (c + 0.5) * MMS / C, y = (r + 0.5) * MMS / R;
-        g.beginPath(); g.arc(x, y, AIRC.sight * MMS / C, 0, Math.PI * 2); g.fillStyle = "rgba(255, 90, 82, 0.1)"; g.fill();
-        g.lineWidth = 1; g.strokeStyle = "rgba(255, 90, 82, 0.65)"; g.stroke();
+        g.beginPath(); g.arc(x, y, AIRC.sight * MMS / C, 0, Math.PI * 2); g.fillStyle = "rgba(214, 163, 72, 0.1)"; g.fill();
+        g.lineWidth = 1; g.strokeStyle = "rgba(214, 163, 72, 0.65)"; g.stroke();
       }
       for (const [r, c] of airspace.towers) drawSymbol(g, "tower", (c + 0.5) * MMS / C, (r + 0.5) * MMS / R, 15);
     }
@@ -3439,7 +3558,7 @@ void groundOverlay(inout vec3 col) {
     const [rx, ry] = toMap(Pw.x, Pw.z), [dx, dy] = toMap(camera.position.x, camera.position.z);
     if (dx > -4 && dx < MMS + 4 && dy > -4 && dy < MMS + 4 && Math.hypot(dx - rx, dy - ry) > 3) {   // the camera and where it looks
       const a = Math.atan2(controls.target.z - camera.position.z, controls.target.x - camera.position.x);
-      g.fillStyle = "rgba(239, 230, 210, 0.14)";
+      g.fillStyle = "rgba(229, 229, 227, 0.14)";
       g.beginPath(); g.moveTo(dx, dy); g.arc(dx, dy, 22, a - 0.42, a + 0.42); g.closePath(); g.fill();
       g.fillStyle = ACCENT;
       g.beginPath(); g.moveTo(dx + Math.cos(a) * 5, dy + Math.sin(a) * 5);
@@ -4047,7 +4166,7 @@ void groundOverlay(inout vec3 col) {
     }
     const socket = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.135, 0.09, 20), trim);
     socket.rotation.x = Math.PI / 2; socket.position.set(0, 0.0, 0.405); body.add(socket);
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.075, 18, 12), new THREE.MeshBasicMaterial({ color: lin("#8fd6ff") }));
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.075, 18, 12), new THREE.MeshBasicMaterial({ color: lin("#7796a0") }));
     eye.position.set(0, 0, 0.445); body.add(eye);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x2f9dff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     glow.scale.set(0.95, 0.95, 1); glow.position.set(0, 0, 0.5); body.add(glow);
@@ -4061,7 +4180,7 @@ void groundOverlay(inout vec3 col) {
     return { group: g, body, rotors, glow, tag };
   }
   air.drone = buildAirDrone();
-  const sightMat = new THREE.MeshBasicMaterial({ color: lin("#ff2b1a"), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+  const sightMat = new THREE.MeshBasicMaterial({ color: lin("#d6a348"), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
   function buildTowers() {                          // a steel watchtower on each tower cell, its searchlight at eye height, its reach on the ground
     if (air.towers) { scene.remove(air.towers); disposeTree(air.towers); }
     const g = new THREE.Group(), steel = std("#2c2622", { roughness: 0.7, metalness: 0.4 }), hutM = std("#3d332b", { roughness: 0.85 }), roofM = std("#231f1d", { roughness: 0.8 });
@@ -4081,10 +4200,10 @@ void groundOverlay(inout vec3 col) {
       const roof = new THREE.Mesh(new THREE.ConeGeometry(1.08, 0.5, 4), roofM); roof.position.y = 5.65; roof.rotation.y = Math.PI / 4; t.add(roof);
       const head = new THREE.Group(); head.position.y = AIRC.eye; t.add(head);
       const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.21, 0.36, 12), steel); lamp.rotation.x = Math.PI / 2; head.add(lamp);
-      const lensM = new THREE.MeshBasicMaterial({ color: lin("#ff6a4a") });
+      const lensM = new THREE.MeshBasicMaterial({ color: lin("#d6a348") });
       const lens = new THREE.Mesh(new THREE.CircleGeometry(0.16, 16), lensM); lens.position.z = 0.19; head.add(lens);
       const beamGeo = new THREE.ConeGeometry(2.6, 13, 24, 1, true); beamGeo.rotateX(-Math.PI / 2); beamGeo.translate(0, 0, 6.5);   // apex at the lamp
-      const beamM = new THREE.MeshBasicMaterial({ color: lin("#ff3b2b"), transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const beamM = new THREE.MeshBasicMaterial({ color: lin("#d6a348"), transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
       head.add(new THREE.Mesh(beamGeo, beamM));
       t.traverse(o => { if (o.isMesh && o.material !== beamM && o.material !== lensM) { o.castShadow = true; o.receiveShadow = true; } });
       const eyeY = airspace.eyes[n];
@@ -4199,7 +4318,7 @@ void main() {
   const GLAB = [...document.querySelectorAll("#tele .g > span")];   // the gauges' labels (not the numbers inside them)
   const GROUND_LABELS = GLAB.map(e => e.textContent), AIR_LABELS = ["Route", "Time", "Flown", "Height", "Climb", "Sight"];
   const NOTE_GROUND = document.querySelector("#board .note").textContent;
-  const NOTE_AIR = "Flight time at 5 m/s. Seen: seconds inside a watchtower's line of sight. The stealth route pays 10 s for every second seen, so it hides behind hills when it can. On the ground: red, the towers see even a low flight; amber, flying low hides you.";
+  const NOTE_AIR = "Flight time at 5 m/s. Seen: seconds inside a watchtower's line of sight. The stealth route pays 10 s for every second seen, so it hides behind hills when it can. On the ground: amber, the towers see even a low flight; sand, flying low hides you.";
   function setAir(on, keepView) {
     if (on === air.on) return;
     if (on && ai.on) setAi(false, true);
@@ -4279,7 +4398,7 @@ void main() {
   // more than he thinks, and side slopes and rough ground slow him. His built-in model (the planners' drive time) knows
   // none of it; he learned it from noisy logs of his own driving on 360 training maps, none of them these three, and the
   // page carries his network after 10, 30, 100 and 300 trips. AI mode plans each trip three ways: with what he learned
-  // (blue), with his built-in model (amber), and with the true speeds he can't see (dashed: the quickest route there is).
+  // (sensor blue-grey), with his built-in model (sand), and with the true speeds he can't see (dashed: the quickest route there is).
   // The board's times are what each route really takes, and the rover drives at the true speeds. His inputs, the network
   // and the true times are a 1:1 port of robotnav.learn.speeds (the same arithmetic in the same order), so the routes
   // and times match Python's to the last digit.
@@ -4451,7 +4570,7 @@ void main() {
   const EYE_ROW = { net: "Camera + network", pixel: "Camera + classic ML", colour: "Camera + colour only", truth: "Camera, perfect labels" };
   const EYE_CAP = { net: "What the network sees", pixel: "What classic ML sees", colour: "What colour alone sees", truth: "Perfect labels" };
   const EYE_HASH = { net: "network", pixel: "classic", colour: "colour", truth: "perfect" };
-  const KNOWN_COL = "#74d39a", EYES_PACE = 0.35;      // the drive that knows the ground; playback in camera mode (8× → 2.8×)
+  const KNOWN_COL = "#66745b", EYES_PACE = 0.35;      // the drive that knows the ground; playback in camera mode (8× → 2.8×)
   const eyes = { on: false, eye: "net", truth: false, obs: true, turnPick: null, rulePick: null, lensPick: null, guessPick: null, fillPick: null, core: null, scene: null, sceneOf: null, worker: undefined, workerMap: "",
                  id: 0, live: null, dirty: false, built: 0, tex: null, cv: null, img: null, texMap: null, texOf: null, texK: -1,
                  texTruth: false, k: 0, line: null, lineOf: null, linePl: null, shown: undefined, shownTruth: false, hudT: 1, note: "",
@@ -4614,7 +4733,7 @@ void main() {
     return `With his camera: <b>${fmtTime(L.cost)}</b>${vsNone}; the quickest there is takes ${fmtTime(Q.cost)}.`;
   }
   const NOTE_EYES = "Time is what each drive really takes. Bruce knows the heights, not the ground: with the camera he sees it as he goes, with no camera he learns it only by driving over it, and Knows the ground has it from the start. Each finds obstacles with his 5 m sensor (the camera spots them further off too) and re-plans with D* Lite. The quickest (dashed) is A* with everything known.";
-  const MARK_COL = [255, 90, 82], MARK_SURE = [150, 44, 38];   // an obstacle his camera spotted: to check; confirmed
+  const MARK_COL = [214, 163, 72], MARK_SURE = [120, 88, 34];   // an obstacle his camera spotted: to check; confirmed
   function eyesPaint(rt, k) {                        // his map as it stood after step k (or the truth): on the ground and the mini-map
     if (eyes.texMap !== MAP) {
       if (eyes.tex) eyes.tex.dispose();
@@ -4764,7 +4883,7 @@ void main() {
       + (rt.fill ? " Ground he hasn't seen a network fills in, reading his whole map so far: the ground he has seen and what the heights say."
         : rt.guess ? (eyesGuess() ? " Ground he hasn't seen he guesses from the heights round it."
         : " The heights say nothing of where the tall grass lies, so ground he hasn't seen he prices by how common each kind is.") : "");
-    else if (finds && spotted) html = `Coloured: the ground he has seen; dimmed: not seen yet. Red: obstacles his camera spotted, which he steers round; dark red once his 5 m sensor finds one there (${there} so far), gone if it isn't (${gone}). Dashed: his plan.${band}${tinted}${waiting ? " <b>Looking…</b>" : ""}`;
+    else if (finds && spotted) html = `Coloured: the ground he has seen; dimmed: not seen yet. Amber: obstacles his camera spotted, which he steers round; dark amber once his 5 m sensor finds one there (${there} so far), gone if it isn't (${gone}). Dashed: his plan.${band}${tinted}${waiting ? " <b>Looking…</b>" : ""}`;
     else html = `Coloured: the ground he has seen, as he believes it to be. Dimmed: not seen yet, priced by the ground round it. Dashed: his plan, which changes as he sees more.${band}${tinted}${waiting ? " <b>Looking…</b>" : ""}`;
     eyesSay(html);
   }
@@ -5489,9 +5608,9 @@ void main() {
         pts = f.stealth.pts;
       } else for (let k = 0; k < p.path.length; k += 2) pts.push(new THREE.Vector3(toX(p.path[k + 1]), hAt(p.path[k], p.path[k + 1]) + 0.35, toZ(p.path[k])));
       // drawn before the raced routes (renderOrder 4 < 4.5 / 5) so those stay on top where lines cross
-      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: focus ? 1 : 0.62, depthWrite: false }); mat.color.convertSRGBToLinear();
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: focus ? 0.92 : 0.62, depthWrite: false }); mat.color.convertSRGBToLinear();
       const curve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
-      for (const [lod, radius] of [["near", focus ? 0.16 : 0.08], ["far", focus ? 0.32 : 0.14]]) {   // thin up close, thicker far away
+      for (const [lod, radius] of [["near", focus ? 0.075 : 0.05], ["far", focus ? 0.32 : 0.14]]) {   // slim up close, thicker far away
         const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, pts.length * 2, radius, RADIAL, false), mat);
         tube.userData.lod = lod; tube.userData.focus = focus; tube.renderOrder = focus ? 4.2 : 4;
         tube.visible = lod === (farView ? "far" : "near");
@@ -5499,7 +5618,7 @@ void main() {
       }
       if (focus) continue;                          // the path being driven: its START and FINISH flags mark the ends
       for (const cell of [p.start, p.goal]) extraGroup.add(groundRing(toX(cell[1]), toZ(cell[0]), 0.75, 1.0, color, 0.7));
-      const lab = labelSprite(`P${i + 1}`, "rgba(13, 15, 18, 0.82)", "#c9ced3", 128, "rgba(143, 150, 157, 0.75)", true);
+      const lab = labelSprite(`P${i + 1}`, "rgba(16, 19, 17, 0.82)", "#c4c9c2", 128, "rgba(102, 116, 91, 0.75)", true);
       lab.position.set(toX(p.start[1]), hAt(p.start[0], p.start[1]) + 1.6, toZ(p.start[0]));
       extraGroup.add(lab);
     }
@@ -5671,8 +5790,7 @@ void main() {
     look.cine = on;
     document.body.classList.toggle("cine", on);
     lookBtn.setAttribute("aria-pressed", String(on));
-    renderer.toneMapping = on ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
-    renderer.toneMappingExposure = on ? CINE_EXPOSURE : 1;
+    renderer.toneMappingExposure = on ? CINE_EXPOSURE : CONSOLE_EXPOSURE;
     OVER.uCine.value = on ? 1 : 0;
     sky.material.uniforms.uSunDisc.value = on ? 1 : 0;
     sky.material.uniforms.uCloudK.value.set(...(on ? [0.46, 0.72, 0.86] : [0.53, 0.78, 0.55]));
@@ -5776,7 +5894,7 @@ void main() {
       ai.trips = AIS.nets[AIS.nets.length - 1].trips;   // all he learned
       setAi(true, true);
       setMode("course");
-      tourSay(`Tour · ${MAP.name} · ◆ AI: what Bruce learned`, `The planners' clock is only Bruce's built-in model (amber). The true speeds are hidden, so he learned them from his own driving logs, ${ai.trips} practice trips on other maps: <b>blue</b> is his route now. Dashed: the quickest there is.`);
+      tourSay(`Tour · ${MAP.name} · ◆ AI: what Bruce learned`, `The planners' clock is only Bruce's built-in model (sand). The true speeds are hidden, so he learned them from his own driving logs, ${ai.trips} practice trips on other maps: <b>blue</b> is his route now. Dashed: the quickest there is.`);
     },
     aiTrue() {                                      // what each route really takes, and what learning did over the whole study
       const L = aiBy("ai-learned"), B = aiBy("ai-builtin"), T = aiBy("ai-true");
@@ -5794,7 +5912,7 @@ void main() {
       EY.panel.hidden = false; eyesSide(true);      // this stop is about what the panel shows: it takes the board's place
       setMode("drone");
       tourSay(`Tour · ${MAP.name} · ◉ Camera: what Bruce sees`, eyesFinds("net")
-        ? `Now Bruce knows the heights but not the ground. A neural network labels every pixel his camera sees (panel): the ground takes its colour on his map, trees and rocks it spots go on as obstacles (red) well before his 5 m sensor reaches them, and D* Lite plans on that map${eyesGuessOn("net") && eyesGuess() ? ", guessing ground he hasn't seen from the heights (tinted)" : ""}.`
+        ? `Now Bruce knows the heights but not the ground. A neural network labels every pixel his camera sees (panel): the ground takes its colour on his map, trees and rocks it spots go on as obstacles (amber) well before his 5 m sensor reaches them, and D* Lite plans on that map${eyesGuessOn("net") && eyesGuess() ? ", guessing ground he hasn't seen from the heights (tinted)" : ""}.`
         : `Now Bruce knows the heights but not the ground. His camera looks the way he is going and a neural network labels every pixel (panel); the ground he has seen takes its colour on his map, and D* Lite plans on that map.`);
     },
     cameraDone() {                                  // how seeing paid: on this trip, and over the study's test trips
@@ -5811,7 +5929,7 @@ void main() {
     air() {
       setAir(true, true);
       setMode("chase");
-      tourSay(`Tour · ${MAP.name} · the air route`, `Now our drone, UAV-01, flies the same trip. The watchtowers (red diamonds) see ${AIRC.sight} m, but not through hills, so the stealth route flies low behind them. A red line: a tower that sees it.`);
+      tourSay(`Tour · ${MAP.name} · the air route`, `Now our drone, UAV-01, flies the same trip. The watchtowers (amber diamonds) see ${AIRC.sight} m, but not through hills, so the stealth route flies low behind them. An amber line: a tower that sees it.`);
     },
     airOverview() {
       setMode("course");
@@ -6311,8 +6429,8 @@ void main() {
       const fanIdx = [], rimIdx = [];
       for (let i = 0; i < N; i++) { const j = (i + 1) % N; fanIdx.push(N, i, j); rimIdx.push(2 * i, 2 * i + 1, 2 * j, 2 * j, 2 * i + 1, 2 * j + 1); }
       const mat = c => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).convertSRGBToLinear(), transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
-      const fill = new THREE.Mesh(flat(N + 1, fanIdx), mat(HOSTILE)), rim = new THREE.Mesh(flat(2 * N, rimIdx), mat("#ffe3df"));
-      const cross = new THREE.LineSegments(flat(4), new THREE.LineBasicMaterial({ color: new THREE.Color("#ffe3df").convertSRGBToLinear(), transparent: true, depthTest: false }));
+      const fill = new THREE.Mesh(flat(N + 1, fanIdx), mat(HOSTILE)), rim = new THREE.Mesh(flat(2 * N, rimIdx), mat("#e5e5e3"));
+      const cross = new THREE.LineSegments(flat(4), new THREE.LineBasicMaterial({ color: new THREE.Color("#e5e5e3").convertSRGBToLinear(), transparent: true, depthTest: false }));
       const g = new THREE.Group(); g.add(fill, rim, cross); g.visible = false;
       [fill, rim, cross].forEach((o, n) => { o.frustumCulled = false; o.renderOrder = 8 + n; });
       scene.add(g); ops.trkViz.push({ g, fill, rim, cross });
@@ -7019,26 +7137,26 @@ void main() {
     const xa = t0 - pad, xb = Math.max(t1, d.arriveBy != null && d.arriveBy < t1 * 1.6 ? d.arriveBy : 0) + pad;
     const top = Math.max(0.05, ...pts.map(q => q.risk), d.maxRisk != null ? Math.min(1, d.maxRisk / 100) : 0, mc ? mc.ci[1] : 0), yb = Math.min(1, Math.ceil(top * 1.15 * 20) / 20);
     const X = t => L + (W - L - Rt) * (t - xa) / (xb - xa), Y = q => T + (Hh - T - B) * (1 - q / yb);
-    g.strokeStyle = "rgba(230, 231, 232, 0.1)"; g.fillStyle = "#9a9fa5"; g.lineWidth = 1;
+    g.strokeStyle = "rgba(229, 229, 227, 0.1)"; g.fillStyle = "#8d918c"; g.lineWidth = 1;
     for (const q of [0, yb / 2, yb]) { const y = Math.round(Y(q)) + 0.5; g.beginPath(); g.moveTo(L, y); g.lineTo(W - Rt, y); g.stroke(); g.textAlign = "right"; g.fillText(pctOf(q), L - 5, y); }
     g.textAlign = "center"; g.textBaseline = "alphabetic";
     if (pts.length) { g.fillText(`${t0.toFixed(0)} s`, X(t0), Hh - 4); if (t1 - t0 > (xb - xa) * 0.2) g.fillText(`${t1.toFixed(0)} s`, X(t1), Hh - 4); }
-    if (d.maxRisk != null && d.maxRisk / 100 < yb) { g.fillStyle = "rgba(255, 90, 82, 0.1)"; g.fillRect(L, T, W - L - Rt, Y(d.maxRisk / 100) - T); }
-    if (d.arriveBy != null && d.arriveBy < xb) { g.fillStyle = "rgba(255, 90, 82, 0.1)"; g.fillRect(X(Math.max(xa, d.arriveBy)), T, W - Rt - X(Math.max(xa, d.arriveBy)), Hh - T - B); }
-    g.fillStyle = "#9a9fa5"; g.textAlign = "right"; g.font = `600 9px ${FONT_WORD}`; g.fillText("RISK OF DETECTION ↑   TIME →", W - Rt, 9);
+    if (d.maxRisk != null && d.maxRisk / 100 < yb) { g.fillStyle = "rgba(214, 163, 72, 0.1)"; g.fillRect(L, T, W - L - Rt, Y(d.maxRisk / 100) - T); }
+    if (d.arriveBy != null && d.arriveBy < xb) { g.fillStyle = "rgba(214, 163, 72, 0.1)"; g.fillRect(X(Math.max(xa, d.arriveBy)), T, W - Rt - X(Math.max(xa, d.arriveBy)), Hh - T - B); }
+    g.fillStyle = "#8d918c"; g.textAlign = "right"; g.font = `600 9px ${FONT_WORD}`; g.fillText("RISK OF DETECTION ↑   TIME →", W - Rt, 9);
     if (!pts.length) return;
-    g.strokeStyle = "#8f969d"; g.lineWidth = 1.2; g.beginPath(); pts.forEach((q, n) => (n ? g.lineTo(X(q.cost), Y(q.risk)) : g.moveTo(X(q.cost), Y(q.risk)))); g.stroke();
-    g.fillStyle = "#8f969d"; for (const q of pts) { g.beginPath(); g.arc(X(q.cost), Y(q.risk), 2, 0, 7); g.fill(); }
+    g.strokeStyle = "#66745b"; g.lineWidth = 1.2; g.beginPath(); pts.forEach((q, n) => (n ? g.lineTo(X(q.cost), Y(q.risk)) : g.moveTo(X(q.cost), Y(q.risk)))); g.stroke();
+    g.fillStyle = "#66745b"; for (const q of pts) { g.beginPath(); g.arc(X(q.cost), Y(q.risk), 2, 0, 7); g.fill(); }
     if (mc) {                                       // the trials' answer for the chosen plan: the 95% interval
       const x = Math.round(X(mc.rt.cost)) + 0.5;
-      g.strokeStyle = "#efe6d2"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, Y(mc.ci[0])); g.lineTo(x, Y(mc.ci[1])); g.moveTo(x - 4, Y(mc.ci[0])); g.lineTo(x + 4, Y(mc.ci[0])); g.moveTo(x - 4, Y(mc.ci[1])); g.lineTo(x + 4, Y(mc.ci[1])); g.stroke();
+      g.strokeStyle = "#e5e5e3"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, Y(mc.ci[0])); g.lineTo(x, Y(mc.ci[1])); g.moveTo(x - 4, Y(mc.ci[0])); g.lineTo(x + 4, Y(mc.ci[0])); g.moveTo(x - 4, Y(mc.ci[1])); g.lineTo(x + 4, Y(mc.ci[1])); g.stroke();
     }
     g.font = `700 9.5px ${FONT_WORD}`; g.textAlign = "center";
     d.plans.forEach((p, n) => {
       if (p.same) return;
       const x = X(p.rt.cost), y = Y(p.rt.risk), on = n === d.pick;
-      g.beginPath(); g.arc(x, y, 4.5, 0, 7); g.fillStyle = on ? "#5cc2ff" : "#14171b"; g.fill(); g.lineWidth = 1.6; g.strokeStyle = on ? "#5cc2ff" : "#c9cdd2"; g.stroke();
-      g.fillStyle = on ? "#5cc2ff" : "#c9cdd2"; g.fillText(p.name[0], x + (n === 2 ? -9 : 9), y - (n === 2 ? 6 : 7) + (y < T + 12 ? 18 : 0));
+      g.beginPath(); g.arc(x, y, 4.5, 0, 7); g.fillStyle = on ? "#7796a0" : "#101311"; g.fill(); g.lineWidth = 1.6; g.strokeStyle = on ? "#7796a0" : "#c4c9c2"; g.stroke();
+      g.fillStyle = on ? "#7796a0" : "#c4c9c2"; g.fillText(p.name[0], x + (n === 2 ? -9 : 9), y - (n === 2 ? 6 : 7) + (y < T + 12 ? 18 : 0));
     });
   }
   // -- the trials: the chosen plan flown or driven many times, the towers' looks left to chance. Half the tank's runs
@@ -7142,31 +7260,31 @@ void main() {
     g.font = `500 9.5px ${FONT_NUM}`; g.textBaseline = "alphabetic"; g.textAlign = "center";
     for (let s = 0; s <= TL.max; s += step) {
       const x = Math.round(tlX(s, W)) + 0.5;
-      g.strokeStyle = "rgba(230, 231, 232, 0.08)"; g.beginPath(); g.moveTo(x, 4); g.lineTo(x, axis - 10); g.stroke();
-      if (x < W - 22) { g.fillStyle = "#9a9fa5"; g.fillText(`T+${fmtTime(s)}`, x, axis); }
+      g.strokeStyle = "rgba(229, 229, 227, 0.08)"; g.beginPath(); g.moveTo(x, 4); g.lineTo(x, axis - 10); g.stroke();
+      if (x < W - 22) { g.fillStyle = "#8d918c"; g.fillText(`T+${fmtTime(s)}`, x, axis); }
     }
     g.textAlign = "left"; g.font = `600 9.5px ${FONT_WORD}`;
     ops.vehs.forEach((v, n) => {
       const [y, h] = lanes[n];
-      g.fillStyle = "#9a9fa5"; g.fillText(v.id, 0, y + h - 1.5);
-      g.fillStyle = "rgba(230, 231, 232, 0.07)"; g.fillRect(TL.left, y, W - TL.left - TL.pad, h);
+      g.fillStyle = "#8d918c"; g.fillText(v.id, 0, y + h - 1.5);
+      g.fillStyle = "rgba(229, 229, 227, 0.07)"; g.fillRect(TL.left, y, W - TL.left - TL.pad, h);
       for (const tk of ops.tasks) if (tk.veh === v.id) {
         const a = tlX(tk.tSent, W), b = tlX(tk.tEnd == null ? ops.clock : tk.tEnd, W);
-        g.fillStyle = "rgba(92, 194, 255, 0.34)"; g.fillRect(a, y, Math.max(1.5, b - a), h);
-        if (tk.tEnd != null) { g.fillStyle = tk.status === "DONE_OK" ? "#74d39a" : tk.status === "CANCELED" ? "#e2ad48" : "#ff5a52"; g.fillRect(b - 2, y, 2, h); }
+        g.fillStyle = "rgba(119, 150, 160, 0.34)"; g.fillRect(a, y, Math.max(1.5, b - a), h);
+        if (tk.tEnd != null) { g.fillStyle = tk.status === "DONE_OK" ? "#66745b" : tk.status === "CANCELED" ? "#b2a16c" : "#d6a348"; g.fillRect(b - 2, y, 2, h); }
       }
-      g.fillStyle = "#e2ad48";
+      g.fillStyle = "#b2a16c";
       for (const [a, b] of v.spans) g.fillRect(tlX(a, W), y + h - 2, Math.max(1.5, tlX(b == null ? ops.clock : b, W) - tlX(a, W)), 2);
-      g.fillStyle = "#ff5a52";
+      g.fillStyle = "#d6a348";
       for (const [a, b] of v.tspans) g.fillRect(tlX(a, W), y + h - 5, Math.max(1.5, tlX(b == null ? ops.clock : b, W) - tlX(a, W)), 5);
     });
     for (const e of ops.events) {
-      g.fillStyle = e.sev === "bad" ? "#ff5a52" : e.sev === "warn" ? "#e2ad48" : e.sev === "ok" ? "#74d39a" : "rgba(230, 231, 232, 0.5)";
+      g.fillStyle = e.sev === "bad" ? "#d6a348" : e.sev === "warn" ? "#b2a16c" : e.sev === "ok" ? "#66745b" : "rgba(229, 229, 227, 0.5)";
       g.fillRect(Math.round(tlX(e.t, W)) - 1, 6, 2, e.sev === "info" ? 6 : 9);
     }
     const xn = tlX(ops.clock, W), xv = tlX(now, W);
-    if (ops.view !== null) { g.fillStyle = "rgba(230, 231, 232, 0.3)"; g.fillRect(Math.round(xn), 4, 1, axis - 14); }
-    g.fillStyle = ops.view === null ? "#74d39a" : "#efe6d2"; g.fillRect(Math.round(xv) - 0.5, 2, 1.5, axis - 12);
+    if (ops.view !== null) { g.fillStyle = "rgba(229, 229, 227, 0.3)"; g.fillRect(Math.round(xn), 4, 1, axis - 14); }
+    g.fillStyle = ops.view === null ? "#66745b" : "#e5e5e3"; g.fillRect(Math.round(xv) - 0.5, 2, 1.5, axis - 12);
     g.beginPath(); g.moveTo(xv - 4, 1); g.lineTo(xv + 4.5, 1); g.lineTo(xv + 0.25, 7); g.closePath(); g.fill();
     cv.setAttribute("aria-valuenow", now.toFixed(0)); cv.setAttribute("aria-valuemax", ops.clock.toFixed(0));
   }
@@ -7186,9 +7304,9 @@ void main() {
     const map = document.createElement("canvas"); map.width = S; map.height = Math.round(S * R / C);
     let g = map.getContext("2d");
     g.imageSmoothingEnabled = true; g.drawImage(baseCv, 0, 0, map.width, map.height);
-    g.fillStyle = "rgba(10, 12, 15, 0.25)"; g.fillRect(0, 0, map.width, map.height);
+    g.fillStyle = "rgba(16, 19, 17, 0.25)"; g.fillRect(0, 0, map.width, map.height);
     const px = (x, z) => [(x + (C - 1) / 2 + 0.5) * k, (z + (R - 1) / 2 + 0.5) * k], pc = cell => [(cell[1] + 0.5) * k, (cell[0] + 0.5) * k];
-    for (const tw of air.list) { const [x, y] = pc([tw.r, tw.c]); g.beginPath(); g.arc(x, y, AIRC.sight * k, 0, 7); g.fillStyle = "rgba(255, 90, 82, 0.1)"; g.fill(); g.lineWidth = 1; g.strokeStyle = "rgba(255, 90, 82, 0.7)"; g.stroke(); }
+    for (const tw of air.list) { const [x, y] = pc([tw.r, tw.c]); g.beginPath(); g.arc(x, y, AIRC.sight * k, 0, 7); g.fillStyle = "rgba(214, 163, 72, 0.1)"; g.fill(); g.lineWidth = 1; g.strokeStyle = "rgba(214, 163, 72, 0.7)"; g.stroke(); }
     g.lineCap = g.lineJoin = "round";
     for (const v of ops.vehs) {                     // where each vehicle went: blue, amber in a tower's view, red while tracked
       const r = v.rec;
@@ -7196,14 +7314,14 @@ void main() {
         const [x0, y0] = px(r.x[i - 1], r.z[i - 1]), [x1, y1] = px(r.x[i], r.z[i]);
         if (x0 === x1 && y0 === y1) continue;
         g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1);
-        if (!pass) { g.lineWidth = 5; g.strokeStyle = "rgba(0, 0, 0, 0.55)"; } else { g.lineWidth = 2.4; g.strokeStyle = r.trk[i] && r.trk[i][5] ? "#ff5a52" : r.mask[i] ? "#e2ad48" : "#5cc2ff"; g.setLineDash(v.kind === "uav" ? [6, 4] : []); }
+        if (!pass) { g.lineWidth = 5; g.strokeStyle = "rgba(0, 0, 0, 0.55)"; } else { g.lineWidth = 2.4; g.strokeStyle = r.trk[i] && r.trk[i][5] ? "#d6a348" : r.mask[i] ? "#b2a16c" : "#7796a0"; g.setLineDash(v.kind === "uav" ? [6, 4] : []); }
         g.stroke(); g.setLineDash([]);
       }
     }
-    for (const b of ops.blocks.values()) { const [x, y] = pc(b.cell); g.fillStyle = "#e2ad48"; g.strokeStyle = "#000"; g.lineWidth = 1.5; g.beginPath(); g.rect(x - 4.5, y - 4.5, 9, 9); g.fill(); g.stroke(); }
+    for (const b of ops.blocks.values()) { const [x, y] = pc(b.cell); g.fillStyle = "#b2a16c"; g.strokeStyle = "#000"; g.lineWidth = 1.5; g.beginPath(); g.rect(x - 4.5, y - 4.5, 9, 9); g.fill(); g.stroke(); }
     g.font = "600 11px Helvetica, Arial, sans-serif"; g.textBaseline = "middle";
     const label = (text, x, y) => { g.lineWidth = 3; g.strokeStyle = "rgba(0, 0, 0, 0.8)"; g.strokeText(text, x, y); g.fillStyle = "#fff"; g.fillText(text, x, y); };
-    for (const tk of ops.tasks) { const [x, y] = pc(tk.dest); g.beginPath(); g.arc(x, y, 5, 0, 7); g.lineWidth = 3.5; g.strokeStyle = "rgba(0,0,0,0.7)"; g.stroke(); g.lineWidth = 1.8; g.strokeStyle = "#efe6d2"; g.stroke(); label(tk.id, x + 9, y); }
+    for (const tk of ops.tasks) { const [x, y] = pc(tk.dest); g.beginPath(); g.arc(x, y, 5, 0, 7); g.lineWidth = 3.5; g.strokeStyle = "rgba(0,0,0,0.7)"; g.stroke(); g.lineWidth = 1.8; g.strokeStyle = "#e5e5e3"; g.stroke(); label(tk.id, x + 9, y); }
     air.list.forEach((tw, n) => { const [x, y] = pc([tw.r, tw.c]); drawSymbol(g, "tower", x, y, 20); label(`TWR-${n + 1}`, x + 15, y); });
     for (const v of ops.vehs) { const [x, y] = px(v.x, v.z); drawSymbol(g, v.kind, x, y, 22); label(v.id, x + 19, y); }
     // in view and tracked, over the mission
@@ -7245,7 +7363,7 @@ footer{margin-top:28px;color:#6b7178;font-size:11px}@media(max-width:640px){.til
 </style></head><body><main><div class="eyebrow">After-action report · simulation</div><h1>Mission ${ops.mission}</h1>
 <p class="meta">${esc(MAP.name)} map (${C}×${R} m, seed ${MAP.seed}) · <span class="m">${opsUTC(0, true)}</span> to <span class="m">${opsUTC(end)}</span> · ${ops.vehs.length} vehicles, ${air.list.length} hostile sensors</p>
 <div class="tiles">${tile("Duration", fmtTime(end), "mission time")}${tile("Tasks", `${done} / ${ops.tasks.length}`, `done${failed ? ` · ${failed} failed` : ""}${cancelled ? ` · ${cancelled} cancelled` : ""}`)}${tile("Detections", ops.vehs.reduce((q, v) => q + hitsOf(v), 0), `${ops.vehs.map(v => `${v.id} ${hitsOf(v)}`).join(" · ")} · tracked ${ops.vehs.reduce((q, v) => q + span(v.tspans), 0).toFixed(1)} s`)}${tile("Re-plans", replans, `${ops.blocks.size} roadblock${ops.blocks.size === 1 ? "" : "s"} placed`)}${tile("False tracks", ops.falseTracks, ops.clutter > 0 ? `confirmed on false alarms (about ${pctOf(ops.clutter)} of looks bring one)` : "no false alarms this mission")}</div>
-<h2>Routes taken</h2><div class="fig"><img alt="Map of the routes taken" src="${map.toDataURL("image/png")}"><ul class="key"><li><i style="background:#5cc2ff"></i>Where a vehicle went (dashed: a drone)</li><li><i style="background:#e2ad48"></i>In a watchtower's view (it may be detected)</li><li><i style="background:#ff5a52"></i>While the towers held a track on it</li><li><i style="background:rgba(255,90,82,.35);height:10px;vertical-align:-1px"></i>A watchtower's ${AIRC.sight} m reach</li><li><i style="background:#e2ad48;height:9px;width:9px;vertical-align:-1px"></i>Roadblock</li>
+<h2>Routes taken</h2><div class="fig"><img alt="Map of the routes taken" src="${map.toDataURL("image/png")}"><ul class="key"><li><i style="background:#7796a0"></i>Where a vehicle went (dashed: a drone)</li><li><i style="background:#b2a16c"></i>In a watchtower's view (it may be detected)</li><li><i style="background:#d6a348"></i>While the towers held a track on it</li><li><i style="background:rgba(214,163,72,.35);height:10px;vertical-align:-1px"></i>A watchtower's ${AIRC.sight} m reach</li><li><i style="background:#b2a16c;height:9px;width:9px;vertical-align:-1px"></i>Roadblock</li>
 ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${seenOf(v).toFixed(1)} s in view, ${hitsOf(v)} detection${hitsOf(v) === 1 ? "" : "s"}</li>`).join("")}</ul></div>
 <h2>In view and tracked</h2><img alt="When each vehicle was in a watchtower's view, and when the towers held a track on it" src="${ch.toDataURL("image/png")}"><p class="meta" style="margin-top:6px;font-size:12px">Amber: in a watchtower's view, where each look may detect it. Red: the towers held a confirmed track. A look detects with a probability that falls with range (${pctOf(pdAt(8))} at 8 m, ${pctOf(pdAt(16))} at 16 m, ${pctOf(pdAt(24))} at 24 m).</p>
 <h2>Tasks</h2><div class="scroll">${ops.tasks.length ? `<table><thead><tr><th>ID</th><th>Entity</th><th>To</th><th>Plan</th><th>Limits</th><th>Planned time / risk</th><th>Actual time / detections</th><th>Re-plans</th><th>Outcome</th></tr></thead><tbody>${rows}</tbody></table>` : "<p class=\"meta\">No tasks were sent.</p>"}</div>
@@ -7578,7 +7696,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
 
   // ---------------------------------------------------------------- the drone camera's read-outs (Drone view)
   // Like a drone feed on a helmet display: a compass strip of where the camera looks, with the rover or drone (blue),
-  // the finish (off-white) and the watchtowers (red) at their bearings, and a tape of the camera's height above the
+  // the finish (off-white) and the watchtowers (amber) at their bearings, and a tape of the camera's height above the
   // ground. Thin off-white lines over a dark edge, so they read on bright and dark ground alike.
   const HUDX = { compass: $("hud-compass"), alt: $("hud-alt"), ccv: $("hud-compass-cv"), acv: $("hud-alt-cv") };
   const HUD_INK = "rgba(240, 237, 229, 0.92)", HUD_EDGE = "rgba(0, 0, 0, 0.6)";
@@ -7631,7 +7749,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     g.globalAlpha = 1;
     const box = `${String(Math.round(hdg) % 360).padStart(3, "0")}°`;   // the heading, boxed, over a caret
     g.font = `600 11.5px ${FONT_NUM}`; const bw = g.measureText(box).width + 14;
-    g.fillStyle = "rgba(10, 12, 15, 0.78)"; g.fillRect(cx - bw / 2, 1, bw, 17);
+    g.fillStyle = "rgba(16, 19, 17, 0.78)"; g.fillRect(cx - bw / 2, 1, bw, 17);
     g.lineWidth = 1; g.strokeStyle = HUD_INK; g.strokeRect(cx - bw / 2 + 0.5, 1.5, bw - 1, 16);
     g.fillStyle = HUD_INK; g.textBaseline = "middle"; g.fillText(box, cx, 10);
     g.beginPath(); g.moveTo(cx - 4, 19); g.lineTo(cx + 4, 19); g.lineTo(cx, 24); g.closePath(); g.fill();
@@ -7651,7 +7769,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     }
     a.restore(); a.globalAlpha = 1;
     const val = alt.toFixed(0), vw = 44;            // the reading, boxed, pointing at the tape
-    a.fillStyle = "rgba(10, 12, 15, 0.82)"; a.beginPath(); a.moveTo(tx - 2, cy); a.lineTo(tx - 8, cy - 11); a.lineTo(tx - 8 - vw, cy - 11);
+    a.fillStyle = "rgba(16, 19, 17, 0.82)"; a.beginPath(); a.moveTo(tx - 2, cy); a.lineTo(tx - 8, cy - 11); a.lineTo(tx - 8 - vw, cy - 11);
     a.lineTo(tx - 8 - vw, cy + 11); a.lineTo(tx - 8, cy + 11); a.closePath(); a.fill();
     a.lineWidth = 1; a.strokeStyle = HUD_INK; a.stroke();
     a.font = `600 12.5px ${FONT_NUM}`; a.fillStyle = HUD_INK; a.textAlign = "center"; a.fillText(val, tx - 8 - vw / 2, cy + 0.5);

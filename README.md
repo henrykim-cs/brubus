@@ -377,7 +377,7 @@ same cells, the same work at every step, the same plans and the same cells sense
 
 ## The air route: a drone that stays out of sight
 
-![Air mode on the grassland, seen from in front of the drone: UAV-01, tagged with its friendly-aircraft symbol, flies the direct route (dashed) inside a watchtower's red sight dome; a red sight line joins them, the telemetry reads Seen, and the hatched ground shows where the towers see even a low flight](docs/air.png)
+![Air mode on the grassland's path P15, from the drone camera: UAV-01, tagged with its friendly-aircraft symbol, flies the stealth route through the trees, hidden from every watchtower; the ground the towers see even on a low flight is hatched amber, and the board puts the stealth flight at 0:35 and 0.0 s seen against the direct flight's 0:21 and 13.6 s seen](docs/air.png)
 
 Press **✈ Air** (next to the map buttons) and the trip is flown instead: our drone, UAV-01, matte black
 with four rotors and a blue eye, takes off at the start and lands at the finish. Four watchtowers
@@ -407,7 +407,7 @@ headless browser on every map.
 
 ## The operator console
 
-![The operator console on the grassland: the entity list (a tank, three drones, four towers) and the tasks on the left, the tank UGV-01 selected on the right, in view of a tower after a re-plan, the map with the towers' sight domes in the middle, and the timeline with a lane per vehicle and the event log along the bottom](docs/console.png)
+![The operator console on the grassland: the entity list (a tank, three drones, four towers) and the tasks on the left, the drone UAV-01 selected on the right, the map in the middle on its survey plate with the 10 m grid and its eastings and northings, the towers' sight domes and hatched coverage in amber, and the timeline with a lane per vehicle and the event log along the bottom](docs/console.png)
 
 Press **▣ Console** (next to the map buttons, or add `#ops` to the address) and the map is run as a
 mission. Our four vehicles, the tank UGV-01 and the drones UAV-01 to UAV-03, and the hostile watchtowers become
@@ -1647,7 +1647,7 @@ they read as steel on every map.
 | Desert | dune field: gentle windward slopes, steep slip faces, three oases | firm sand 1.0, soft sand 2.4, rocky ground 1.3, oasis grass 1.0 | cacti, sandstone boulders, oasis ponds and palms |
 | Island | ragged coast, beach, central peak | grass 1.0, sand 1.6, jungle 2.0 | palm trees, rocks, the sea |
 
-![The viewer on the desert map, in the drone view: the tank, tagged UGV-01, drives its quickest route (blue) past an oasis of palms, with the compass strip and altitude tape on screen and the planners ranked on the stage board](docs/screenshot.png)
+![The viewer on the desert map, in the drone view: the tank, tagged UGV-01, drives its quickest route (sensor blue-grey) over wind-rippled sand past saguaros, with the compass strip and altitude tape on screen and the planners ranked on the stage board](docs/screenshot.png)
 
 The desert's oases are carved in Python, so they are real obstacles: the planners route around them
 and the browser and Python still agree. Each sits in the lowest broad ground between the dunes, stretched
