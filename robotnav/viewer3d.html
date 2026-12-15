@@ -803,6 +803,7 @@ body.ops-on .hud { display: none; }
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script id="eyes-core" type="text/plain">/*__EYES__*/</script>
 <script>/*__TRACKER__*/</script>
+<script>/*__DYNAMICS__*/</script>
 <script>
 const SCENE = /*__SCENE__*/null;
 const CORE_B64 = "__CORE_WASM__";   // the C++ core as WebAssembly, in base64 (robotnav/assets/robotnav_core.wasm)
@@ -2965,6 +2966,7 @@ void groundOverlay(inout vec3 col) {
     for (let i = 0; i < n; i++) {
       const [cz, cy, r] = circles[i], a0 = runs[(i + n - 1) % n].ang;
       let da = runs[i].ang - a0; while (da <= 0) da += Math.PI * 2;
+      if (da > Math.PI * 1.5) da = 0;               // a road wheel above the line of its neighbours: the belt runs straight past
       segs.push({ cz, cy, r, a0, da, len: r * da });               // round circle i ...
       const { a, b } = runs[i];
       segs.push({ a, b, len: Math.hypot(b[0] - a[0], b[1] - a[1]) });   // ... then straight to circle i + 1
@@ -3063,9 +3065,34 @@ void groundOverlay(inout vec3 col) {
     const track = belt(CIRCLES), frameLine = belt(CIRCLES.map(([z, y, r]) => [z, y, r - 0.010]));
     const rivetLine = belt(CIRCLES.map(([z, y, r]) => [z, y, r - 0.036])), rivetPoly = rivetLine.outline();
 
-    // side frames (the track runs round their edges), the hull between them, the cab on the roof
+    // side frames (the track runs round their edges), the hull between them, the cab on the roof. Each frame is an
+    // inner plate the whole shape of the track, and an outer plate open below a skirt line and cut back clear of the
+    // front idler and the rear sprocket, so the running gear shows between them.
     const frameOutline = frameLine.outline();
-    add(sideSlab(frameOutline, XI, XO)); add(sideSlab(frameOutline, -XO, -XI));
+    const SKIRT = 0.2, CUT_F = 0.65, CUT_R = -0.57, PLATE = 0.022;
+    const clipPoly = (poly, inside, cross) => {     // Sutherland–Hodgman against one straight edge
+      const out = [];
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], b = poly[(i + 1) % poly.length], ia = inside(a), ib = inside(b);
+        if (ia) out.push(a);
+        if (ia !== ib) out.push(cross(a, b));
+      }
+      return out;
+    };
+    const cutAt = (k, v) => (a, b) => { const f = (v - a[k]) / (b[k] - a[k]); return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; };
+    let outerPoly = clipPoly(frameOutline, p => p[1] >= SKIRT, cutAt(1, SKIRT));
+    outerPoly = clipPoly(outerPoly, p => p[0] <= CUT_F, cutAt(0, CUT_F));
+    outerPoly = clipPoly(outerPoly, p => p[0] >= CUT_R, cutAt(0, CUT_R));
+    const inOuter = (z, y) => {                     // a point on the outer plate (for its rivets)
+      let inside = false;
+      for (let i = 0, j = outerPoly.length - 1; i < outerPoly.length; j = i++) {
+        const [zi, yi] = outerPoly[i], [zj, yj] = outerPoly[j];
+        if ((yi > y) !== (yj > y) && z < (zj - zi) * (y - yi) / (yj - yi) + zi) inside = !inside;
+      }
+      return inside;
+    };
+    add(sideSlab(frameOutline, XI, XI + PLATE)); add(sideSlab(frameOutline, -XI - PLATE, -XI));
+    add(sideSlab(outerPoly, XO - PLATE, XO)); add(sideSlab(outerPoly, -XO, -XO + PLATE));
     add(sideSlab([[0.60, ROOF], [0.60, 0.40], [0.34, 0.12], [-0.50, 0.12], [-0.70, 0.40], [-0.72, ROOF]], -XI, XI));
     add(box(0.34, CAB - ROOF, 0.48, 0, (ROOF + CAB) / 2, 0.38));
     add(box(0.15, 0.012, 0.13, 0, CAB + 0.006, 0.43));                                                   // hatch lid
@@ -3136,9 +3163,10 @@ void groundOverlay(inout vec3 col) {
     [1, -1].forEach(sd => {
       const xf = sd * (XO + 0.001), xs = sd * (XO + 0.146);
       for (let s = 0; s < rivetLine.total; s += 0.034) {
-        rivetLine.at(s, o4); if (!behindSponson(o4[0], o4[1])) rv.push([xf, o4[1], o4[0], sd, 0, 0]);
+        rivetLine.at(s, o4); if (!behindSponson(o4[0], o4[1]) && o4[1] > SKIRT + 0.025 && inOuter(o4[0], o4[1])) rv.push([xf, o4[1], o4[0], sd, 0, 0]);
       }
-      [-0.47, 0.47].forEach(z => { const [lo, hi] = spanAt(rivetPoly, z); row([xf, lo + 0.034, z], [xf, hi - 0.034, z], 0.034, [sd, 0, 0]); });
+      for (let z = CUT_R + 0.03; z <= CUT_F - 0.03; z += 0.034) if (!behindSponson(z, SKIRT + 0.02)) rv.push([xf, SKIRT + 0.02, z, sd, 0, 0]);   // along the skirt
+      [-0.47, 0.47].forEach(z => { const [lo, hi] = spanAt(rivetPoly, z); row([xf, Math.max(lo, SKIRT) + 0.034, z], [xf, hi - 0.034, z], 0.034, [sd, 0, 0]); });
       row([xs, 0.437, -0.245], [xs, 0.437, 0.165], 0.034, [sd, 0, 0]);            // sponson side, top edge
       row([xs, 0.278, -0.245], [xs, 0.278, 0.165], 0.034, [sd, 0, 0]);            // bottom edge
       row([xs, 0.312, -0.245], [xs, 0.403, -0.245], 0.034, [sd, 0, 0]);           // rear edge
@@ -3191,18 +3219,76 @@ void groundOverlay(inout vec3 col) {
       [h - 0.011, -0.019], [h, -0.019], [h, 0.007]], -TW / 2, TW / 2);        // local +y points into the frame
     const plates = new THREE.InstancedMesh(plateGeo, paint, nPlates * 2);
     plates.castShadow = true; plates.frustumCulled = false; g.add(plates);
-    let travel = 0, gunYaw = 0, camYaw = 0;
-    const camQ = new THREE.Quaternion(), camV = new THREE.Vector3();
+
+    // The running gear (robotnav/dynamics.js moves it): five road wheels a side on short trailing arms, the front idler
+    // and the rear drive sprocket, whose teeth mesh with the plates. Each is a disc with holes, so it reads turning.
+    const iron = new THREE.MeshStandardMaterial({ color: lin("#2a2a2a"), roughness: 0.62, metalness: 0.35, envMapIntensity: 0.5 });
+    const WZ = DYNAMICS.TANK.wheelZ, WR = DYNAMICS.TANK.r, YFD = DYNAMICS.TANK.yRest - DYNAMICS.TANK.sag, WW = 0.05;
+    const IDLER = CIRCLES[0], SPROCKET = CIRCLES[1];
+    function wheelGeo(r, holes, holeR, holeAt, teeth) {   // a disc in the (z, y) plane, `holes` round its hub, across x
+      const sh = new THREE.Shape();
+      if (teeth) {                                  // a sprocket: teeth at the plate pitch, poking between the plates
+        const n = teeth;
+        for (let i = 0; i < n; i++) {
+          const a0 = i / n * Math.PI * 2, a1 = (i + 0.3) / n * Math.PI * 2, a2 = (i + 0.5) / n * Math.PI * 2, a3 = (i + 0.7) / n * Math.PI * 2;
+          const p = (a, rr) => [Math.cos(a) * rr, Math.sin(a) * rr];
+          [[a0, r - 0.012], [a1, r - 0.012], [a2 - 0.04, r + 0.004], [a2 + 0.04, r + 0.004], [a3, r - 0.012]].forEach(([a, rr], k) => {
+            const [x, y] = p(a, rr); if (i === 0 && k === 0) sh.moveTo(x, y); else sh.lineTo(x, y);
+          });
+        }
+      } else sh.absarc(0, 0, r, 0, Math.PI * 2, false);
+      for (let i = 0; i < holes; i++) {
+        const a = i / holes * Math.PI * 2, hp = new THREE.Path();
+        hp.absarc(Math.cos(a) * holeAt, Math.sin(a) * holeAt, holeR, 0, Math.PI * 2, true);
+        sh.holes.push(hp);
+      }
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: WW, bevelEnabled: false, curveSegments: 10 });
+      geo.rotateY(-Math.PI / 2); geo.translate(WW / 2, 0, 0);
+      return geo;
+    }
+    const sprocketTeeth = Math.round(2 * Math.PI * SPROCKET[2] / pitch);
+    const roadWheels = new THREE.InstancedMesh(wheelGeo(WR - 0.004, 4, 0.013, 0.038), iron, 10);
+    const idlers = new THREE.InstancedMesh(wheelGeo(IDLER[2] - 0.006, 5, 0.022, 0.062), iron, 2);
+    const sprockets = new THREE.InstancedMesh(wheelGeo(SPROCKET[2], 6, 0.026, 0.085, sprocketTeeth), iron, 2);
+    const arms = new THREE.InstancedMesh(new THREE.BoxGeometry(0.016, 0.026, 1), iron, 10);   // unit length along z, stretched
+    for (const m of [roadWheels, idlers, sprockets, arms]) { m.castShadow = true; m.frustumCulled = false; g.add(m); }
+    const ARM_DZ = 0.1, ARM_Y = 0.165, XA = XI + PLATE + 0.012;   // each arm's pivot: ahead of and above its wheel, by the inner plate
+    const wheelY = new Float64Array(10).fill(DYNAMICS.TANK.yRest), travelS = [0, 0], belts = [track, track];
+    const circlesOf = side => [IDLER, SPROCKET, ...WZ.map((z, i) => [z, wheelY[side * 5 + i], WR])];
+    let gunYaw = 0, camYaw = 0, gearKey = "";
+    const camQ = new THREE.Quaternion(), camV = new THREE.Vector3(), qx = new THREE.Quaternion(), Xv = new THREE.Vector3(1, 0, 0);
     function placePlates() {
-      for (let i = 0; i < nPlates; i++) {
-        track.at(i * pitch - travel, o4);
-        M4.makeRotationX(Math.atan2(-o4[3], o4[2])); M4.elements[13] = o4[1]; M4.elements[14] = o4[0];
-        M4.elements[12] = XT; plates.setMatrixAt(i, M4);
-        M4.elements[12] = -XT; plates.setMatrixAt(i + nPlates, M4);
+      for (let side = 0; side < 2; side++) {
+        const b = belts[side], p = b.total / nPlates, x = side ? -XT : XT, off = side ? nPlates : 0;
+        for (let i = 0; i < nPlates; i++) {
+          b.at(i * p - travelS[side], o4);
+          M4.makeRotationX(Math.atan2(-o4[3], o4[2])); M4.elements[13] = o4[1]; M4.elements[14] = o4[0];
+          M4.elements[12] = x; plates.setMatrixAt(i + off, M4);
+        }
       }
       plates.instanceMatrix.needsUpdate = true;
     }
-    placePlates();
+    function placeGear() {
+      for (let side = 0; side < 2; side++) {
+        const sd = side ? -1 : 1, tr = travelS[side];
+        for (let i = 0; i < 5; i++) {
+          const k = side * 5 + i, y = wheelY[k], z = WZ[i];
+          roadWheels.setMatrixAt(k, M4.compose(pv.set(sd * XT, y, z), qx.setFromAxisAngle(Xv, tr / WR), sv.set(1, 1, 1)));
+          const dz = ARM_DZ, dy = ARM_Y - y, len = Math.hypot(dz, dy);
+          arms.setMatrixAt(k, M4.compose(pv.set(sd * XA, (ARM_Y + y) / 2, z + dz / 2), qx.setFromAxisAngle(Xv, -Math.atan2(dy, dz)), sv.set(1, 1, len)));
+        }
+        idlers.setMatrixAt(side, M4.compose(pv.set(sd * XT, IDLER[1], IDLER[0]), qx.setFromAxisAngle(Xv, tr / IDLER[2]), sv.set(1, 1, 1)));
+        sprockets.setMatrixAt(side, M4.compose(pv.set(sd * XT, SPROCKET[1], SPROCKET[0]), qx.setFromAxisAngle(Xv, tr / SPROCKET[2]), sv.set(1, 1, 1)));
+      }
+      for (const m of [roadWheels, idlers, sprockets, arms]) m.instanceMatrix.needsUpdate = true;
+    }
+    function rebuildGear() {                        // the belts' lower runs follow the road wheels
+      const key = Array.from(wheelY, v => v.toFixed(4)).join();
+      if (key === gearKey) return;
+      gearKey = key;
+      belts[0] = belt(circlesOf(0)); belts[1] = belt(circlesOf(1));
+    }
+    rebuildGear(); placePlates(); placeGear();
 
     let env = null;
     return {
@@ -3223,8 +3309,20 @@ void groundOverlay(inout vec3 col) {
         camYaw += d * (1 - Math.exp(-dt * 7));
         camHead.rotation.y = camYaw;
       },
-      animate(t, v, dt, lookYaw, finishing) {
-        if (v > 0) { travel += v * dt; placePlates(); }
+      // gear: the dynamics' wheels (compression from full droop, +x side first) and each track's belt travel; without
+      // it (a parked rover), the wheels sit at rest and the belts run at v
+      animate(t, v, dt, lookYaw, finishing, gear) {
+        let moved = false;
+        if (gear) {
+          for (let k = 0; k < 10; k++) wheelY[k] = YFD + gear.wheel[k];
+          if (gear.travel[0] !== travelS[0] || gear.travel[1] !== travelS[1]) { travelS[0] = gear.travel[0]; travelS[1] = gear.travel[1]; moved = true; }
+        } else {
+          wheelY.fill(DYNAMICS.TANK.yRest);
+          if (v > 0) { travelS[0] += v * dt; travelS[1] += v * dt; moved = true; }
+        }
+        const was = gearKey;
+        rebuildGear();
+        if (moved || was !== gearKey) { placePlates(); placeGear(); }
         // the guns swing toward the next bend; at the finish they sweep from side to side
         const want = finishing ? Math.sin(t * 1.7) * 0.35 : clamp(lookYaw, -1, 1) * 0.35;
         gunYaw += (want - gunYaw) * (1 - Math.exp(-dt * 3));
@@ -3233,6 +3331,68 @@ void groundOverlay(inout vec3 col) {
     };
   }
   const rover = buildRover(); scene.add(rover.group);
+
+  // ---------------------------------------------------------------- how Bruce moves (robotnav/dynamics.js)
+  // The plan says where he is and when; DYNAMICS drives that through his suspension and tracks on the simulation
+  // clock. It is display-only: every time and number on the page stays the plan's. At high playback the fast wobble
+  // is smoothed for the eye, in real time and never fed back into the physics.
+  const bruce = { S: DYNAMICS.tank(), ref: null, key: null, curve: null, soil: null, soilOf: null, shown: false,
+                  Y: 0, n: [0, 1, 0], wheel: new Float64Array(10), rel: 0, shake: 0,
+                  pose: { O: [0, 0, 0], ex: [1, 0, 0], ey: [0, 1, 0], ez: [0, 0, 1] }, gear: { wheel: null, travel: [0, 0] } };
+  const _rp = new THREE.Vector3(), _rt = new THREE.Vector3();
+  function bruceSoil() {
+    if (bruce.soilOf !== MAP) {
+      bruce.soil = DYNAMICS.makeSoil(MAP.surfaces.map(s => s.name), { h: groundH, surf: SURF, rows: R, cols: C });
+      bruce.soilOf = MAP; bruce.S.ready = false;
+    }
+    return bruce.soil;
+  }
+  function bruceRouteRef(rt) {                      // the route view's plan: the selected route
+    if (bruce.key === rt && bruce.curve === rt.curve) return bruce.ref;
+    if (bruce.key === rt) bruce.ref.reset();        // a route that grows as he drives (the sensor drive): longer, same start
+    else {
+      bruce.ref = DYNAMICS.makeRef((t, o) => {
+        const [s, mps] = sAtTime(rt, Math.max(0, t)), u = rt.len > 0 ? Math.min(1, s / rt.len) : 0;
+        rt.curve.getPointAt(u, _rp); rt.curve.getTangentAt(u, _rt);
+        o[0] = _rp.x; o[1] = _rp.y; o[2] = _rp.z; o[3] = Math.atan2(_rt.x, _rt.z); o[4] = t < 0 ? 0 : mps;
+      });
+      bruce.key = rt; bruce.S.ready = false;
+    }
+    bruce.curve = rt.curve;
+    return bruce.ref;
+  }
+  function bruceOpsRef(v) {                         // the console's plan: the tank's recorded track (known up to the clock)
+    if (bruce.key === v.rec) return bruce.ref;
+    bruce.ref = DYNAMICS.makeRef((t, o) => {
+      const s = opsAt(v, Math.max(0, t));
+      o[0] = s.x; o[1] = s.y; o[2] = s.z; o[3] = s.yaw; o[4] = t < 0 ? 0 : s.spd;
+    }, () => ops.clock);
+    bruce.key = v.rec; bruce.curve = null; bruce.S.ready = false;
+    return bruce.ref;
+  }
+  // Step him to the clock's time t and pose the model; jump: put him at rest there instead. Returns the running gear.
+  function bruceDrive(ref, t, jump, dt, playback) {
+    const S = bruce.S, soil = bruceSoil();
+    if (jump || !S.ready) DYNAMICS.tankSettle(S, ref, soil, t); else DYNAMICS.tankAdvance(S, ref, soil, t);
+    const fresh = jump || !bruce.shown, tau = playback > 1.5 ? Math.min(0.12, 0.012 * playback) : 0;
+    const k = fresh || tau === 0 ? 1 : 1 - Math.exp(-dt / tau);
+    bruce.Y += (S.Y - bruce.Y) * k;
+    const n = bruce.n;
+    for (let i = 0; i < 3; i++) n[i] += (S.n[i] - n[i]) * k;
+    const nl = Math.hypot(n[0], n[1], n[2]); n[0] /= nl; n[1] /= nl; n[2] /= nl;
+    for (let i = 0; i < 10; i++) bruce.wheel[i] += (S.wheel[i] - bruce.wheel[i]) * k;
+    bruce.shown = true;
+    const p = DYNAMICS.tankPose(S.P, S.x, bruce.Y, S.z, S.yaw, n, bruce.pose);
+    xr.set(p.ex[0], p.ex[1], p.ex[2]); up.set(p.ey[0], p.ey[1], p.ey[2]); f2.set(p.ez[0], p.ez[1], p.ez[2]);
+    basis.makeBasis(xr, up, f2); rover.group.quaternion.setFromRotationMatrix(basis);
+    rover.group.position.set(p.O[0], p.O[1], p.O[2]); rover.group.updateMatrixWorld();
+    // the chase camera feels a little of the hull's shake on rough ground: his height over the ground, less its average
+    const rel = bruce.Y - groundH(S.x, S.z);
+    bruce.rel += (rel - bruce.rel) * (fresh ? 1 : 1 - Math.exp(-dt / 0.15));
+    bruce.shake = reduceMotion ? 0 : clamp((rel - bruce.rel) * 3, -0.03, 0.03) * clamp((S.rough - 0.004) / 0.006, 0, 1);
+    bruce.gear.wheel = bruce.wheel; bruce.gear.travel[0] = S.travel[0]; bruce.gear.travel[1] = S.travel[1];
+    return bruce.gear;
+  }
   const roverTag = symbolTag("ugv", "UGV-01"); scene.add(roverTag.sprite);   // the tank's callsign tag
   const ringGeo = new THREE.PlaneGeometry(3.3, 3.3, 12, 12);      // the heading ring round the tank
   const ringBase = ringGeo.attributes.position.array.slice();
@@ -3256,6 +3416,8 @@ void groundOverlay(inout vec3 col) {
     const g = new THREE.BufferGeometry();
     const attr = new THREE.BufferAttribute(verts, 3).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute("position", attr);
+    const shades = new Float32Array(maxPts * 12), shadeAttr = new THREE.BufferAttribute(shades, 3).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute("color", shadeAttr);             // each mark's shade: darker on soft ground
     const idx = new Uint16Array((maxPts - 1) * 12);
     for (let i = 0; i < maxPts - 1; i++) {
       const a = 4 * i, b = a + 4;
@@ -3263,18 +3425,19 @@ void groundOverlay(inout vec3 col) {
     }
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.setDrawRange(0, 0);
-    const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x3a2b1d, transparent: true, opacity: 0.45,
+    const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x3a2b1d, vertexColors: true, transparent: true, opacity: 0.45,
       depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }));
     mesh.frustumCulled = false; mesh.renderOrder = 1;
     let n = 0;
     const put = (k, x, z) => { verts[k] = x; verts[k + 1] = groundH(x, z) + 0.035; verts[k + 2] = z; };
     return {
       mesh,
-      add(lx, lz, rx, rz, ox, oz) {
+      add(lx, lz, rx, rz, ox, oz, shade = 1) {
         if (n >= maxPts) return;
         const k = n * 12;
         put(k, lx - ox, lz - oz); put(k + 3, lx + ox, lz + oz); put(k + 6, rx - ox, rz - oz); put(k + 9, rx + ox, rz + oz);
-        n++; attr.needsUpdate = true;
+        shades.fill(shade, k, k + 12);
+        n++; attr.needsUpdate = shadeAttr.needsUpdate = true;
         g.setDrawRange(0, Math.max(0, n - 1) * 12);
       },
       clear() { n = 0; g.setDrawRange(0, 0); }
@@ -6750,19 +6913,15 @@ void main() {
   function opsPoseRover(v, s, dt, t, live) {
     fwd.set(Math.sin(s.yaw), 0, Math.cos(s.yaw)); rightH.set(fwd.z, 0, -fwd.x);
     const gy = groundH(s.x, s.z);
-    up.copy(normalAt(s.x, s.z, 0.9));
-    f2.copy(fwd).addScaledVector(up, -fwd.dot(up)).normalize(); xr.crossVectors(up, f2).normalize();
-    basis.makeBasis(xr, up, f2); targetQ.setFromRotationMatrix(basis);
-    if (snap || !live) rover.group.quaternion.copy(targetQ); else rover.group.quaternion.slerp(targetQ, 1 - Math.exp(-dt * 8));
-    rover.group.position.set(s.x, gy, s.z); rover.group.updateMatrixWorld();
     const moving = live && !ops.paused && s.spd > 0, vv = moving ? s.spd * ops.speed : !live && ops.viewPlay ? s.spd * ops.speed : 0;
-    rover.animate(t, vv, dt, 0, false);
+    const gear = bruceDrive(bruceOpsRef(v), live ? ops.clock : ops.view, snap, dt, (live && ops.paused) || (!live && !ops.viewPlay) ? 1 : ops.speed);
+    rover.animate(t, vv, dt, 0, false, gear);
     roverSpot.value.set(s.x, gy + 0.45, s.z);
     if (moving) {
       const surf = SURF[clamp(Math.round(s.z + (R - 1) / 2), 0, R - 1) * C + clamp(Math.round(s.x + (C - 1) / 2), 0, C - 1)];
-      emitAcc += dt * (DUSTS[surf] || DUSTS[0]).rate * Math.min(1.8, vv / 3) * (reduceMotion ? 0.3 : 1);
-      while (emitAcc >= 1) { emitAcc -= 1; spawnDust(surf, vv); }
-      if (v.dist - v.markS >= 0.3) { v.markS = v.dist; addMark(); }
+      emitAcc += dt * (DUSTS[surf] || DUSTS[0]).rate * Math.min(1.8, vv / 3) * (1 + 5 * bruce.S.trackSlip) * (reduceMotion ? 0.3 : 1);
+      while (emitAcc >= 1) { emitAcc -= 1; spawnDust(surf, vv, bruce.S.trackSlip); }
+      if (v.dist - v.markS >= 0.3) { v.markS = v.dist; addMark(bruce.S.mark); }
     }
     roverTag.sprite.position.set(s.x, gy + 1.45, s.z);
     roverTag.set(s.status === "EN ROUTE" ? `${s.spd.toFixed(1)} m/s${s.trk && s.trk[5] ? " · TRACKED" : s.mask ? " · IN VIEW" : ""}` : s.status);
@@ -7661,19 +7820,24 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
 
   // ---------------------------------------------------------------- per-frame
   let side = 1;
-  function spawnDust(surf, v) {
+  function spawnDust(surf, v, slip = 0) {
     const D = DUSTS[surf] || DUSTS[0]; side = -side;
     tmpV.set(side * rover.track.x, 0.06, rover.track.rear); rover.group.localToWorld(tmpV);
     const back = (0.3 + Math.random() * 0.5) * (0.6 + v * 0.1), lat = side * (0.1 + Math.random() * 0.35);
     dust.emit(tmpV.x, tmpV.y, tmpV.z,
       -fwd.x * back + rightH.x * lat, D.up + Math.random() * D.upR, -fwd.z * back + rightH.z * lat,
       D.col, D.size * (0.8 + Math.random() * 0.4), D.grow, D.life * (0.75 + Math.random() * 0.5), D.a, D.grav);
+    if (slip > 0.05 && D.grav < 1 && Math.random() < (slip - 0.05) * 6) {   // slipping tracks throw a spray of sand back
+      const kick = (1.2 + Math.random() * 1.2) * (0.6 + v * 0.08);
+      dust.emit(tmpV.x, tmpV.y - 0.03, tmpV.z, -fwd.x * kick + rightH.x * lat * 0.5, 0.9 + Math.random() * 1.1, -fwd.z * kick + rightH.z * lat * 0.5,
+        D.col, D.size * 0.35, 0.15, 0.5 + Math.random() * 0.3, Math.min(0.9, D.a * 2.4), 7);
+    }
   }
-  function addMark() {
+  function addMark(dark = 0.4) {                    // softer ground: deeper ruts, darker and a little wider
     tmpV.set(-rover.track.x, 0, rover.track.rear + 0.1); rover.group.localToWorld(tmpV);
-    const lx = tmpV.x, lz = tmpV.z, hw = rover.track.width / 2 + 0.005;
+    const lx = tmpV.x, lz = tmpV.z, hw = rover.track.width / 2 + 0.005 + 0.025 * dark;
     tmpV.set(rover.track.x, 0, rover.track.rear + 0.1); rover.group.localToWorld(tmpV);
-    marks.add(lx, lz, tmpV.x, tmpV.z, rightH.x * hw, rightH.z * hw);
+    marks.add(lx, lz, tmpV.x, tmpV.z, rightH.x * hw, rightH.z * hw, 1.25 - 0.75 * dark);
   }
   // ---------------------------------------------------------------- quality governor
   // Full quality to start. While frames stay slow (under ~40 fps for a few seconds) it steps down, once per
@@ -7747,24 +7911,18 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     if (ops.on) gy = opsTick(dt, t);
     else if (air.on) airTick(dt, t, v, P, T);
     else {
-    up.copy(normalAt(P.x, P.z, 0.9));
-    f2.copy(fwd).addScaledVector(up, -fwd.dot(up)).normalize();
-    xr.crossVectors(up, f2).normalize();
-    basis.makeBasis(xr, up, f2); targetQ.setFromRotationMatrix(basis);
-    if (snap) rover.group.quaternion.copy(targetQ); else rover.group.quaternion.slerp(targetQ, 1 - Math.exp(-dt * 8));
-    rover.group.position.set(P.x, gy, P.z);
-    rover.group.updateMatrixWorld();
+    const gear = bruceDrive(bruceRouteRef(current), simT, snap, dt, playing ? playback : 1);
     current.curve.getPointAt(Math.min(1, (s + 5) / current.len), lookP); lookP.sub(P);
     const lookYaw = clamp(Math.atan2(lookP.dot(rightH), lookP.dot(fwd)), -1, 1) * 0.9;
-    rover.animate(t, v, dt, lookYaw, finishing);
+    rover.animate(t, v, dt, lookYaw, finishing, gear);
     roverSpot.value.set(P.x, gy + 0.45, P.z);
     }
 
     // 3. dust, tread marks, route ahead
     if (v > 0 && !air.on) {
-      emitAcc += dt * (DUSTS[surf] || DUSTS[0]).rate * Math.min(1.8, v / 3) * (reduceMotion ? 0.3 : 1);
-      while (emitAcc >= 1) { emitAcc -= 1; spawnDust(surf, v); }
-      if (s - markS >= 0.3) { markS = s; addMark(); }
+      emitAcc += dt * (DUSTS[surf] || DUSTS[0]).rate * Math.min(1.8, v / 3) * (1 + 5 * bruce.S.trackSlip) * (reduceMotion ? 0.3 : 1);
+      while (emitAcc >= 1) { emitAcc -= 1; spawnDust(surf, v, bruce.S.trackSlip); }
+      if (s - markS >= 0.3) { markS = s; addMark(bruce.S.mark); }
     }
     dust.update(dt);
     if (!reduceMotion) { waterClock.value = windClock.value = t; if (world.tick) world.tick(t); }
@@ -7825,6 +7983,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     const floor = Math.max(groundH(camera.position.x, camera.position.z), waterAt(camera.position.x, camera.position.z)) + 1.5;
     if (camera.position.y < floor) camera.position.y = floor;
     if (mode === "drone" && !fly && !reduceMotion) bob.set(Math.sin(t * 0.7) * 0.16, Math.sin(t * 1.13) * 0.2, Math.cos(t * 0.61) * 0.16);
+    else if (M.follow && !fly && !air.on && rover.group.visible) bob.set(0, bruce.shake, 0);   // the hull's shake on rocky ground
     else bob.set(0, 0, 0);
     camera.position.add(bob);
     easeView(dt);

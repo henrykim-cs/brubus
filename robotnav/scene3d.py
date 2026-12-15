@@ -23,6 +23,7 @@ from .terrain import SHORTEST_TIE, Terrain, preset_routes
 TEMPLATE = Path(__file__).with_name("viewer3d.html")
 EYES_JS = Path(__file__).with_name("eyes.js")                # the camera mode's camera, models and drive (stage 4b)
 TRACKER_JS = Path(__file__).with_name("tracker.js")          # the towers' tracker (the console)
+DYNAMICS_JS = Path(__file__).with_name("dynamics.js")        # how Bruce and the drones move (display only)
 CORE_WASM = Path(__file__).with_name("assets") / "robotnav_core.wasm"
 NAMES = {"grassland": "Grassland", "desert": "Desert", "island": "Island"}
 
@@ -44,6 +45,13 @@ def eyes_js() -> str:
 def tracker_js() -> str:
     """robotnav/tracker.js, to ride in the page as a script of its own (it defines TRACKER)."""
     text = TRACKER_JS.read_text()
+    assert "</script" not in text.lower()
+    return text
+
+
+def dynamics_js() -> str:
+    """robotnav/dynamics.js, to ride in the page as a script of its own (it defines DYNAMICS)."""
+    text = DYNAMICS_JS.read_text()
     assert "</script" not in text.lower()
     return text
 
@@ -277,7 +285,7 @@ def write_viewer(maps: list[Terrain], out: str | Path, scenes: list[dict] | None
     body = (TEMPLATE.read_text().replace("/*__SCENE__*/null", json.dumps(scene, separators=(",", ":")))
             .replace("<!--__BACKDROP__-->", backdrop_svg()).replace("__LOGO_URI__", logo_uri())
             .replace("__CORE_WASM__", core_wasm()).replace("/*__EYES__*/", eyes_js())
-            .replace("/*__TRACKER__*/", tracker_js()))
+            .replace("/*__TRACKER__*/", tracker_js()).replace("/*__DYNAMICS__*/", dynamics_js()))
     head = ["<!doctype html>", '<html lang="en">', '<meta charset="utf-8">',
             f'<meta name="description" content="{escape(DESCRIPTION)}">']
     if site_url:
