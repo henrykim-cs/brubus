@@ -225,6 +225,8 @@ button.primary:hover, button.go:hover { background: #fff8e8; border-color: #fff8
 .views button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 .viewrow { display: inline-flex; gap: 6px; align-items: center; }
 .look-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-ink); background: var(--accent); }
+.wind-read, .ops-wind { font-family: var(--f-data); font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .wind-read, .ops-wind { display: none; } }   /* on a phone the Weather button says enough */
 .gauges { display: flex; flex-wrap: wrap; gap: 6px 18px; font-variant-numeric: tabular-nums; flex: 1 1 22rem; min-width: 0; }   /* too little room: own line */
 .g { display: grid; gap: 3px; min-width: 4.4rem; }
 .g span { font-family: var(--f-body); font-weight: 600; font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
@@ -685,6 +687,9 @@ body.ops-on .hud { display: none; }
       </div>
       <button class="look-btn" id="look-btn" aria-pressed="false"
               title="Cinematic look: each map's own colours under a natural sky, a low golden sun and a filmic tone curve. Press L.">Cinematic</button>
+      <button class="look-btn weather-btn" id="weather-btn" aria-label="Weather: Breeze"
+              title="Weather: Calm, Breeze, Windy or Storm. The drones fly through the wind; Storm brings rain and a low sky. Press W.">Breeze</button>
+      <output class="wind-read" id="wind-read" aria-live="off"></output>
     </div>
     <div class="gauges">
       <div class="g"><span>Planner</span><output id="g-alg">—</output></div>
@@ -751,7 +756,7 @@ body.ops-on .hud { display: none; }
   <header class="board ops-top" id="ops-top">
     <div class="ops-brand"><b>BRUBUS</b><span>Operator console</span></div>
     <div class="ops-seg" id="ops-maps" role="group" aria-label="Map"></div>
-    <div class="ops-clock" title="Mission time (simulated), in UTC, and time since the mission began"><span class="ops-pill live" id="ops-state">Live</span><output id="ops-utc">—</output><output id="ops-tplus">T+00:00</output></div>
+    <div class="ops-clock" title="Mission time (simulated), in UTC, and time since the mission began"><span class="ops-pill live" id="ops-state">Live</span><output id="ops-utc">—</output><output id="ops-tplus">T+00:00</output><output class="ops-wind" id="ops-wind"></output></div>
     <div class="ops-tools">
       <div class="ops-seg" id="ops-speed" role="group" aria-label="Simulation speed">
         <button data-speed="1" aria-pressed="false">1×</button><button data-speed="4" aria-pressed="true">4×</button><button data-speed="10" aria-pressed="false">10×</button>
@@ -3388,7 +3393,7 @@ vec3 skyBase(vec3 d) {                              // the gradient and the sun'
   const sky = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.ShaderMaterial({
     uniforms: Object.assign({ uCloudTex: { value: noiseTex() }, uSkyTime: skyClock, uCloudLit: { value: new THREE.Color() },
                               uCloudShade: { value: new THREE.Color() }, uSunDisc: { value: 0 },
-                              uCloudK: { value: new THREE.Vector3(0.53, 0.78, 0.55) } }, SKY_U),
+                              uCloudK: { value: new THREE.Vector3(0.53, 0.78, 0.55) }, uOvercast: { value: 0 } }, SKY_U),
     vertexShader: `varying vec3 vDir;
 void main() {
   vDir = position;                                  // the dome is centred on the camera
@@ -3397,13 +3402,14 @@ void main() {
 }`,
     fragmentShader: SKY_GLSL + `
 uniform sampler2D uCloudTex;
-uniform float uSkyTime, uSunDisc;                   // uSunDisc: 1 in the cinematic look (the sun's disc and its halo)
+uniform float uSkyTime, uSunDisc, uOvercast;       // uSunDisc: 1 in the cinematic look (the sun's disc and its halo); uOvercast: a storm's grey
 uniform vec3 uCloudLit, uCloudShade, uCloudK;       // uCloudK: where the clouds start and fill in, and how thick they get
 varying vec3 vDir;
 void main() {
   vec3 d = skyLift(normalize(vDir));
   vec3 c = skyBase(d);
   float sd = dot(d, uSunDir), cover = 0.0;
+  c = mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))) * 0.7 + 0.04, uOvercast * 0.8);   // an overcast sky: grey, flatter
   if (d.y > 0.0) {                                   // a high deck of faint cloud drifting with the wind
     vec2 p = d.xz / (d.y + 0.1) * 0.085, w = uSkyTime * vec2(0.0021, 0.0008);
     float n = texture2D(uCloudTex, p + w).r * 0.64 + texture2D(uCloudTex, p * 2.7 - w * 1.6 + 0.37).g * 0.36;
@@ -3412,7 +3418,7 @@ void main() {
     cover = a * uCloudK.z;
     c = mix(c, mix(lit, uCloudShade, smoothstep(0.66, 0.95, n) * 0.6), cover);
   }
-  if (uSunDisc > 0.5) {                              // the sun: a bright disc, a tight halo and a wide warm bloom
+  if (uSunDisc > 0.5 && uOvercast < 0.5) {          // the sun: a bright disc, a tight halo and a wide warm bloom
     float s = max(sd, 0.0);
     c = mix(c, uSkyGlow, min(1.0, pow(s, 24.0) * 0.35 + pow(s, 360.0) * 0.6) * (1.0 - 0.6 * cover));
     c = mix(c, vec3(1.0, 0.985, 0.94), smoothstep(0.99935, 0.99965, sd) * (1.0 - 0.85 * cover));
@@ -3431,8 +3437,10 @@ void main() {
     SKY_U.uLift.value = k * k * (3 - 2 * k) * Math.max(0, 0.62 - top);       // tipped: the top shows sky ~35° up
     skyRight.setFromMatrixColumn(camera.matrixWorld, 0).setY(0);
     if (skyRight.lengthSq() > 1e-8) SKY_U.uLiftAxis.value.copy(skyRight.normalize());
-    if (!reduceMotion) skyClock.value = t;
+    if (!reduceMotion) skyClock.value += Math.min(0.1, Math.max(0, t - skyPrevT)) * WX[weather.key].drift;   // the clouds drift with the wind
+    skyPrevT = t;
   }
+  let skyPrevT = 0;
   // the sky's colour in a unit direction, as skyBase computes it (sRGB), for the reflection maps
   function skyRGB(S, sd, x, y, z, out) {
     const ss = (a, b, v) => { const u = clamp((v - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
@@ -3454,6 +3462,7 @@ void main() {
     leafInside.value.copy(hemi.groundColor).lerp(hemi.color, 0.5).multiplyScalar(T.hemi[2]);   // the sky's light, halfway up
     OVER.uRipple.value = T.ripple == null ? 1 : T.ripple;
     sun.color.copy(lin(T.sun[0])); sun.intensity = T.sun[1];
+    weatherLight();
     placeSun(0, 0, C * 0.75);
   }
   // The sun's shadow map covers a box round what the camera is looking at: the whole map from afar, a tighter box
@@ -3514,21 +3523,29 @@ void main() {
   // long feathery fronds: young ones stand up, older ones arch out and the oldest hang down. Each frond is a V-shaped
   // strip textured with leaflets (alpha-tested, so they cast leafy shadows). The wind sways crowns and fronds in the
   // vertex shader, after instancing, so gusts roll across the whole grove; their shadows sway with them.
-  const windClock = { value: 0 };
+  const windClock = { value: 0 }, windK = { value: 1 }, chopK = { value: 1 };   // the weather: how far plants sway, how rough the water
+  // How the scenery shows each weather (the wind itself is robotnav/dynamics.js's): how far plants sway and how quickly
+  // the gusts come, how rough the water, how fast the clouds drift, how close the haze, how grey the sky.
+  const WX = {
+    calm:   { sway: 0.12, rate: 0.5,  chop: 0.35, drift: 0.25, haze: 1,    over: 0 },
+    breeze: { sway: 1,    rate: 1,    chop: 1,    drift: 1,    haze: 1,    over: 0 },
+    windy:  { sway: 1.8,  rate: 1.45, chop: 1.6,  drift: 2.2,  haze: 0.85, over: 0.25 },
+    storm:  { sway: 2.5,  rate: 1.9,  chop: 2.3,  drift: 3.4,  haze: 0.42, over: 1 },
+  };
   const WIND_GLSL = `
-uniform float uWind;
+uniform float uWind, uWindK;
 attribute float aSway;                              // 0 where the plant is rigid, up to 1 at a frond's tip
 vec3 windAt(vec3 p, float k) {                      // world-space push on a point that sways by k
   float ph = dot(p.xz, vec2(0.13, 0.09));
   float gust = 0.55 + 0.45 * sin(uWind * 0.7 - ph * 1.7);
   float flutter = sin(uWind * 2.6 + ph * 9.0 + k * 4.0 + p.y * 1.3);
-  return vec3(0.86, 0.0, 0.5) * (k * k * gust * 0.16) + vec3(0.45, 0.9, 0.3) * (flutter * 0.05 * k * smoothstep(0.25, 1.0, k));
+  return vec3(0.86, 0.0, 0.5) * (k * k * gust * 0.16 * uWindK) + vec3(0.45, 0.9, 0.3) * (flutter * 0.05 * k * smoothstep(0.25, 1.0, k) * min(uWindK, 1.6));
 }
 `;
   function windy(m, key, frag, vert) {              // a material whose vertices sway with windAt (and that draws the haze)
     m.extensions = { derivatives: true };
     m.onBeforeCompile = sh => {
-      skyUniforms(sh); sh.uniforms.uWind = windClock; sh.uniforms.uRover = roverSpot; sh.uniforms.uInside = leafInside;
+      skyUniforms(sh); sh.uniforms.uWind = windClock; sh.uniforms.uWindK = windK; sh.uniforms.uRover = roverSpot; sh.uniforms.uInside = leafInside;
       sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWindWorld;\n" + WIND_GLSL)
         .replace("#include <project_vertex>", `vec4 mvPosition = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
@@ -3868,7 +3885,7 @@ ${vert || ""}
 #define GLINT_SHARP 1100.0
 #define GLINT_GAIN 9.0
 #define SHEEN 0.1
-uniform float uTime, uFoamWidth, uChop, uClear;
+uniform float uTime, uFoamWidth, uChop, uChopK, uClear;
 uniform vec3 uShallow, uDeep, uFoam;
 uniform sampler2D uGlint;
 varying float vDepth;
@@ -3927,11 +3944,13 @@ float caustic(vec2 p, float t) {                     // thin moving lines of lig
     t.generateMipmaps = true; t.needsUpdate = true;
     return (glintTexture = t);
   }
+  const waterMats = new Set();                       // (a storm's grey sky dims what the water reflects)
   function waterMaterial(W, env) {
     const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0, transparent: true,
-      envMap: env, envMapIntensity: 0.9 });               // a soft sun sheen; the sparkles come from the facets
+      envMap: env, envMapIntensity: 0.9 * (1 - 0.6 * WX[weather.key].over) });   // a soft sun sheen; the sparkles come from the facets
+    waterMats.add(m); m.addEventListener("dispose", () => waterMats.delete(m));
     const u = { uTime: waterClock, uGlint: { value: glintTex() }, uShallow: { value: lin(W.shallow) }, uDeep: { value: lin(W.deep) },
-                uFoam: { value: lin(W.foam) }, uFoamWidth: { value: W.foamWidth }, uChop: { value: W.chop },
+                uFoam: { value: lin(W.foam) }, uFoamWidth: { value: W.foamWidth }, uChop: { value: W.chop }, uChopK: chopK,
                 uClear: { value: W.clear } };
     const put = (src, at, code) => {                 // extend a three.js r128 shader chunk; say so if it ever moves
       if (!src.includes(at)) console.warn(`water shader: "${at}" not found`);
@@ -3957,12 +3976,12 @@ float caustic(vec2 p, float t) {                     // thin moving lines of lig
       f = put(f, "#include <normal_fragment_maps>", `#include <normal_fragment_maps>
   float wDist = length(vViewPosition);
   float wFar = 1.0 - smoothstep(70.0, 140.0, wDist);              // distant water: calm, no glitter
-  float calm = mix(0.35, 1.0, deepK) * (1.0 - foam) * gust(vXZ, uTime) * uChop * mix(0.3, 1.0, 1.0 - smoothstep(35.0, 110.0, wDist));
+  float calm = mix(0.35, 1.0, deepK) * (1.0 - foam) * gust(vXZ, uTime) * uChop * uChopK * mix(0.3, 1.0, 1.0 - smoothstep(35.0, 110.0, wDist));
   vec2 rg = ripples(vXZ, uTime) * calm;
   normal = normalize((viewMatrix * vec4(normalize(vec3(-rg.x, 1.0, -rg.y)), 0.0)).xyz);`);
       f = put(f, "#include <lights_fragment_begin>", `#include <lights_fragment_begin>
   // sun glitter: steep little facets that mirror the (shadowed) sun into the camera
-  vec2 fg = rg + glints(vXZ, uTime) * GLINT_SLOPE * wFar * (1.0 - foam) * mix(0.6, 1.0, uChop);
+  vec2 fg = rg + glints(vXZ, uTime) * GLINT_SLOPE * wFar * (1.0 - foam) * mix(0.6, 1.0, min(uChop * uChopK, 1.0));
   vec3 fN = normalize((viewMatrix * vec4(normalize(vec3(-fg.x, 1.0, -fg.y)), 0.0)).xyz);
   float spark = pow(max(dot(fN, normalize(directLight.direction + geometry.viewDir)), 0.0), GLINT_SHARP) * GLINT_GAIN;
   vec3 glitter = directLight.color * spark;`);
@@ -4012,6 +4031,7 @@ float caustic(vec2 p, float t) {                     // thin moving lines of lig
   const GROUND_GLSL = `
 uniform sampler2D uNoise;
 uniform float uCine;                                 // 1 in the cinematic look
+uniform float uWet;                                  // 1 while it rains (in the cinematic look): darker, glossier ground
 uniform float uRipple;                               // how strong the sand's ripples are on this map (dunes 1, beaches less)
 varying vec4 vMat;                                   // grass, sand, rock; wet
 varying vec2 vWind;                                  // sand ripples run across this direction
@@ -4174,7 +4194,7 @@ void groundOverlay(inout vec3 col) {
                  uGrid: { value: new THREE.Vector2(1, 1) }, uSenseCol: { value: lin(FRIEND) },
                  uThreat: { value: null }, uThreatOn: { value: 0 }, uContour: { value: new THREE.Vector2(1, -1e4) },
                  uBelief: { value: null }, uBeliefP: { value: new THREE.Vector4(0, 5, 20, 0) }, uEyeXZ: { value: new THREE.Vector2() },
-                 uEyeDir: { value: new THREE.Vector2(0, -1) }, uEyeCos: { value: Math.SQRT1_2 }, uCine: { value: 0 }, uRipple: { value: 1 } };
+                 uEyeDir: { value: new THREE.Vector2(0, -1) }, uEyeCos: { value: Math.SQRT1_2 }, uCine: { value: 0 }, uRipple: { value: 1 }, uWet: { value: 0 } };
   function groundMaterial() {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     m.onBeforeCompile = sh => {
@@ -4184,8 +4204,8 @@ void groundOverlay(inout vec3 col) {
         .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vMat = aMat; vWind = aWind; vAO = aAO; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", "#include <common>\n" + GROUND_GLSL)
-        .replace("#include <color_fragment>", "#include <color_fragment>\n  diffuseColor.rgb *= groundTint(vWPos.xz);\n  { vec3 oc = diffuseColor.rgb; groundOverlay(oc); diffuseColor.rgb = oc; }")
-        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.4, vMat.w * 0.85);")
+        .replace("#include <color_fragment>", "#include <color_fragment>\n  diffuseColor.rgb *= groundTint(vWPos.xz) * (1.0 - 0.32 * uWet);\n  { vec3 oc = diffuseColor.rgb; groundOverlay(oc); diffuseColor.rgb = oc; }")
+        .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = mix(mix(roughnessFactor, 0.4, vMat.w * 0.85), 0.5, uWet * 0.7);")
         .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n  normal = groundNormal(normal, vWPos.xz);")
         .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n  totalEmissiveRadiance += gEmit;")
         .replace("#include <aomap_fragment>", "#include <aomap_fragment>\n  reflectedLight.indirectDiffuse *= vAO; reflectedLight.directDiffuse *= mix(1.0, vAO, 0.15);");
@@ -4205,10 +4225,10 @@ void groundOverlay(inout vec3 col) {
       for (let k = 0; k < 3; k++) mat[i * 4 + k] = (k === kind ? 1 : 0) * (1 - steep) + (k === 2 ? steep : 0);
       mat[i * 4 + 3] = OBS[i] === 3 ? 0 : [0, 1, 0.55, 0.15][WDIST[i]] || 0;   // wet: right by the water, drying within 3 m
     }
-    // the main axis of the slopes (dunes face the wind), then each vertex's own, smoothed over 5 x 5 cells
+    // the wind's direction, bent toward each vertex's own slope (dunes face the wind), smoothed over 5 x 5 cells
     let jxx = 0, jzz = 0, jxz = 0;
     for (let i = 0; i < n; i++) { jxx += gx[i] * gx[i]; jzz += gz[i] * gz[i]; jxz += gx[i] * gz[i]; }
-    const th = 0.5 * Math.atan2(2 * jxz, jxx - jzz), ax = Math.cos(th), az = Math.sin(th);
+    const ax = DYNAMICS.WIND_DIR[0], az = DYNAMICS.WIND_DIR[2];   // the wind (the way the trees sway): ripple crests run across it
     for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
       let sx = 0, sz = 0;
       for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
@@ -5720,7 +5740,7 @@ void groundOverlay(inout vec3 col) {
         size[i] = s0; grow[i] = gr; life[i] = maxLife[i] = l; a0[i] = alpha[i] = a; grav[i] = gv;
         aCol.needsUpdate = true;
       },
-      update(dt) {
+      update(dt, wx = 0, wz = 0) {                  // (wx, wz): the wind, which carries the light dust along
         const drag = Math.exp(-dt * 1.6);
         for (let i = 0; i < max; i++) {
           if (life[i] <= 0) continue;
@@ -5728,8 +5748,8 @@ void groundOverlay(inout vec3 col) {
           if (life[i] <= 0) { alpha[i] = 0; size[i] = 0; continue; }
           const j = i * 3;
           vel[j + 1] -= grav[i] * dt;
-          vel[j] *= drag; vel[j + 2] *= drag;
-          if (grav[i] < 1) vel[j + 1] *= drag;
+          if (grav[i] < 1) { vel[j] = wx + (vel[j] - wx) * drag; vel[j + 2] = wz + (vel[j + 2] - wz) * drag; vel[j + 1] *= drag; }
+          else { vel[j] *= drag; vel[j + 2] *= drag; }
           p[j] += vel[j] * dt; p[j + 1] += vel[j + 1] * dt; p[j + 2] += vel[j + 2] * dt;
           const gh = groundH(p[j], p[j + 2]) + 0.03;
           if (p[j + 1] < gh) { p[j + 1] = gh; vel[j] = vel[j + 1] = vel[j + 2] = 0; }
@@ -6466,6 +6486,104 @@ void groundOverlay(inout vec3 col) {
   // detection and number on the page stays the plan's). In air mode a flight takes off before the route's clock
   // starts and lands after it ends: air.clock runs from -pre, through the route (simT = air.clock), to total + post.
   let weather = { key: "breeze", wind: DYNAMICS.makeWind("breeze") };
+  const _dw = [0, 0, 0], _gw = [0, 0, 0];
+
+  // ---------------------------------------------------------------- the weather: the Weather button, W, or a link word
+  // Calm, Breeze (the default), Windy and Storm: the wind the drones fly through (and Bruce's dust drifts in), the
+  // plants' sway, the water's chop, the clouds' drift, a windsock on each watchtower; in Storm, rain, a low grey sky and
+  // closer haze. It changes nothing the planners or the sensors do (README, "Ideas for next steps").
+  const WEATHER_ORDER = ["calm", "breeze", "windy", "storm"];
+  const weatherBtn = $("weather-btn"), windRead = $("wind-read"), opsWind = $("ops-wind");
+  function setWeather(key) {
+    if (!WX[key] || key === weather.key) return;
+    weather = { key, wind: DYNAMICS.makeWind(key) };
+    weatherBtn.textContent = DYNAMICS.WEATHER[key].name;
+    weatherBtn.setAttribute("aria-label", `Weather: ${DYNAMICS.WEATHER[key].name}`);
+    applyWeather();
+  }
+  function weatherLight() {                         // a storm's overcast: a dimmer sun and flatter light
+    const o = WX[weather.key].over;
+    sun.intensity = THEME.sun[1] * (1 - 0.7 * o);
+    hemi.intensity = THEME.hemi[2] * (1 + 0.1 * o);
+    if (look.cine) renderer.toneMappingExposure = CINE_EXPOSURE * (1 - 0.2 * o);
+  }
+  function applyWeather() {
+    const X = WX[weather.key], W = DYNAMICS.WEATHER[weather.key];
+    windK.value = X.sway; chopK.value = X.chop;
+    sky.material.uniforms.uOvercast.value = X.over;
+    const K = sky.material.uniforms.uCloudK.value, base = look.cine ? [0.46, 0.72, 0.86] : [0.53, 0.78, 0.55];
+    K.set(base[0] - 0.3 * X.over, base[1] - 0.25 * X.over, Math.min(1, base[2] + 0.35 * X.over));   // more cloud, lower
+    OVER.uWet.value = W.rain && look.cine ? 1 : 0;
+    rain.obj.visible = W.rain > 0;
+    waterMats.forEach(m => { m.envMapIntensity = 0.9 * (1 - 0.6 * X.over); });
+    if (THEME) weatherLight();
+    windText();
+  }
+  function windText() {                            // the wind at 10 m: speed, where it comes from, and its gusts
+    const W = weather.wind, mean = W.mean(10), sig = W.sigmas(10)[0];
+    const from = Math.round((Math.atan2(-W.dir[0], W.dir[2]) * 180 / Math.PI + 360) % 360);
+    const text = W.w20 ? `${mean.toFixed(0)} m/s from ${String(from).padStart(3, "0")}° · gusts ${(mean + 2 * sig).toFixed(0)}` : "calm";
+    windRead.textContent = `Wind ${text}`; if (opsWind) opsWind.textContent = `Wind ${text}`;
+  }
+  weatherBtn.onclick = () => setWeather(WEATHER_ORDER[(WEATHER_ORDER.indexOf(weather.key) + 1) % WEATHER_ORDER.length]);
+  addEventListener("keydown", ev => {
+    if ((ev.key === "w" || ev.key === "W") && !ev.metaKey && !ev.ctrlKey && !ev.altKey
+        && !(ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement || ev.target instanceof HTMLTextAreaElement)) weatherBtn.click();
+  });
+
+  // Rain: streaks round the camera, each falling at 9 m/s and carried by the wind, so they slant with it. All the
+  // motion is in the vertex shader (each streak wraps round a box that follows the camera); the quality governor and
+  // reduced motion set how many are drawn.
+  const RAIN_MAX = 2400;
+  const rain = (() => {
+    const seed = new Float32Array(RAIN_MAX * 6), end = new Float32Array(RAIN_MAX * 2), rnd = mulberry(4242);
+    for (let i = 0; i < RAIN_MAX; i++) {
+      const a = rnd(), b = rnd(), c = rnd();
+      seed.set([a, b, c, a, b, c], i * 6); end[i * 2 + 1] = 1;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(RAIN_MAX * 6), 3));
+    geo.setAttribute("aSeed", new THREE.BufferAttribute(seed, 3)); geo.setAttribute("aEnd", new THREE.BufferAttribute(end, 1));
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uCenter: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3(0, -9, 0) },
+                  uBox: { value: new THREE.Vector3(36, 22, 36) }, uLen: { value: 0.55 }, uCol: { value: new THREE.Color(0.86, 0.9, 0.96) }, uA: { value: 0.32 } },
+      vertexShader: `attribute vec3 aSeed; attribute float aEnd;
+uniform float uTime, uLen; uniform vec3 uCenter, uVel, uBox;
+void main() {
+  vec3 p = aSeed * uBox + uVel * uTime;
+  p = mod(p - uCenter + 0.5 * uBox, uBox) + uCenter - 0.5 * uBox;
+  p -= normalize(uVel) * uLen * aEnd;
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}`,
+      fragmentShader: `uniform vec3 uCol; uniform float uA;
+void main() { gl_FragColor = vec4(uCol, uA); }`,
+      transparent: true, depthWrite: false });
+    const obj = new THREE.LineSegments(geo, mat); obj.frustumCulled = false; obj.visible = false; obj.renderOrder = 8;
+    scene.add(obj);
+    return { obj, mat, geo };
+  })();
+  // per frame: the rain round the camera, the windsocks, and the read-out
+  let rainT = 0;
+  function weatherTick(dt, t) {
+    const W = weather.wind;
+    if (rain.obj.visible) {
+      rainT = (rainT + (reduceMotion ? 0.35 : 1) * dt) % 1000;
+      const u = rain.mat.uniforms, mean = W.mean(10);
+      u.uTime.value = rainT; u.uCenter.value.copy(camera.position);
+      u.uVel.value.set(W.dir[0] * mean * 0.8, -9, W.dir[2] * mean * 0.8);
+      u.uA.value = look.cine ? 0.5 : 0.3;
+      const n = Math.round([RAIN_MAX, 1700, 1100, 650][qLevel] * (reduceMotion ? 0.3 : 1));
+      rain.geo.setDrawRange(0, n * 2);
+    }
+    if (air.towers && air.towers.visible) air.list.forEach((tw, i) => {   // windsocks: downwind, filled out by 15 knots
+      if (!tw.sock) return;
+      const sp = tw.sockAt;
+      W.at(sp[0], sp[1], sp[2], 6, t + i * 7.3, _gw);
+      const v = Math.hypot(_gw[0], _gw[2]), fill = clamp(v / 7.7, 0, 1);
+      if (v > 0.05) tw.sock.rotation.y = Math.atan2(_gw[0], _gw[2]);
+      tw.sock.rotation.x = (1 - fill) * 1.35 + (reduceMotion ? 0 : Math.sin(t * (3 + v) + i) * 0.04 * fill);
+    });
+  }
   const floorAt = (x, z) => Math.max(groundH(x, z), waterAt(x, z));   // what a drone lands on, or skims over
   air.clock = 0; air.dyn = DYNAMICS.drone(); air.dynOf = null;
   function airFlight(rt) {                          // take-off, the route, landing: built once per route
@@ -6495,6 +6613,14 @@ void groundOverlay(inout vec3 col) {
     });
   }
   const sightMat = new THREE.MeshBasicMaterial({ color: lin("#ff2b1a"), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+  const sockGeo = (() => {                         // a tapering sleeve along +z from its mouth, in five bands
+    const g = new THREE.CylinderGeometry(0.11, 0.05, 0.75, 12, 5, true).rotateX(-Math.PI / 2).translate(0, 0, 0.375);
+    const pos = g.attributes.position, col = new Float32Array(pos.count * 3), o = lin("#ff5a1f"), w = lin("#f2f2ee");
+    for (let i = 0; i < pos.count; i++) { const band = Math.min(4, Math.floor(pos.getZ(i) / 0.75 * 5 + 1e-4)), c = band % 2 ? w : o; col.set([c.r, c.g, c.b], i * 3); }
+    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    return g;
+  })();
+  const sockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });
   function buildTowers() {                          // a steel watchtower on each tower cell, its searchlight at eye height, its reach on the ground
     if (air.towers) { scene.remove(air.towers); disposeTree(air.towers); }
     const g = new THREE.Group(), steel = std("#2c2622", { roughness: 0.7, metalness: 0.4 }), hutM = std("#3d332b", { roughness: 0.85 }), roofM = std("#231f1d", { roughness: 0.8 });
@@ -6512,6 +6638,10 @@ void groundOverlay(inout vec3 col) {
       const deck = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.12, 1.75), steel); deck.position.y = 4.5; t.add(deck);
       const hut = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.85, 1.25), hutM); hut.position.y = 4.98; t.add(hut);
       const roof = new THREE.Mesh(new THREE.ConeGeometry(1.08, 0.5, 4), roofM); roof.position.y = 5.65; roof.rotation.y = Math.PI / 4; t.add(roof);
+      // a windsock on a short pole at the deck's corner: orange and white bands, its mouth on the pole
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 1.35, 6), steel); pole.position.set(0.8, 5.2, 0.8); t.add(pole);
+      const sock = new THREE.Group(); sock.rotation.order = "YXZ"; sock.position.set(0.8, 5.82, 0.8); t.add(sock);
+      sock.add(new THREE.Mesh(sockGeo, sockMat));
       const head = new THREE.Group(); head.position.y = AIRC.eye; t.add(head);
       const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.21, 0.36, 12), steel); lamp.rotation.x = Math.PI / 2; head.add(lamp);
       const lensM = new THREE.MeshBasicMaterial({ color: lin("#ff6a4a") });
@@ -6526,7 +6656,7 @@ void groundOverlay(inout vec3 col) {
       const line = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1, 6, 1, true), sightMat); line.visible = false; line.renderOrder = 7;
       const tag = symbolTag("tower", `TWR-${n + 1}`); tag.sprite.position.set(x, H[r * C + c] + 6.1, z);
       g.add(t, dome, ring, line, tag.sprite);
-      air.list.push({ head, beamM, lensM, line, tag, r, c, eye: eyeY, phase: n * 1.9, watching: false });
+      air.list.push({ head, beamM, lensM, line, tag, r, c, eye: eyeY, phase: n * 1.9, watching: false, sock, sockAt: [x + 0.8, H[r * C + c] + 5.82, z + 0.8] });
     });
     scene.add(g);
     air.towers = g;
@@ -8115,6 +8245,7 @@ void main() {
     OVER.uCine.value = on ? 1 : 0;
     sky.material.uniforms.uSunDisc.value = on ? 1 : 0;
     sky.material.uniforms.uCloudK.value.set(...(on ? [0.46, 0.72, 0.86] : [0.53, 0.78, 0.55]));
+    applyWeather();
     if (!MAP) return;
     themeMap(); paintBase(); drawMapLayer();
     scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => { m.needsUpdate = true; }); });
@@ -9892,6 +10023,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       if (w === "guess") out.guess = true;
       if (w === "noguess") out.noguess = true;
       if (w === "cinematic") out.cinematic = true;
+      if (w === "calm" || w === "breeze" || w === "windy" || w === "storm") out.weather = w;
       if (w === "fill") out.fill = true;
       if (w === "nofill") out.nofill = true;
       const ew = Object.keys(EYE_HASH).find(k => EYE_HASH[k] === w);
@@ -9922,6 +10054,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     else if (sensing()) parts.push("sensor");
     if (!plan.mode && !ops.on && VIEW_WORD[mode]) parts.push(VIEW_WORD[mode]);
     if (look.cine) parts.push("cinematic");
+    if (weather.key !== "breeze") parts.push(weather.key);   // (Breeze, the default, adds no word)
     const h = "#" + parts.join("/");
     if (h === hashNow) return;
     hashNow = h;
@@ -10212,8 +10345,10 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       while (emitAcc >= 1) { emitAcc -= 1; spawnDust(surf, v, bruce.S.trackSlip); }
       if (s - markS >= 0.3) { markS = s; addMark(bruce.S.mark); }
     }
-    dust.update(dt);
-    if (!reduceMotion) { waterClock.value = windClock.value = t; if (world.tick) world.tick(t); }
+    weather.wind.at(P.x, gy + 1, P.z, 1, t, _dw);
+    dust.update(dt, _dw[0], _dw[2]);
+    if (!reduceMotion) { waterClock.value = t; windClock.value += dt * WX[weather.key].rate; if (world.tick) world.tick(t); }
+    weatherTick(dt, t);
     if (world.tufts && world.tufts.visible)          // grass tiles wholly beyond the tufts' 34 m reach are skipped
       for (const m of world.tufts.children) m.visible = m.geometry.boundingSphere.distanceToPoint(camera.position) < 34;
     drapeRing(P.x, P.z, 1 + 0.03 * Math.sin(t * 3));
@@ -10277,7 +10412,10 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     easeView(dt);
     // haze: from about the distance of what the camera looks at, so a map seen from far out (the opening fly-in,
     // a zoomed-out overview) stays readable instead of fading into the sky; close views keep the map's own haze
-    if (!M.pan) { scene.fog.near = Math.max(C * 0.9, camera.position.distanceTo(controls.target) * 0.75); scene.fog.far = scene.fog.near + C * 1.5; }
+    if (!M.pan) {                                   // (a storm brings the haze in)
+      const hz = WX[weather.key].haze;
+      scene.fog.near = Math.max(C * 0.9 * hz, camera.position.distanceTo(controls.target) * 0.75); scene.fog.far = scene.fog.near + C * 1.5 * hz;
+    }
     // shadows: the whole map from afar; from close by, a box round the rover reaching further ahead than behind
     if (M.follow) {
       const camD = camera.position.distanceTo(controls.target);
@@ -10357,6 +10495,8 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
   sizeMinimap();
   const link = readHash();
   if (link.cinematic) setLook(true);                // before the first map is built, so it is built once
+  if (link.weather) setWeather(link.weather);
+  windText();
   if (link.tour) startTour(link.map !== undefined ? SCENE.maps[link.map].key : null);   // the tour opens the first map itself
   else {
     loadMap(link.map !== undefined ? link.map : 0, link.path === undefined && !link.view);

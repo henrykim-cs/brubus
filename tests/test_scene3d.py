@@ -45,6 +45,20 @@ def test_viewer_has_the_cinematic_look(tmp_path):
     assert "powerPreference" in page and "fastFor" in page                 # the governor steps back up
 
 
+def test_viewer_has_the_weather_and_the_motion_layer(tmp_path):
+    """The Weather switch (button, W key, link words; Breeze adds none), its read-outs, rain and windsocks; and the
+    motion layer (robotnav/dynamics.js) inlined and driving Bruce and the drones."""
+    page = _page(tmp_path)
+    assert 'id="weather-btn"' in page and 'id="wind-read"' in page and 'id="ops-wind"' in page
+    for w in ("calm", "breeze", "windy", "storm"):
+        assert f'w === "{w}"' in page
+    assert 'if (weather.key !== "breeze") parts.push(weather.key);' in page and 'ev.key === "w"' in page
+    assert "const RAIN_MAX" in page and "const sockGeo" in page and "uOvercast" in page and "uWet" in page
+    assert "const DYNAMICS = (() =>" in page and "/*__DYNAMICS__*/" not in page
+    for call in ("DYNAMICS.tankAdvance(", "DYNAMICS.droneAdvance(", "DYNAMICS.flight(", "DYNAMICS.makeWind("):
+        assert call in page
+
+
 def test_viewer_has_the_operator_console(tmp_path):
     page = _page(tmp_path)
     for part in ("ops-ents", "ops-tasks", "ops-tl", "ops-log", "ops-pal", "ops-aar"):   # lists, timeline, log, command bar, report
