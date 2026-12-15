@@ -224,7 +224,7 @@ const KINDS = {
       let peak = 0;
       for (let t = 0.05; t <= 40; t += 0.05) { D.droneAdvance(S, ref, wind, () => 0, t); peak = Math.max(peak, Math.hypot(...S.err)); }
       const h = Math.hypot(S.aero[0], S.aero[2]);
-      out.push({ speed: U, tilt_deg: S.tilt * DEG, expect_deg: Math.atan2(h, S.P.m * D.G - S.aero[1]) * DEG,
+      out.push({ speed: U, tilt_deg: S.thrustTilt * DEG, body_deg: S.tilt * DEG, nacelle_deg: S.nac * DEG, expect_deg: Math.atan2(h, S.P.m * D.G - S.aero[1]) * DEG,
                  simple_deg: Math.atan2(h, S.P.m * D.G) * DEG, err: Math.hypot(...S.err), peak, power: S.power });
     }
     return out;
@@ -240,27 +240,27 @@ const KINDS = {
       for (const wx of c.weathers) {
         const ref = D.makeRef(F.sample), W = D.makeWind(wx), S = D.drone();
         D.droneSettle(S, ref, W, floor, -F.pre);
-        let sum = 0, n = 0, peak = 0, peakAll = 0, tilt = 0, tmax = 0, tmin = Infinity, steps = 0, demand = 0;
+        let sum = 0, n = 0, peak = 0, peakAll = 0, tilt = 0, tmax = 0, tmin = Infinity, steps = 0, demand = 0, nmin = 0, nmax = 0;
         const acc = [0, 0, 0];
         const t0 = process.hrtime.bigint(), end = route.total + F.post;
         for (let k = Math.round(-F.pre / STEP) + 1; k * STEP <= end; k++) {
           steps += D.droneAdvance(S, ref, W, floor, k * STEP);
           const t = S.t;
-          if (!S.skidLoad) tilt = Math.max(tilt, S.tilt);               // (in the air: on the ground it sits at the ground's slope)
-          tmax = Math.max(tmax, S.thrust);
+          if (!S.skidLoad) { tilt = Math.max(tilt, S.tilt); nmin = Math.min(nmin, S.nacL, S.nacR); nmax = Math.max(nmax, S.nacL, S.nacR); }   // (in the air)
+          tmax = Math.max(tmax, S.Tr[0] + S.Tr[1]);                     // (the rotors' own thrust; ground effect adds to it)
           if (t >= 0 && t <= route.total) {
             const e = Math.hypot(...S.err);
-            peakAll = Math.max(peakAll, e); tmin = Math.min(tmin, S.thrust);
+            peakAll = Math.max(peakAll, e); tmin = Math.min(tmin, S.Tr[0] + S.Tr[1]);
             if (t >= 2) { sum += e * e; n++; peak = Math.max(peak, e); }
             ref.acc(t, acc); demand = Math.max(demand, Math.hypot(acc[0], acc[2]));   // what the plan asks of it sideways
           }
         }
         out.push({ name: fl.name, weather: wx, seconds: route.total, rms: Math.sqrt(sum / Math.max(n, 1)), peak, peak_all: peakAll,
-                   tilt_deg: tilt * DEG, thrust_max: tmax / S.P.Tmax, thrust_min: tmin, landed: S.landed, demand, end_err: Math.hypot(S.p[0] - ref.pos(S.t, o)[0], S.p[2] - o[2]), skid: S.skidLoad, rotors_end: Math.max(...S.W),
+                   tilt_deg: tilt * DEG, nacelle_min_deg: nmin * DEG, nacelle_max_deg: nmax * DEG, thrust_max: tmax / S.P.Tmax, thrust_min: tmin, landed: S.landed, demand, end_err: Math.hypot(S.p[0] - ref.pos(S.t, o)[0], S.p[2] - o[2]), skid: S.skidLoad, rotors_end: Math.max(...S.W),
                    us_per_step: Number(process.hrtime.bigint() - t0) / 1e3 / steps });
       }
     }
-    return { tilt_max_deg: D.DRONE.tiltMax * DEG, flights: out };
+    return { tilt_max_deg: D.DRONE.tiltMax * DEG, nac_min_deg: D.DRONE.nacMin * DEG, nac_max_deg: D.DRONE.nacMax * DEG, flights: out };
   },
   drone_frames(c) {                                 // a flight drawn at two frame rates: identical states
     const ref = D.makeRef((t, o) => { o[0] = 3 * Math.sin(t / 3); o[1] = 8 + Math.sin(t / 2); o[2] = 5 * t; o[3] = 0; o[4] = 5; o[5] = 1; });
@@ -270,7 +270,7 @@ const KINDS = {
       let t = 0, next = 1;
       while (next <= c.seconds) {
         t += c.playback / fps;
-        if (t >= next - 1e-9) { D.droneAdvance(S, ref, W, () => 0, next); snaps.push([S.k, ...S.p, ...S.v, ...S.u, S.yaw, ...S.W, ...S.integ]); next++; }
+        if (t >= next - 1e-9) { D.droneAdvance(S, ref, W, () => 0, next); snaps.push([S.k, ...S.p, ...S.v, ...S.u, S.yaw, S.nac, ...S.W, ...S.integ]); next++; }
         D.droneAdvance(S, ref, W, () => 0, t);
       }
       return snaps;

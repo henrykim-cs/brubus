@@ -13,7 +13,7 @@ watchtower detects and tracks a drone. It is the real page, filmed frame by fram
 
 New here? [Who it is for](#who-it-is-for) says what problem it solves and what it does not claim, and [Why Brubus?](#why-brubus) says what the project is meant to show.
 
-The rover is **Bruce**: a tracked, matte-black rhomboid tank with a hedgehog coat of steel spikes. He finds his way
+The rover is **Bruce**: a tracked, matte-black rhomboid tank. He finds his way
 across three hilly maps (grassland, desert dunes with oasis ponds, and a tropical island) using five pathfinding
 algorithms. Each map opens empty: add any of its 20 preset routes, or set your own start and
 finish, and the rover works out the quickest path over the hills while a follow drone films it.
@@ -22,7 +22,7 @@ callsign tags, and colour kept for meaning (blue is ours, red is the watchtowers
 Press **Cinematic** for the same scene in natural light: each map's own colours under a blue sky, a low golden sun
 with long shadows and a filmic tone curve, the console's panels still on top. The vehicles move like machines, not
 game pieces: Bruce rides on road wheels with springs and his tracks work against the ground, and each drone is a
-quadrotor whose autopilot flies the plan through the wind, from a calm day to a storm (**Weather**).
+tiltrotor whose autopilot flies the plan through the wind, from a calm day to a storm (**Weather**).
 A dashed line shows the shortest route a robot that ignores hills would take, so you can see what
 reading the terrain buys you. You can **watch the search**: two planners side by side, cell by cell.
 And the rover can drive **seeing only a few metres around it**, re-planning with **D\* Lite** as it
@@ -109,7 +109,7 @@ For readers who know the usual names, here is what BRUBUS does under them, and w
 | **Terrain classification** | Three models label Bruce's camera frames by kind of ground. On 720 test frames from maps none of them trained on, the U-Net gets 94.3% of ground pixels right, against 90.6% for classic machine learning and 83.6% for colour alone ([more](#stage-4-bruce-learns-to-see-the-ground)). |
 | **Persistent world model** | A map of the kind of ground in every cell, built up as he drives from the camera's labels and a 5 m range sensor, with a learned guess for ground he has not seen yet. D\* Lite re-plans on it: on 90 test trips held out from all tuning, his drives end 3.2% over the quickest route with the U-Net, against 8.9% with no camera ([more](#stage-4h-filling-in-the-ground-he-hasnt-seen)). |
 | **Multi-target tracking** | The four watchtowers report noisy range-and-bearing detections with no names on them, plus false alarms. A tracker turns them into tracks: a Kalman filter per track, gating, global nearest neighbour assignment (the Hungarian method) and a likelihood-ratio score to confirm a track. Its settings were chosen on validation missions and it was scored once on 90 held-out ones with GOSPA: at the console's false-alarm rate it scores 3.3 m against 6.6 m for the first tracker's rules, with 0.2 false tracks a minute against 7 ([more](#tracks-without-names)). |
-| **Vehicle dynamics and flight control** | A motion layer under the planners: Bruce's suspension (ten road wheels on springs and dampers, one-sided contact, bump stops, load transfer) and his tracks' speeds and slip on each kind of ground; each drone a quadrotor (thrust, drag, rotor lag, ground effect) flown by an autopilot with a disturbance observer that is never told the wind, through Dryden turbulence. It is tested against the physics: sag, slopes, hover, steady wind, the turbulence's statistics, every preset route and air route ([more](#how-bruce-and-the-drones-move)). |
+| **Vehicle dynamics and flight control** | A motion layer under the planners: Bruce's suspension (ten road wheels on springs and dampers, one-sided contact, bump stops, load transfer) and his tracks' speeds and slip on each kind of ground; each drone a tiltrotor (two rotors on tilting nacelles, wing lift, drag, rotor lag, ground effect) flown by an autopilot with a disturbance observer that is never told the wind, through Dryden turbulence. It is tested against the physics: sag, slopes, hover, steady wind, the turbulence's statistics, every preset route and air route ([more](#how-bruce-and-the-drones-move)). |
 | **Operator interface** | The console: task a ground vehicle and three drones, compare three plans by time and by the risk of being detected, approve one, and follow it on a timeline, an event log and an after-action report ([more](#the-operator-console)). |
 
 What these names do not mean here: it is a simulation on generated maps, with no real vehicle, sensor feed or deployment.
@@ -393,7 +393,7 @@ same cells, the same work at every step, the same plans and the same cells sense
 ![Air mode on the grassland, seen from in front of the drone: UAV-01, tagged with its friendly-aircraft symbol, flies the direct route (dashed) inside a watchtower's red sight dome; a red sight line joins them, the telemetry reads Seen, and the hatched ground shows where the towers see even a low flight](docs/air.png)
 
 Press **✈ Air** (next to the map buttons) and the trip is flown instead: our drone, UAV-01, matte black
-with four rotors and a blue eye, takes off at the start and lands at the finish. Four watchtowers
+a tiltrotor with a blue eye in its nose, takes off at the start and lands at the finish. Four watchtowers
 (TWR-1 to TWR-4) stand on the highest open ground, at least 30 m apart, each with a searchlight. A tower
 sees 24 m, but only along a clear line of sight: the hills and trees between it and the drone block
 the view, so a drone flying low behind a ridge is hidden (terrain masking, as with real radar). Each
@@ -1649,13 +1649,9 @@ The rover is modelled on the British Mark IV/V "male" tank of 1917–18, at abou
   swing toward the next bend and sweep from side to side at the finish.
 - **A raised cab** at the front of the roof with a hatch, vision ports with dark slits, pistol ports,
   a rear door, and about 480 rivets along the plate edges and seams.
-- **Spikes**: about 270 steel spikes cover the roof and the cab top. Each one leans back like a
-  hedgehog's quill and fans outward toward the sides.
 
-Everything except the spikes and the running gear is matte black: a physically based paint (rough, non-metallic) that
-picks up only a soft sheen from the sky. The spikes are polished steel (fully metallic, low
-roughness). They reflect an environment map built from each map's sky and toned toward grey, so
-they read as steel on every map.
+Everything except the running gear is matte black: a physically based paint (rough, non-metallic) that picks up only
+a soft sheen from an environment map built from each map's sky and toned toward grey.
 
 ## How Bruce and the drones move
 
@@ -1715,33 +1711,44 @@ against the ground under him a righting moment holds him upright. It acts for 0.
 grassland, 2.1% in the desert and 0.5% on the island, and the tests report it. A side-slope limit in the planners is
 in [Ideas for next steps](#ideas-for-next-steps).
 
-### The drones: quadrotors with an autopilot
+### The drones: tiltrotors with an autopilot
+
+Each drone is a small tiltrotor: a slim fuselage, a straight wing, a V-tail and twin skids, and on each wingtip a
+nacelle carrying a rotor that tilts from straight up toward straight ahead. Up to about 17 m/s through the air, as on
+these routes, it flies in helicopter mode: the nacelles tilt forward and back to move and to lean into the wind, the
+body rolls to move sideways (one rotor pushes harder than the other), and the nacelles tilt apart to turn it. The
+body stays nearly level, as a tiltrotor's does.
 
 | | |
 |---|---|
-| Mass, size | 20 kg; 2.1 m across its diagonal, motor to motor, with 0.83 m props |
-| Thrust | up to twice its weight (it hovers at half); 250 rad/s in a hover, 354 at most |
-| Rotors | each lags its command with a 50 ms time constant; diagonal pairs spin the same way |
-| Drag | the body: quadratic, over 0.2 m² level, growing to 0.5 m² edge-on as it tilts; the rotors: 0.01 N per N of thrust per m/s of air across the discs |
+| Mass, size | 20 kg; 2.4 m between the rotor hubs, 1.2 m rotors, a 0.6 m² wing |
+| Thrust | up to twice its weight (it hovers at half); 150 rad/s in a hover, 212 at most |
+| Rotors | each lags its command with an 80 ms time constant (big, slow rotors); they turn opposite ways |
+| Nacelles | from 20° aft to 60° forward, at up to 2 rad/s with a 0.1 s lag; up to 10° apart to turn |
+| Body | roll and pitch together within 35°, a 0.12 s lag and 2.5 rad/s at most |
+| Drag | the body: quadratic, over 0.25 m² edge-on to the air, up to 0.7 m² flat to it (the wing counts flat); the rotors' H-force across their discs: 0.01 N per N of thrust per m/s |
+| Wing | lift in forward flight: C_L = 0.3 + 4.5 α, at most 1.1 |
 | Ground effect | Cheeseman and Bennett, T / (1 − (R / 4z)²), capped at 1.3 |
 | Skids | a spring and a damper under each end, friction on the ground |
-| Attitude | tilt up to 35°, a 0.10 s lag and 3 rad/s at most; heading along the path, held in a hover |
 | Position loop | PD (6 /s², 5 /s) with the plan's acceleration fed forward, and a disturbance observer (0.4 s) |
 | Power | momentum theory per rotor over a figure of merit of 0.7, plus the body's drag (shown on the drone's tag) |
 
 The autopilot is never told the wind. It flies the planned position and velocity, with the plan's acceleration
 (finite differences, smoothed) fed forward, and a disturbance observer learns the push of the air from what the
 drone feels: its measured acceleration less what its own thrust and gravity explain. The thrust vector that asks for
-gives the attitude (up along it, within 35°) and, along the body's up axis, the collective thrust. The attitude
-follows with a lag and rate limits, the closed attitude loop of a real autopilot; the moments that motion takes and
-the collective go through a mixer to four rotor speeds, and the translation feels the thrust of the rotors as they
-actually spin. Banking in turns, pitching to speed up and to brake, and leaning into the wind all come out of this.
-Each rotor disc on screen spins at its own rotor's speed, its blur thicker the faster it turns.
+is shared out: its sideways part sets the body's roll, its forward part the nacelles' tilt, and what the nacelles'
+range can't reach (braking hard, say) the body's pitch. Along the rotors' axis it is the collective thrust. Heading
+follows the path and holds in a hover; in a strong crosswind the drone crabs, turning its nose up to 70° toward the
+force it needs so the nacelles carry what rolling alone could not. Roll, pitch and the nacelles follow with lags and
+rate limits, the closed loops of a real autopilot and its actuators; a mixer splits the collective and the roll
+moment between the two rotors and the yaw moment into the nacelles' differential tilt, and the translation feels
+the thrust of the rotors as they actually spin, along the nacelles as they actually point. Each rotor disc on
+screen spins at its own rotor's speed, its blur and its blade-tip ring brighter the faster it turns.
 
 In air mode a flight starts on the ground: the rotors spin up, it climbs out of ground effect, flies the route on the
 route's own clock, then descends, flares, settles on its skids at the ground's slope (20° at most) and spins down.
 
-![The drone in a storm over the island, leaning hard into the wind in the rain (paused, cinematic look)](docs/dynamics-storm.png)
+![The tiltrotor in a storm over the island, rolled and crabbing into the wind with its nacelles tilted, in the rain (paused, cinematic look)](docs/dynamics-storm.png)
 
 ### The wind
 
@@ -1771,9 +1778,9 @@ ripples run across the wind. Bruce is too heavy to notice it, but his dust drift
 | A 20% slope | 13.14° against 13.24° from the static balance: steeper than the 11.31° slope, as the climb loads his rear wheels; with his centre of mass at the ground, 11.31° |
 | The tracks in a turn and a pivot | they average the plan's speed and differ by yaw rate × gauge (to 1e-15); in a pivot they run opposite ways |
 | His wheels on all 60 preset routes | never more than 1.03 mm into the ground past their sinkage (limit 2 mm), travel within its limits |
-| Hover | thrust = m g to 1e-9, four rotors alike; 1.7 kW |
-| A steady wind | tilt 2.07°, 6.20°, 12.70° at 3, 7, 11 m/s, within 0.001° of the forces' balance; the position error goes to zero; power 1.70, 1.75, 1.95 kW |
-| Every air route (120) in every weather | tilt within 35°, thrust within its limits, every flight lands and stops its rotors |
+| Hover | thrust = m g to 1e-9, both rotors alike; 1.67 kW |
+| A steady wind | the rotors' axis tilts 2.15°, 6.69°, 14.14° at 3, 7, 11 m/s (the body rolls 12.3° and the nacelles tilt 7.1° at 11 m/s), within 0.0001° of the forces' balance; the position error goes to zero; power 1.67, 1.73, 1.98 kW |
+| Every air route (120) in every weather | the body within 35°, the nacelles within their range, thrust within its limits, every flight lands and stops its rotors |
 | The turbulence over 10,000 s | its σ within 1.3% and its correlation lengths within 5% of Dryden's (the test allows 10%); the same seed, the same gusts |
 | Frame rate | the same drive and flight at 30 and at 144 fps: identical states |
 | Nothing measured changed | every function that plans, times, senses, tracks or reports is its text from before the motion layer |
@@ -1782,21 +1789,24 @@ How closely a drone follows the plan, from 2 s into each route (the plan starts 
 
 | | Calm | Breeze | Windy | Storm |
 |---|---|---|---|---|
-| Grassland: RMS mean (worst), peak | 0.94 (1.64), 4.6 m | 0.95 (1.68), 4.6 m | 1.06 (1.84), 5.3 m | 2.57 (8.10), 13.0 m |
-| Desert | 0.75 (2.13), 4.4 m | 0.76 (2.10), 4.5 m | 0.83 (2.09), 5.3 m | 1.27 (3.86), 7.7 m |
-| Island | 1.08 (1.90), 7.2 m | 1.11 (1.95), 7.1 m | 1.24 (2.22), 6.8 m | 2.20 (5.42), 9.3 m |
+| Grassland: RMS mean (worst), peak | 0.63 (1.08), 5.0 m | 0.65 (1.11), 5.7 m | 0.72 (1.14), 4.4 m | 0.98 (3.97), 8.0 m |
+| Desert | 0.54 (1.12), 3.5 m | 0.56 (1.35), 3.6 m | 0.59 (1.62), 4.2 m | 0.71 (1.48), 4.0 m |
+| Island | 0.80 (1.52), 4.5 m | 0.80 (1.45), 4.0 m | 0.88 (1.59), 3.9 m | 1.15 (3.40), 8.6 m |
 
 Most of that is the plan, not the wind: the air routes are voxel paths that turn sharp corners and step 3 m between
-flight levels at 5 m/s, which asks for up to 29 m/s² sideways, and 35° of tilt gives 6.9 m/s². No choice of gains
+flight levels at 5 m/s, which asks for up to 29 m/s² sideways, and 35° of roll gives 6.9 m/s². No choice of gains
 changes it much; a trajectory smoothed to the drone's limits would (see [Ideas for next steps](#ideas-for-next-steps)).
-In a storm the headwind at flight height (about 12 m/s plus its gusts) is close to all the drone can lean against.
+In a storm the wind at flight height (about 12 m/s plus its gusts) is near the limit of what rolling can hold; the
+crab into the wind is what keeps the worst flights within a few metres.
 
-The physics costs 0.03–0.16 ms a frame for all the vehicles together at the default speeds on an M3 Pro (0.28 ms in
+The physics costs 0.03–0.16 ms a frame for all the vehicles together at the default speeds on an M3 Pro (0.30 ms in
 the console at 10×), and the benchmark's frame rates are unchanged.
 
 **What it doesn't claim.** The parameters are chosen to be plausible for a vehicle this size, not identified from a
-real one. The attitude is a model of a closed attitude loop, not a simulation of the rotors' moments. The drone's
-power uses the hover form of momentum theory, so it ignores the lift a rotor gains in forward flight. It is
+real one. The attitude is a model of a closed attitude loop, not a simulation of the rotors' moments, and the pitch
+moment a tiltrotor takes from its rotors' cyclic isn't modelled. It stays in helicopter mode (the nacelles reach
+60°), as these slow routes need; the conversion to wing-borne flight isn't modelled. The power uses the hover form of
+momentum theory, so it ignores the lift a rotor gains in forward flight. It is
 display-only, so the planners' numbers are unchanged, and the weather doesn't affect sensing or planning yet.
 
 ## The maps
@@ -1886,7 +1896,7 @@ What's on the ground, in both looks:
   and rock. It dims the sky's light in hollows, gullies and under the trees, so the hills read in
   depth from any angle and trees stand on the ground instead of floating over it, at no cost per frame.
 - **Shadows**: the sun's 2048×2048 shadow map covers the whole map from afar and a tight box round
-  the rover from close by, so its spikes and treads cast crisp shadows. The box moves in whole
+  the rover from close by, so its running gear and treads cast crisp shadows. The box moves in whole
   shadow-map texels, so shadow edges don't crawl as it follows.
 - **Quality governor**: if frames stay under about 40 fps for a few seconds, the viewer steps down
   once at a time: render scale, then soft leaf edges, then grass and shadow-map size. After a long
@@ -2128,6 +2138,26 @@ gives the same bits as an x86-64 one, not merely close ones. Where Python is set
 `python main.py parity` on that machine; the Linux GCC job runs the Python tests; and one more job repeats
 the C++ tests under AddressSanitizer and UndefinedBehaviorSanitizer.
 
+## Why three.js, and not CesiumJS
+
+CesiumJS is the usual choice for geospatial work: a WGS84 globe, streamed real-world terrain and imagery, and
+geographic coordinates done right. It was weighed for BRUBUS and not adopted, because nothing here needs it yet:
+
+- **Coordinates and terrain.** The three maps are generated 96 × 96 m terrains in local metres; they have no latitude,
+  longitude or datum, so there are no coordinate transformations for Cesium to get right, and no real elevation or
+  imagery for it to stream.
+- **Paths and vehicles.** The routes draped on the ground, Bruce's running gear, the tiltrotors and the overlays are
+  custom three.js work that Cesium would not improve; with both, the page would run two renderers and keep two
+  cameras in step.
+- **Speed and size.** The page holds the display's frame rate with the physics at 0.3 ms a frame or less, as one
+  self-contained file. Cesium would add a large library and its own render loop to that.
+- **The page is plain HTML and three.js r128**, with no React; a React port was tried and dropped because it looked
+  worse.
+
+What would change the answer: running BRUBUS on real places (a real elevation model and imagery, missions given in
+latitude and longitude). Then Cesium would carry the globe, the terrain and the imagery, and three.js would keep the
+vehicles and the effects, with the planners working on a local grid cut from the real terrain.
+
 ## Layout
 
 | File | What it does |
@@ -2139,12 +2169,12 @@ the C++ tests under AddressSanitizer and UndefinedBehaviorSanitizer.
 | `robotnav/sensing.py` | How the towers detect, for the operator console: the chance per look against range (Swerling 1), hazard and route risk, the first tracker's extended Kalman filter, Wilson's interval; the page takes its constants from here |
 | `robotnav/tracking.py` | The towers' tracker: converted-measurement Kalman filters, gating, global nearest neighbour assignment, confirming by count or by score; the missions, false alarms, oracle and GOSPA it is scored with, and the screen that chose its settings |
 | `robotnav/tracker.js` | The tracker's port, inlined in the page for the console; `tools/track_check.js` runs it under Node for the tests |
-| `robotnav/dynamics.js` | How Bruce and the drones move (display only): Bruce's suspension, tracks and soils, the quadrotor and its autopilot, take-off and landing, the wind (shear and Dryden turbulence); plain numbers, no three.js, inlined in the page |
+| `robotnav/dynamics.js` | How Bruce and the drones move (display only): Bruce's suspension, tracks and soils, the tiltrotor and its autopilot, take-off and landing, the wind (shear and Dryden turbulence); plain numbers, no three.js, inlined in the page |
 | `tools/dynamics_check.js` | Runs `dynamics.js` under Node on cases from `tests/test_dynamics.py`: the physics checks, every preset route and air route, the wind's statistics, the same states at any frame rate |
 | `robotnav/scene3d.py` | Exports the three maps and their preset paths into the self-contained viewer (and the live demo page, with link previews), with Bruce's learned networks and the hidden world for the AI mode, and his camera's models, lights and constants for the camera mode |
 | `robotnav/intro_art.py` | The intro's art: draws the sonar backdrop (range rings, bearing lines and a tick every 5 degrees, in the badge's olive on near-black) as SVG and inlines the badge |
 | `tools/shark_logo.py` | Prepares the badge (`robotnav/assets/logo.webp`) from the logo's artwork: clears its black ground so the backdrop shows around it, and saves a 900 px WebP |
-| `robotnav/viewer3d.html` | Three.js viewer: maps, sky, water, contour lines, palms and trees, planners, D\* Lite and the air route in the browser, watching the search, the sensor drive, the drone and its watchtowers, the operator console (entities, tasking, timeline, report, command bar), the AI mode (Bruce's network and the hidden world, ported from Python digit for digit), the camera mode (his camera, a model's labels and his map as he drives), MIL-STD-2525 symbols and callsign tags, preset paths, picking, drawing, drone camera and its compass and altitude read-outs, the spiked tank, the tour, links to a view, the frame-rate benchmark |
+| `robotnav/viewer3d.html` | Three.js viewer: maps, sky, water, contour lines, palms and trees, planners, D\* Lite and the air route in the browser, watching the search, the sensor drive, the drone and its watchtowers, the operator console (entities, tasking, timeline, report, command bar), the AI mode (Bruce's network and the hidden world, ported from Python digit for digit), the camera mode (his camera, a model's labels and his map as he drives), MIL-STD-2525 symbols and callsign tags, preset paths, picking, drawing, drone camera and its compass and altitude read-outs, the tank, the tour, links to a view, the frame-rate benchmark |
 | `robotnav/eyes.js` | The camera mode's engine (stage 4b), inlined in the page and run in a Web Worker: the camera, the three models, the map built from what he sees, and D\* Lite, ported from Python; `tools/eyes_check.js` runs it under Node for the tests |
 | `cpp/` | The C++ core: planners, D\* Lite, the air route, the detection field and Monte Carlo trials on a thread pool, map files, the `robotnav` tool, unit tests, the pybind11 module and the WebAssembly build (`cpp/wasm/`, `tools/build_wasm.sh`) ([cpp/README.md](cpp/README.md)) |
 | `robotnav/learn/` | The learning work: the labels (true time to the goal, A\* with a table of estimates, re-expanding A\*), the data set, the baseline, the network's features and inference (`features.py`, `model.py`), training with PyTorch (`train.py`), the benchmark (`evaluate.py`), stage 3's learned terrain speeds (`speeds.py`: the hidden true world, the driving logs, the network and the study), and stage 4's seeing (`camera.py`: the camera and its exact labels; `vision.py`: the frames, the colour and classic baselines, the U-Net and its NumPy inference, the map built from what he sees, the drives and the study; `rng.py`: NumPy's random numbers written out, which the page's camera noise follows; `heights.py`: stage 4g's guess for the ground he hasn't seen, from the heights round each cell; `fill.py`: stage 4h's network that fills it in from his whole map so far, its partial maps and fresh training maps) |

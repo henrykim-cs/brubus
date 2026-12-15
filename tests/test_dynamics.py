@@ -102,20 +102,20 @@ def test_a_drone_hovers_at_its_weight_on_four_equal_rotors(tmp_path):
     [r] = run(tmp_path, [dict(kind="drone_hover")])
     assert r["thrust"] == pytest.approx(r["weight"], rel=0.005)
     assert max(r["W"]) - min(r["W"]) < 1e-6 * max(r["W"]) and r["err"] < 0.01
-    assert 1000 < r["power"] < 2500                                     # momentum theory over a figure of merit of 0.7
+    assert 700 < r["power"] < 2000                                      # momentum theory over a figure of merit of 0.7
 
 
 def test_a_drone_leans_into_a_steady_wind_and_holds_its_place(tmp_path):
     [r] = run(tmp_path, [dict(kind="drone_steady", speeds=[3.0, 7.0, 11.0])])
     for q in r:
-        # tilt = atan(horizontal air force / (m g less its vertical part)); the rotor drag in the tilted disc has one
+        # the rotors' axis tilts to atan(horizontal air force / (m g less its vertical part)): drag, H-force and lift
         assert q["tilt_deg"] == pytest.approx(q["expect_deg"], abs=0.5), q
         assert q["err"] < 0.01                                           # the observer takes up the wind: no error left
     assert r[0]["tilt_deg"] < r[1]["tilt_deg"] < r[2]["tilt_deg"]
     assert r[0]["power"] < r[1]["power"] < r[2]["power"]                 # and the wind costs power
 
 
-AIR_LIMITS = {"calm": (1.5, 7.5), "breeze": (1.5, 7.5), "windy": (1.6, 7.5)}   # mean RMS and worst peak (m), from 2 s in
+AIR_LIMITS = {"calm": (1.0, 7.0), "breeze": (1.0, 7.0), "windy": (1.0, 7.0), "storm": (1.5, 10.0)}   # mean RMS, worst peak (m), from 2 s in
 
 
 @lru_cache(maxsize=None)
@@ -152,9 +152,10 @@ def test_drones_fly_every_air_route_in_every_weather(tmp_path, theme):
     ground, flights = air_routes(theme)
     [r] = run(tmp_path, [dict(kind="drone_routes", map=ground, flights=flights, weathers=["calm", "breeze", "windy", "storm"])])
     for q in r["flights"]:
-        assert q["tilt_deg"] <= r["tilt_max_deg"] + 1e-6, q             # never past 35 degrees in the air
+        assert q["tilt_deg"] <= r["tilt_max_deg"] + 1e-6, q             # the body never past 35 degrees in the air
+        assert r["nac_min_deg"] - 1e-6 <= q["nacelle_min_deg"] and q["nacelle_max_deg"] <= r["nac_max_deg"] + 1e-6, q
         assert 0.0 <= q["thrust_min"] and q["thrust_max"] <= 1.0 + 1e-9, q
-        assert q["landed"] and q["rotors_end"] < 25.0, q                # down on its skids, rotors all but stopped (hover: 250 rad/s)
+        assert q["landed"] and q["rotors_end"] < 25.0, q                # down on its skids, rotors all but stopped (hover: 150 rad/s)
     for w in ("calm", "breeze", "windy", "storm"):
         qs = [q for q in r["flights"] if q["weather"] == w]
         mean = sum(q["rms"] for q in qs) / len(qs)

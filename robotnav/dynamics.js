@@ -1,7 +1,7 @@
 // How Bruce and the drones move (README, "How Bruce and the drones move"): a motion layer under the planners. The
 // planners still decide every route and every time; this file makes each vehicle follow its planned trajectory the
 // way a real vehicle would. Bruce rides on ten road wheels with springs and dampers and his tracks work against the
-// ground; each drone is a quadrotor whose autopilot flies the plan through the wind.
+// ground; each drone is a tiltrotor whose autopilot flies the plan through the wind.
 //
 // It is display-only: route timing, detections, tracks, risk, separation and every number the page or the README
 // reports keep using the planned state. Plain numbers and arrays, no three.js: the page reads the outputs to pose its
@@ -542,31 +542,38 @@ const DYNAMICS = (() => {
     };
   }
 
-  // ---------------------------------------------------------------- the drones: quadrotors with an autopilot
-  // The model is 2.1 m across its diagonal, motor to motor, with 0.83 m props. Rigid body; forces: the rotors' thrust
-  // along the body's up axis (each rotor's speed lags its command by TAU_R; ground effect near the ground, Cheeseman-
-  // Bennett, capped); gravity; quadratic drag of the body on its speed through the air, over an area that grows as it
-  // tilts; linear rotor drag in the rotor plane, in proportion to thrust; and the skids on the ground.
+  // ---------------------------------------------------------------- the drones: tiltrotors with an autopilot
+  // Each drone is a small tiltrotor: a fuselage, a straight wing, a V-tail, and on each wingtip a nacelle carrying a
+  // 1.2 m rotor that tilts from straight up (0) toward straight ahead. Up to about 17 m/s through the air, as on these
+  // routes, it flies in helicopter mode: the nacelles tilt forward and back to move and to lean into the wind, the
+  // body rolls to move sideways (the two rotors' thrust differs), and the nacelles tilt apart to turn it; the body
+  // stays nearly level. Rigid body; forces: the rotors' thrust along the nacelles (each rotor's speed lags its command
+  // by TAU_R; ground effect near the ground, Cheeseman-Bennett, capped); gravity; quadratic drag of the body over an
+  // area that depends on which way the air meets it; the rotors' H-force across their discs, in proportion to thrust;
+  // the wing's lift in forward flight; and the skids on the ground.
   // The autopilot is never told the wind: a position and velocity loop (PD, with a disturbance observer that learns the
-  // push of the air from what it feels) and
-  // the plan's acceleration fed forward ask for a thrust vector; its direction is the attitude wanted (heading along
-  // the path, held in a hover) and its size along the body's up axis is the collective thrust. The attitude follows
-  // with a first-order lag and rate limits (the closed attitude loop), and a mixer turns the collective and the moments
-  // that motion takes into four rotor speeds, diagonal pairs spinning opposite ways.
+  // push of the air from what it feels) and the plan's acceleration fed forward ask for a thrust vector. Its sideways
+  // part sets the body's roll, its forward part the nacelles' tilt (past the nacelles' range, the body pitches too),
+  // and along the rotors' axis it is the collective thrust. Roll, pitch and the nacelles follow with first-order lags
+  // and rate limits (the closed attitude loop); a mixer splits the collective and the roll moment between the two rotors
+  // and the yaw moment into the nacelles' differential tilt (the pitch moment goes to the rotors' cyclic, not modelled).
   const DRONE = (() => {
-    const m = 20, arm = 0.58 * 1.3, R = 0.32 * 1.3, Whover = 250;
-    const kT = m * G / 4 / (Whover * Whover), Tmax = 2 * m * G;                    // it hovers at half its thrust
+    const m = 20, arm = 1.2, R = 0.6, Whover = 150;
+    const kT = m * G / 2 / (Whover * Whover), Tmax = 2 * m * G;                    // it hovers at half its thrust
     return {
-      m, arm, R, A: Math.PI * R * R, rho: 1.225, kT, Tmax, Whover, Wmax: Math.sqrt(Tmax / 4 / kT), Widle: 0.5 * Whover,
-      tauR: 0.05, kM: 0.016,                        // rotor time constant (s); yaw moment per newton of thrust (m)
-      I: [3.9, 7.3, 3.9],                           // about body x (across), y (up), z (forward): four 1.5 kg motors 1.07 m out, and the body
-      CdA0: 0.2, CdAtop: 0.5, kRD: 0.01,           // drag area level and edge-on to the air (m²); rotor drag (N per N of thrust per m/s)
-      tiltMax: 35 * Math.PI / 180, tauAtt: 0.10, rateMax: 3, tauYaw: 0.4, yawRateMax: 1.5,
+      m, arm, R, A: Math.PI * R * R, rho: 1.225, kT, Tmax, Whover, Wmax: Math.sqrt(Tmax / 2 / kT), Widle: 0.5 * Whover,
+      tauR: 0.08,                                   // rotor time constant (s): big, slow rotors
+      I: [4.5, 9.0, 6.5],                           // about body x (across), y (up), z (forward): two 2 kg nacelles 1.2 m out, wing and body
+      CdAside: 0.25, CdAtop: 0.7, kRD: 0.01,        // drag area edge-on and flat to the air (m²: the wing counts flat); rotor H-force (N per N per m/s)
+      wingS: 0.6, CL0: 0.3, CLa: 4.5, CLmax: 1.1,   // the wing: area (m²), lift at zero angle, per radian, at most
+      tiltMax: 35 * Math.PI / 180,                  // the body's tilt (roll and pitch together), at most
+      nacMin: -20 * Math.PI / 180, nacMax: 60 * Math.PI / 180, nacRate: 2.0, tauNac: 0.1, yawTilt: 10 * Math.PI / 180,
+      tauAtt: 0.12, rateMax: 2.5, tauYaw: 0.5, yawRateMax: 1.2, crabMax: 70 * Math.PI / 180,
       Kp: 6.0, Kd: 5.0, tauD: 0.4, dMax: 15,        // position loop (1/s², 1/s); the disturbance observer's lag (s) and limit (m/s²)
       FM: 0.7,                                      // rotors' figure of merit (power)
-      skid: 0.31, skidPts: [[0.273, 0.47], [-0.273, 0.47], [0.273, -0.47], [-0.273, -0.47]],   // body centre over the skids; skid ends
-      skidK: 10000, skidC: 650, mu: 0.8, rotorUp: 0.16,
-      rotors: [[1, 1, 1], [-1, 1, -1], [1, -1, -1], [-1, -1, 1]],   // [x, z, spin]: as the model's discs, diagonal pairs alike
+      skid: 0.33, skidPts: [[0.25, 0.4], [-0.25, 0.4], [0.25, -0.4], [-0.25, -0.4]],   // body centre over the skids; skid ends
+      skidK: 10000, skidC: 650, mu: 0.8, hubUp: 0.12, hubOut: 0.32,   // the rotor hubs: up from the wing, out along the nacelle
+      rotors: [[1, 0, 1], [-1, 0, -1]],             // [x, z, spin]: right and left, turning opposite ways
     };
   })();
 
@@ -575,21 +582,37 @@ const DYNAMICS = (() => {
     return {
       P, k: 0, t: 0, ready: false,
       p: [0, 0, 0], v: [0, 0, 0], u: [0, 1, 0], yaw: 0, w: [0, 0, 0],   // position, velocity, body up, heading, angular velocity
-      integ: [0, 0, 0], vPrev: [0, 0, 0], uPrev: [0, 1, 0], thrustPrev: 0, W: new Float64Array(4), Wcmd: new Float64Array(4), Tr: new Float64Array(4),   // rotor speeds (rad/s), thrusts (N)
-      thrust: 0, ge: 1, power: 0, tilt: 0, landed: false, skidLoad: 0,
+      nac: 0, nacL: 0, nacR: 0, tdir: [0, 1, 0],    // the nacelles' tilt (and each one's, with the yaw's split), the thrust's direction
+      integ: [0, 0, 0], vPrev: [0, 0, 0], tPrev: [0, 1, 0], thrustPrev: 0, W: new Float64Array(2), Wcmd: new Float64Array(2), Tr: new Float64Array(2),
+      thrust: 0, ge: 1, power: 0, tilt: 0, thrustTilt: 0, lift: 0, landed: false, skidLoad: 0,
       wind: [0, 0, 0], gust: [0, 0, 0], err: [0, 0, 0], ex: [1, 0, 0], ey: [0, 1, 0], ez: [0, 0, 1],
-      r: new Array(NREF).fill(0), rv: [0, 0, 0], ra: [0, 0, 0], Fd: [0, 0, 0], aero: [0, 0, 0], hdg: 0,
+      r: new Array(NREF).fill(0), rv: [0, 0, 0], ra: [0, 0, 0], Fd: [0, 0, 0], aero: [0, 0, 0], hdg: 0, path: 0, crab: 0,
     };
   }
+  function thrustDir(S, nac, out) {                 // the rotors' axis: the body's up turned forward by the nacelles' tilt
+    const c = Math.cos(nac), s = Math.sin(nac);
+    for (let i = 0; i < 3; i++) out[i] = c * S.u[i] + s * S.ez[i];
+    return out;
+  }
   // ground(x, z): the height under a drone (land or water); wind: makeWind(...)
-  function droneAero(S, wind, ground, out) {        // drag of the body and the rotors, into out; returns the speed through the air
-    const P = S.P, u = S.u, h = S.p[1] - ground(S.p[0], S.p[2]);
+  function droneAero(S, wind, ground, out) {        // body drag, the rotors' H-force and the wing's lift, into out
+    const P = S.P, u = S.u, t = S.tdir, h = S.p[1] - ground(S.p[0], S.p[2]);
     if (S.k % 4 === 0 || !S.ready) wind.at(S.p[0], S.p[1], S.p[2], h, S.t, S.wind, S.gust);   // the wind, 60 times a second
     const rx = S.v[0] - S.wind[0], ry = S.v[1] - S.wind[1], rz = S.v[2] - S.wind[2], sp = Math.hypot(rx, ry, rz);
-    const ct = Math.max(-1, Math.min(1, u[1])), area = P.CdA0 * ct + P.CdAtop * Math.sqrt(1 - ct * ct);
-    const q = 0.5 * P.rho * area * sp, ru = rx * u[0] + ry * u[1] + rz * u[2], k = P.kRD * S.thrust;
-    out[0] = -q * rx - k * (rx - ru * u[0]); out[1] = -q * ry - k * (ry - ru * u[1]); out[2] = -q * rz - k * (rz - ru * u[2]);
+    const flat = sp > 1e-9 ? Math.abs(rx * u[0] + ry * u[1] + rz * u[2]) / sp : 0;   // how squarely the air meets the wing
+    const area = P.CdAside * Math.sqrt(1 - flat * flat) + P.CdAtop * flat;
+    const q = 0.5 * P.rho * area * sp, rt = rx * t[0] + ry * t[1] + rz * t[2], k = P.kRD * S.thrust;
+    out[0] = -q * rx - k * (rx - rt * t[0]); out[1] = -q * ry - k * (ry - rt * t[1]); out[2] = -q * rz - k * (rz - rt * t[2]);
     S.airParasite = q * sp * sp;                    // power lost to the body's drag (W)
+    // the wing: lift along the body's up axis from the forward airspeed, at the angle the air comes up at
+    const vf = rx * S.ez[0] + ry * S.ez[1] + rz * S.ez[2];
+    S.lift = 0;
+    if (vf > 1) {
+      const alpha = Math.atan2(-(rx * u[0] + ry * u[1] + rz * u[2]), vf);
+      const CL = Math.max(-0.3, Math.min(P.CLmax, P.CL0 + P.CLa * alpha));
+      S.lift = 0.5 * P.rho * vf * vf * P.wingS * CL;
+      for (let i = 0; i < 3; i++) out[i] += S.lift * u[i];
+    }
     return sp;
   }
   function rotateVec(v, ax, ay, az, ang) {          // turn v about the unit axis by ang (Rodrigues)
@@ -601,20 +624,34 @@ const DYNAMICS = (() => {
     const e = 0.5, n0 = ground(x - e, z) - ground(x + e, z), n2 = ground(x, z - e) - ground(x, z + e), l = Math.hypot(n0, 2 * e, n2);
     out[0] = n0 / l; out[1] = 2 * e / l; out[2] = n2 / l; return out;
   }
-  const _gn = [0, 1, 0], _aero = [0, 0, 0], _ud = [0, 1, 0], _wv = [0, 0, 0];
+  // The attitude and nacelle tilt that point the thrust along F (world), heading yaw: roll for the sideways part, the
+  // nacelles for the forward part, the body's pitch for what the nacelles' range can't reach. Fills ud, returns the tilt.
+  function allocate(P, F, yaw, ud) {
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), Ff = F[0] * fx + F[2] * fz, Fl = F[0] * fz - F[2] * fx, Fv = Math.max(F[1], 1e-6);
+    const roll = Math.max(-P.tiltMax, Math.min(P.tiltMax, Math.atan2(Fl, Fv)));
+    const want = Math.atan2(Ff, Math.hypot(Fv, Fl)), nac = Math.max(P.nacMin, Math.min(P.nacMax, want));
+    const pitch = Math.max(-P.tiltMax, Math.min(P.tiltMax, nac - want));   // + nose up (braking past the nacelles' aft limit)
+    const tr = Math.tan(roll), tp = Math.tan(pitch);
+    let x = fz * tr - fx * tp, z = -fx * tr - fz * tp;                     // up leans to the right by roll, back by pitch
+    const lean = Math.hypot(x, z), most = Math.tan(P.tiltMax);              // (together, no more than TILT_MAX)
+    if (lean > most) { x *= most / lean; z *= most / lean; }
+    const l = Math.hypot(x, 1, z);
+    ud[0] = x / l; ud[1] = 1 / l; ud[2] = z / l;
+    return nac;
+  }
+  const _gn = [0, 1, 0], _aero = [0, 0, 0], _ud = [0, 1, 0], _wv = [0, 0, 0], _td = [0, 1, 0];
   function droneStep(S, ref, wind, ground) {
     const P = S.P, h = STEP, r = ref.pos(S.t, S.r), rv = ref.vel(S.t, S.rv), ra = ref.acc(S.t, S.ra), armed = Math.max(0, Math.min(1, r[5]));
     const gH = ground(S.p[0], S.p[2]);
     droneAero(S, wind, ground, _aero);
     // the skids: a spring and damper under each end, friction across the ground
     let load = 0;
-    S.ex = S.ex || [1, 0, 0];
     const skidF = [0, 0, 0];
     for (const [sx, sz] of P.skidPts) {
       const px = S.p[0] + sx * S.ex[0] - P.skid * S.u[0] + sz * S.ez[0], py = S.p[1] + sx * S.ex[1] - P.skid * S.u[1] + sz * S.ez[1],
             pz = S.p[2] + sx * S.ex[2] - P.skid * S.u[2] + sz * S.ez[2];
       const d = ground(px, pz) - py;
-      if (d > 0) { const f = Math.max(0, P.skidK / 4 * d - P.skidC / 4 * S.v[1]); load += f; }
+      if (d > 0) load += Math.max(0, P.skidK / 4 * d - P.skidC / 4 * S.v[1]);
     }
     S.skidLoad = load;
     const onGround = load > 0.3 * P.m * G;
@@ -623,34 +660,36 @@ const DYNAMICS = (() => {
       const f = vh > 1e-6 ? Math.min(lim, P.m * vh / h * 0.5) / vh : 0;
       skidF[0] = -S.v[0] * f; skidF[2] = -S.v[2] * f; skidF[1] = load;
     }
-    // the autopilot: position and velocity loop plus the plan's acceleration; the integral learns what it can't see
     // A disturbance observer: the acceleration it measures, less what its own thrust and gravity explain, smoothed
     // (TAU_D): the push of the air (and the ground) it has to lean against. It never sees the wind itself.
     const e = S.err, Fd = S.Fd, kd = onGround || armed < 0.5 ? 0 : h / P.tauD;
     for (let i = 0; i < 3; i++) {
-      const meas = (S.v[i] - S.vPrev[i]) / h - S.thrustPrev * S.uPrev[i] / P.m + (i === 1 ? G : 0);
+      const meas = (S.v[i] - S.vPrev[i]) / h - S.thrustPrev * S.tPrev[i] / P.m + (i === 1 ? G : 0);
       S.integ[i] += (Math.max(-P.dMax, Math.min(P.dMax, meas)) - S.integ[i]) * kd;
       e[i] = r[i] - S.p[i];
       Fd[i] = P.m * (ra[i] + P.Kp * e[i] + P.Kd * (rv[i] - S.v[i]) - S.integ[i]);
     }
     Fd[1] += P.m * G;
     if (onGround) { Fd[0] = Fd[2] = 0; }            // on its skids it only goes up
-    // the tilt it may take: 35 degrees; keep the vertical part, shorten the sideways part
     if (Fd[1] < 0.2 * P.m * G) Fd[1] = 0.2 * P.m * G;
-    const side = Math.hypot(Fd[0], Fd[2]), maxSide = Fd[1] * Math.tan(P.tiltMax);
-    if (side > maxSide) { Fd[0] *= maxSide / side; Fd[2] *= maxSide / side; }
-    // the attitude wanted: up along the thrust wanted (on the ground: the ground's slope); heading along the path
-    const fl = Math.hypot(Fd[0], Fd[1], Fd[2]);
-    if (onGround || armed < 0.5) {                  // on the ground: sit at its slope (it won't land on more than 20 degrees)
-      groundNormal(ground, S.p[0], S.p[2], _ud);
+    // heading along the path, held in a hover; in a strong crosswind it crabs: the nose turns toward the force it
+    // needs (up to CRAB_MAX), so the nacelles carry what rolling alone could not
+    const vh = Math.hypot(rv[0], rv[2]);
+    if (vh > 0.8) S.path = Math.atan2(rv[0], rv[2]);
+    else if (!S.ready || S.path === undefined) S.path = r[3];
+    const side = Math.hypot(Fd[0], Fd[2]), latK = side / Math.max(Fd[1], 1e-6);
+    const lat = Math.abs(Fd[0] * Math.cos(S.path) - Fd[2] * Math.sin(S.path)) / Math.max(Fd[1], 1e-6);
+    const crabK = onGround ? 0 : Math.max(0, Math.min(1, (lat - Math.tan(15 * Math.PI / 180)) / (Math.tan(30 * Math.PI / 180) - Math.tan(15 * Math.PI / 180))));
+    S.crab += ((crabK && latK > 1e-6 ? Math.max(-P.crabMax, Math.min(P.crabMax, wrapPi(Math.atan2(Fd[0], Fd[2]) - S.path))) * crabK : 0) - S.crab) * h / 0.8;
+    S.hdg = wrapPi(S.path + S.crab);
+    // the attitude and nacelle tilt wanted (on the ground: the ground's slope, nacelles up)
+    let nacWant;
+    if (onGround || armed < 0.5) {
+      groundNormal(ground, S.p[0], S.p[2], _ud); nacWant = 0;
       const hz = Math.hypot(_ud[0], _ud[2]), lim = Math.sin(20 * Math.PI / 180);
       if (hz > lim) { _ud[0] *= lim / hz; _ud[2] *= lim / hz; _ud[1] = Math.cos(20 * Math.PI / 180); }
-    }
-    else { _ud[0] = Fd[0] / fl; _ud[1] = Fd[1] / fl; _ud[2] = Fd[2] / fl; }
-    const vh = Math.hypot(rv[0], rv[2]);
-    if (vh > 0.8) S.hdg = Math.atan2(rv[0], rv[2]);
-    else if (!S.ready) S.hdg = r[3];
-    // ... reached with a lag and rate limits (the closed attitude loop)
+    } else nacWant = allocate(P, Fd, S.yaw, _ud);
+    // ... reached with lags and rate limits (the closed attitude loop; the nacelles' actuators)
     const u = S.u, cx = u[1] * _ud[2] - u[2] * _ud[1], cy = u[2] * _ud[0] - u[0] * _ud[2], cz = u[0] * _ud[1] - u[1] * _ud[0];
     const sn = Math.hypot(cx, cy, cz), ang = Math.atan2(sn, u[0] * _ud[0] + u[1] * _ud[1] + u[2] * _ud[2]);
     const rate = Math.min(ang / P.tauAtt, P.rateMax);
@@ -662,80 +701,83 @@ const DYNAMICS = (() => {
     S.yaw = wrapPi(S.yaw + yr * h);
     S.w[0] = _wv[0] + yr * u[0]; S.w[1] = _wv[1] + yr * u[1]; S.w[2] = _wv[2] + yr * u[2];
     axesOf(S.yaw, u, S);                            // ex, ey (= u), ez
+    S.nac += Math.max(-P.nacRate * h, Math.min(P.nacRate * h, (nacWant - S.nac) * h / P.tauNac));
+    thrustDir(S, S.nac, S.tdir);
     // the moments that motion takes, in the body: I alpha + omega x I omega; then the mixer
     const ax_ = (S.w[0] - w0) / h, ay_ = (S.w[1] - w1) / h, az_ = (S.w[2] - w2) / h;
-    const bx = ax_ * S.ex[0] + ay_ * S.ex[1] + az_ * S.ex[2], by = ax_ * u[0] + ay_ * u[1] + az_ * u[2], bz = ax_ * S.ez[0] + ay_ * S.ez[1] + az_ * S.ez[2];
+    const by = ax_ * u[0] + ay_ * u[1] + az_ * u[2], bz = ax_ * S.ez[0] + ay_ * S.ez[1] + az_ * S.ez[2];
     const ox = S.w[0] * S.ex[0] + S.w[1] * S.ex[1] + S.w[2] * S.ex[2], oy = S.w[0] * u[0] + S.w[1] * u[1] + S.w[2] * u[2], oz = S.w[0] * S.ez[0] + S.w[1] * S.ez[1] + S.w[2] * S.ez[2];
-    const I = P.I, Mx = I[0] * bx + (oy * I[2] * oz - oz * I[1] * oy), My = I[1] * by + (oz * I[0] * ox - ox * I[2] * oz), Mz = I[2] * bz + (ox * I[1] * oy - oy * I[0] * ox);
-    let Tc = Math.max(0, Math.min(P.Tmax, Fd[0] * u[0] + Fd[1] * u[1] + Fd[2] * u[2]));
+    const I = P.I, My = I[1] * by + (oz * I[0] * ox - ox * I[2] * oz), Mz = I[2] * bz + (ox * I[1] * oy - oy * I[0] * ox);
+    let Tc = Math.max(0, Math.min(P.Tmax, Fd[0] * S.tdir[0] + Fd[1] * S.tdir[1] + Fd[2] * S.tdir[2]));
     if (onGround && r[1] < gH + P.skid) Tc = 0;    // sitting on its skids and meant to: the rotors idle
     Tc = Math.min(Tc, armed * P.Tmax);              // (spinning up or down: no more than the rotors are armed for)
-    const a = P.arm;
-    for (let i = 0; i < 4; i++) {                   // thrust_i = T/4 - z Mx/(4a) + x Mz/(4a) + spin My/(4 kM)
-      const [rx, rz, spin] = P.rotors[i];
-      const Ti = Tc / 4 - rz * Mx / (4 * a) + rx * Mz / (4 * a) + spin * My / (4 * P.kM);
+    // roll: the right rotor (x = +arm) pushes harder to roll left... thrust_i = T/2 + x_i Mz / (2 arm²); yaw: the nacelles tilt apart
+    const split = Tc > 1 ? Math.max(-P.yawTilt, Math.min(P.yawTilt, My / (Tc * P.arm))) : 0;
+    S.nacR = Math.max(P.nacMin, Math.min(P.nacMax, S.nac - split)); S.nacL = Math.max(P.nacMin, Math.min(P.nacMax, S.nac + split));   // (each within its range)
+    for (let i = 0; i < 2; i++) {
+      const x = P.rotors[i][0] * P.arm, Ti = Tc / 2 + x * Mz / (2 * P.arm * P.arm);
       let Wc = Math.sqrt(Math.max(0, Ti) / P.kT);
       Wc = armed > 0 ? Math.min(P.Wmax, Math.max(Wc, armed * P.Widle)) : 0;
       S.Wcmd[i] = Wc;
       S.W[i] += (Wc - S.W[i]) * h / P.tauR;
       S.Tr[i] = P.kT * S.W[i] * S.W[i];
     }
-    // ground effect (Cheeseman-Bennett: T / (1 - (R / 4z)²), capped at 1.3)
-    const zr = Math.max(0.05, S.p[1] + P.rotorUp - gH), gr = P.R / (4 * zr);
+    // ground effect (Cheeseman-Bennett: T / (1 - (R / 4z)²), capped at 1.3), at the rotor hubs
+    const zr = Math.max(0.05, S.p[1] + P.hubUp + P.hubOut * Math.cos(S.nac) - gH), gr = P.R / (4 * zr);
     S.ge = gr < 0.48 ? Math.min(1.3, 1 / (1 - gr * gr)) : 1.3;
-    S.thrust = (S.Tr[0] + S.Tr[1] + S.Tr[2] + S.Tr[3]) * S.ge;
+    S.thrust = (S.Tr[0] + S.Tr[1]) * S.ge;
     // power: each rotor's induced power by momentum theory over its figure of merit, and the body's drag
-    let pw = 0;
-    for (let i = 0; i < 4; i++) pw += Math.pow(S.Tr[i], 1.5) / Math.sqrt(2 * P.rho * P.A) / P.FM;
-    S.power = pw + (S.airParasite || 0);
+    S.power = (Math.pow(S.Tr[0], 1.5) + Math.pow(S.Tr[1], 1.5)) / Math.sqrt(2 * P.rho * P.A) / P.FM + (S.airParasite || 0);
     // move (remembering this step's velocity and thrust, for the observer's next measurement)
-    for (let i = 0; i < 3; i++) { S.vPrev[i] = S.v[i]; S.uPrev[i] = u[i]; }
+    for (let i = 0; i < 3; i++) { S.vPrev[i] = S.v[i]; S.tPrev[i] = S.tdir[i]; }
     S.thrustPrev = S.thrust;
-    for (let i = 0; i < 3; i++) {
-      const F = S.thrust * u[i] + _aero[i] + skidF[i] - (i === 1 ? P.m * G : 0);
-      S.v[i] += F / P.m * h;
-    }
+    for (let i = 0; i < 3; i++) S.v[i] += (S.thrust * S.tdir[i] + _aero[i] + skidF[i] - (i === 1 ? P.m * G : 0)) / P.m * h;
     for (let i = 0; i < 3; i++) S.p[i] += S.v[i] * h;
     S.tilt = Math.acos(Math.max(-1, Math.min(1, u[1])));
+    S.thrustTilt = Math.acos(Math.max(-1, Math.min(1, S.tdir[1])));
     S.landed = onGround && armed < 0.5;
     S.aero[0] = _aero[0]; S.aero[1] = _aero[1]; S.aero[2] = _aero[2];
     S.k++; S.t = S.k * STEP;
   }
-  // Put a drone at its steady state at time t: flying, the attitude and thrust for its trajectory and the wind there
-  // (the integral already holding the wind); on the ground, resting on its skids with the rotors still.
+  // Put a drone at its steady state at time t: flying, the attitude, nacelles and thrust for its trajectory and the
+  // wind there (the observer already holding the wind); on the ground, resting on its skids with the rotors still.
   function droneSettle(S, ref, wind, ground, t) {
     const P = S.P;
     S.k = Math.round(t / STEP); S.t = S.k * STEP;
     const r = ref.pos(S.t, S.r), rv = ref.vel(S.t, S.rv), ra = ref.acc(S.t, S.ra), gH = ground(r[0], r[2]);
-    S.yaw = S.hdg = Math.hypot(rv[0], rv[2]) > 0.8 ? Math.atan2(rv[0], rv[2]) : r[3];
-    S.w[0] = S.w[1] = S.w[2] = 0;
+    S.yaw = S.hdg = S.path = Math.hypot(rv[0], rv[2]) > 0.8 ? Math.atan2(rv[0], rv[2]) : r[3];
+    S.crab = 0; S.w[0] = S.w[1] = S.w[2] = 0;
     if (r[5] < 0.5 && r[1] - gH < P.skid + 0.15) {  // on the ground
       groundNormal(ground, r[0], r[2], S.u);
       const hz = Math.hypot(S.u[0], S.u[2]), lim = Math.sin(20 * Math.PI / 180);
       if (hz > lim) { S.u[0] *= lim / hz; S.u[2] *= lim / hz; S.u[1] = Math.cos(20 * Math.PI / 180); }
       S.p[0] = r[0]; S.p[1] = gH + P.skid - P.m * G / P.skidK; S.p[2] = r[2];
       S.v[0] = S.v[1] = S.v[2] = 0; S.integ[0] = S.integ[1] = S.integ[2] = 0; S.thrust = 0;
-      S.W.fill(0); S.Tr.fill(0); S.thrust = 0; S.landed = true;
+      S.W.fill(0); S.Tr.fill(0); S.landed = true; S.nac = S.nacL = S.nacR = 0;
+      axesOf(S.yaw, S.u, S);
     } else {
       S.p[0] = r[0]; S.p[1] = r[1]; S.p[2] = r[2];
       S.v[0] = rv[0]; S.v[1] = rv[1]; S.v[2] = rv[2];
       S.ready = false;
       const F = [0, 0, 0];
-      for (let it = 0; it < 8; it++) {              // the thrust that holds the trajectory against the drag there
+      for (let it = 0; it < 12; it++) {             // the thrust that holds the trajectory against the air there
+        axesOf(S.yaw, S.u, S); thrustDir(S, S.nac, S.tdir);
         droneAero(S, wind, ground, _aero);
         for (let i = 0; i < 3; i++) F[i] = P.m * ra[i] - _aero[i] + (i === 1 ? P.m * G : 0);
-        const fl = Math.hypot(F[0], F[1], F[2]);
-        S.u[0] = F[0] / fl; S.u[1] = F[1] / fl; S.u[2] = F[2] / fl;
-        S.thrust = fl;
+        S.nac = allocate(P, F, S.yaw, S.u);
+        S.thrust = Math.hypot(F[0], F[1], F[2]);
       }
+      axesOf(S.yaw, S.u, S); thrustDir(S, S.nac, S.tdir);
+      S.nacL = S.nacR = S.nac;
       for (let i = 0; i < 3; i++) S.integ[i] = _aero[i] / P.m;   // the observer already knows the air's push
-      const Wi = Math.min(P.Wmax, Math.sqrt(S.thrust / 4 / P.kT));
+      const Wi = Math.min(P.Wmax, Math.sqrt(S.thrust / 2 / P.kT));
       S.W.fill(Wi); S.Wcmd.fill(Wi); S.Tr.fill(P.kT * Wi * Wi); S.landed = false;
     }
-    axesOf(S.yaw, S.u, S);
-    for (let i = 0; i < 3; i++) { S.vPrev[i] = S.v[i]; S.uPrev[i] = S.u[i]; }
+    thrustDir(S, S.nac, S.tdir);
+    for (let i = 0; i < 3; i++) { S.vPrev[i] = S.v[i]; S.tPrev[i] = S.tdir[i]; }
     S.thrustPrev = S.thrust;
     S.tilt = Math.acos(Math.max(-1, Math.min(1, S.u[1])));
+    S.thrustTilt = Math.acos(Math.max(-1, Math.min(1, S.tdir[1])));
     S.err[0] = S.err[1] = S.err[2] = 0;
     S.ready = true;
     droneAero(S, wind, ground, _aero);

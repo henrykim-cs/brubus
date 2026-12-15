@@ -1232,7 +1232,7 @@ void main() {
     placeSun(0, 0, C * 0.75);
   }
   // The sun's shadow map covers a box round what the camera is looking at: the whole map from afar, a tighter box
-  // round the rover when the drone is close, so its spikes and treads cast crisp shadows. The box moves in whole
+  // round the rover when the drone is close, so its running gear and treads cast crisp shadows. The box moves in whole
   // shadow-map texels, so shadow edges stay still while it follows.
   const lsX = new THREE.Vector3(), lsY = new THREE.Vector3(), lsP = new THREE.Vector3();
   function placeSun(cx, cz, half) {
@@ -2958,10 +2958,10 @@ void groundOverlay(inout vec3 col) {
   })();
   const endpointFlags = () => (START ? [{ cell: START, kind: "start" }, { cell: GOAL, kind: "finish" }] : []);
 
-  // ---------------------------------------------------------------- the rover: a rhomboid tank in matte black with a hedgehog coat of steel spikes
+  // ---------------------------------------------------------------- the rover: a rhomboid tank in matte black
   // Modelled on the British Mark IV/V "male" tank: the tracks run right round each rhomboid side frame (high front
   // horns, a long sloped nose, a flat top run and a sloped rear), a gun sponson with an angled lower face on each side,
-  // a raised cab with a hatch at the front of the roof, vision ports and riveted plates. Steel spikes cover the top.
+  // a raised cab with a hatch at the front of the roof, vision ports and riveted plates.
   // Local axes: +z forward, +y up, +x to the tank's left. Sizes in metres: 1.9 m long, 0.93 m wide over the sponsons.
   function ringTex() {
     const cv = document.createElement("canvas"); cv.width = cv.height = 256;
@@ -3071,13 +3071,12 @@ void groundOverlay(inout vec3 col) {
   }
   function buildRover() {
     const g = new THREE.Group();
-    // Everything is matte black paint except the spikes, which are polished steel. Both are physically based.
+    // Everything is matte black paint except the camera's lens ring, which is polished steel. Both are physically based.
     const paint = new THREE.MeshStandardMaterial({ color: lin("#202020"), roughness: 0.84, metalness: 0, envMapIntensity: 0.55 }),
           deep = new THREE.MeshStandardMaterial({ color: lin("#060606"), roughness: 0.95, metalness: 0 }),    // inside the slits
           steel = new THREE.MeshStandardMaterial({ color: lin("#d9dde2"), roughness: 0.17, metalness: 1, envMapIntensity: 1.15 });
     const add = (geo, mat, parent) => { const m = new THREE.Mesh(geo, mat || paint); m.castShadow = true; (parent || g).add(m); return m; };
     const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-    const rnd = (() => { let a = 90417; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
 
     // the track path round the front idler, the rear, and the rear and front ground corners; tread faces sit 0.019 outside it
     const CIRCLES = [[0.80, 0.40, 0.12], [-0.76, 0.36, 0.16], [-0.42, 0.094, 0.075], [0.24, 0.094, 0.075]];
@@ -3209,29 +3208,6 @@ void groundOverlay(inout vec3 col) {
       rivets.setMatrixAt(i, M4.compose(pv.set(r[0], r[1], r[2]), qv, sv.set(0.0068, 0.005, 0.0068)));
     });
     rivets.frustumCulled = false; g.add(rivets);
-
-    // hedgehog spikes over the top: the roof and the cab. Each leans back like a quill and fans out toward the sides.
-    const quills = [];
-    function patch(x0, x1, z0, z1, y, gap, fan, len, skip) {
-      const cx = (x0 + x1) / 2, hw = (x1 - x0) / 2;
-      for (let z = z0 + gap * 0.4, rowN = 0; z <= z1 - gap * 0.3; z += gap * 0.866, rowN++) {
-        for (let x = x0 + gap * (rowN % 2 ? 0.75 : 0.25); x <= x1 - gap * 0.2; x += gap) {
-          const px = x + (rnd() - 0.5) * gap * 0.45, pz = z + (rnd() - 0.5) * gap * 0.45;
-          if (skip && skip(px, pz)) continue;
-          const u = (px - cx) / hw;                       // -1 … 1 across the patch
-          quills.push({ p: new THREE.Vector3(px, y - 0.002, pz),
-            d: new THREE.Vector3(u * fan + (rnd() - 0.5) * 0.5, 1, -0.36 + (rnd() - 0.5) * 0.5).normalize(),
-            len: (len[0] + rnd() * (len[1] - len[0])) * (1 - 0.1 * u * u), r: 0.016 + rnd() * 0.004 });
-        }
-      }
-    }
-    patch(-XI + 0.014, XI - 0.014, -0.70, 0.12, ROOF, 0.04, 1.2, [0.13, 0.19]);
-    patch(-0.155, 0.155, 0.15, 0.61, CAB, 0.04, 1.0, [0.12, 0.17],
-      (x, z) => (Math.abs(x) < 0.095 && Math.abs(z - 0.43) < 0.085) || Math.hypot(x - 0.115, z - 0.24) < 0.045);
-    const spikeGeo = new THREE.LatheGeometry([[0, 0], [1.3, 0], [1.3, 0.03], [1, 0.05], [0, 1]].map(([r, h]) => new THREE.Vector2(r, h)), 10);
-    const spikes = new THREE.InstancedMesh(spikeGeo, steel, quills.length);
-    quills.forEach((q, i) => spikes.setMatrixAt(i, M4.compose(q.p, qv.setFromUnitVectors(Yv, q.d), sv.set(q.r, q.len, q.r))));
-    spikes.castShadow = true; spikes.frustumCulled = false; g.add(spikes);
 
     // track plates with a raised grouser at each end, carried round the path as the tank drives
     const nPlates = Math.round(track.total / 0.075), pitch = track.total / nPlates, h = pitch * 0.44;
@@ -4216,39 +4192,51 @@ void groundOverlay(inout vec3 col) {
     for (const a0 of [0, Math.PI]) { g.beginPath(); g.moveTo(64, 64); g.arc(64, 64, 61, a0, a0 + 0.45); g.closePath(); g.fill(); }
     return (rotorTex = new THREE.CanvasTexture(cv));
   }
-  function buildAirDrone(callsign = "UAV-01") {     // matte black, four guarded rotors, one blue eye in the nose (faces +z)
-    const g = new THREE.Group(), body = new THREE.Group(), rotors = [];
-    const skin = std("#18191b", { roughness: 0.5, metalness: 0.35 }), trim = std("#0b0b0c", { roughness: 0.35, metalness: 0.6 });
-    const hull = new THREE.Mesh(new THREE.SphereGeometry(0.5, 28, 18), skin); hull.scale.set(0.55, 0.26, 0.85); body.add(hull);
-    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.56), trim); spine.position.set(0, 0.13, -0.06); body.add(spine);
-    for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.8), skin);
-      arm.position.set(sx * 0.29, 0.02, sz * 0.29); arm.rotation.y = Math.atan2(sx, sz); body.add(arm);
-      const mx = sx * 0.58, mz = sz * 0.58;
-      const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.1, 14), trim); motor.position.set(mx, 0.06, mz); body.add(motor);
-      const guard = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.016, 6, 32), skin); guard.rotation.x = Math.PI / 2; guard.position.set(mx, 0.11, mz); body.add(guard);
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.32, 32), new THREE.MeshBasicMaterial({ map: rotorTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
-      disc.rotation.x = -Math.PI / 2; disc.position.set(mx, 0.125, mz); body.add(disc); rotors.push(disc);
+  // A tiltrotor (robotnav/dynamics.js flies it): a slim fuselage with one blue eye in the nose (it faces +z), a straight
+  // wing, a V-tail and twin skids, and on each wingtip a nacelle that tilts from straight up toward straight ahead,
+  // carrying a 1.2 m rotor whose blade tips trace a faint ring. Matte dark grey, like the rover.
+  function buildAirDrone(callsign = "UAV-01") {
+    const g = new THREE.Group(), body = new THREE.Group(), rotors = [], nacelles = [];
+    const skin = std("#1c1e21", { roughness: 0.55, metalness: 0.3 }), trim = std("#0b0b0c", { roughness: 0.35, metalness: 0.6 });
+    const ring = (z, w, h, y) => {                  // a fuselage cross-section: a rounded oval, counter-clockwise from the front
+      const pts = [];
+      for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; pts.push([Math.cos(a) * w, y + Math.sin(a) * h * (Math.sin(a) < 0 ? 0.85 : 1)]); }
+      return { z, pts };
+    };
+    const fus = new THREE.Mesh(loft([ring(-0.98, 0.025, 0.03, 0.06), ring(-0.75, 0.07, 0.08, 0.04), ring(-0.3, 0.14, 0.15, 0.02),
+      ring(0.1, 0.17, 0.19, 0), ring(0.45, 0.16, 0.17, -0.01), ring(0.7, 0.1, 0.11, -0.02), ring(0.84, 0.03, 0.035, -0.02)]), skin);
+    fus.material = skin.clone(); fus.material.side = THREE.DoubleSide; fus.material.flatShading = false; body.add(fus);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.035, 0.3), skin); wing.position.set(0, 0.12, 0.02); body.add(wing);
+    for (const sx of [1, -1]) {                     // the V-tail: two fins, 40 degrees out from upright
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.42, 0.2), skin);
+      fin.position.set(sx * 0.13, 0.2, -0.82); fin.rotation.z = -sx * 0.7; body.add(fin);
     }
-    const socket = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.135, 0.09, 20), trim);
-    socket.rotation.x = Math.PI / 2; socket.position.set(0, 0.0, 0.405); body.add(socket);
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.075, 18, 12), new THREE.MeshBasicMaterial({ color: lin("#8fd6ff") }));
-    eye.position.set(0, 0, 0.445); body.add(eye);
+    for (const sx of [1, -1]) {                     // the nacelles, right (+x) first: each turns about the wing's axis
+      const pivot = new THREE.Group(); pivot.position.set(sx * 1.2, 0.12, 0.02); body.add(pivot); nacelles.push(pivot);
+      const nac = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 0.5, 16), skin); nac.position.y = 0.04; pivot.add(nac);
+      const spinner = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.14, 16), trim); spinner.position.y = 0.36; pivot.add(spinner);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.6, 40), new THREE.MeshBasicMaterial({ map: rotorTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+      disc.rotation.x = -Math.PI / 2; disc.position.y = 0.32; pivot.add(disc); rotors.push(disc);
+      const tips = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.006, 4, 64), new THREE.MeshBasicMaterial({ color: lin("#8fd6ff"), transparent: true, opacity: 0.35, depthWrite: false }));
+      tips.rotation.x = Math.PI / 2; tips.position.y = 0.32; pivot.add(tips); disc.userData.tips = tips;
+    }
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.06, 18, 12), new THREE.MeshBasicMaterial({ color: lin("#8fd6ff") }));
+    eye.position.set(0, -0.03, 0.8); body.add(eye);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0x2f9dff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-    glow.scale.set(0.95, 0.95, 1); glow.position.set(0, 0, 0.5); body.add(glow);
-    for (const sx of [-1, 1]) {
-      const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.72, 8), trim); skid.rotation.x = Math.PI / 2; skid.position.set(sx * 0.21, -0.22, 0); body.add(skid);
-      for (const sz of [-0.2, 0.2]) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.16, 6), trim); leg.position.set(sx * 0.19, -0.14, sz); leg.rotation.z = sx * 0.3; body.add(leg); }
+    glow.scale.set(0.8, 0.8, 1); glow.position.set(0, -0.03, 0.86); body.add(glow);
+    for (const sx of [-1, 1]) {                     // twin skids on short struts
+      const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.86, 8), trim); skid.rotation.x = Math.PI / 2; skid.position.set(sx * 0.25, -0.315, 0); body.add(skid);
+      for (const sz of [-0.25, 0.25]) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.2, 6), trim); leg.position.set(sx * 0.2, -0.22, sz); leg.rotation.z = sx * 0.45; body.add(leg); }
     }
-    body.traverse(o => { if (o.isMesh && o.material !== eye.material && !rotors.includes(o)) o.castShadow = true; });
-    g.add(body); g.scale.setScalar(1.3); g.visible = false; scene.add(g);
+    body.traverse(o => { if (o.isMesh && o.material !== eye.material && !rotors.includes(o) && !(o.geometry && o.geometry.type === "TorusGeometry")) o.castShadow = true; });
+    g.add(body); g.visible = false; scene.add(g);
     const tag = symbolTag("uav", callsign); tag.sprite.visible = false; scene.add(tag.sprite);
-    return { group: g, body, rotors, glow, tag };
+    return { group: g, body, rotors, nacelles, glow, tag };
   }
   air.drone = buildAirDrone();
 
   // ---------------------------------------------------------------- how the drones fly (robotnav/dynamics.js)
-  // Each drone is a quadrotor whose autopilot flies the plan through the wind (display-only, like Bruce: every time,
+  // Each drone is a tiltrotor whose autopilot flies the plan through the wind (display-only, like Bruce: every time,
   // detection and number on the page stays the plan's). In air mode a flight takes off before the route's clock
   // starts and lands after it ends: air.clock runs from -pre, through the route (simT = air.clock), to total + post.
   let weather = { key: "breeze", wind: DYNAMICS.makeWind("breeze") };
@@ -4374,9 +4362,12 @@ void main() { gl_FragColor = vec4(uCol, uA); }`,
     m.group.position.set(S.p[0], S.p[1], S.p[2]);
     const R = DYNAMICS.DRONE;
     m.rotors.forEach((r, i) => {
-      r.rotation.z += dt * S.W[i] * 0.15 * R.rotors[i][2];
-      r.material.opacity = 0.25 + 0.65 * Math.min(1, S.W[i] / R.Wmax);
+      r.rotation.z += dt * S.W[i] * 0.2 * R.rotors[i][2];
+      const k = Math.min(1, S.W[i] / R.Wmax);
+      r.material.opacity = 0.25 + 0.65 * k;
+      if (r.userData.tips) r.userData.tips.material.opacity = 0.5 * k;      // the blade tips' ring, brighter the faster they turn
     });
+    if (m.nacelles) { m.nacelles[0].rotation.x = S.nacR; m.nacelles[1].rotation.x = S.nacL; }
   }
   const sightMat = new THREE.MeshBasicMaterial({ color: lin("#ff2b1a"), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
   const sockGeo = (() => {                         // a tapering sleeve along +z from its mouth, in five bands
@@ -4569,7 +4560,8 @@ void main() {
     if (landed) {                                   // parked: on the ground, rotors still
       y = groundH(x, z) + DYNAMICS.DRONE.skid;
       d.group.position.set(x, y, z); d.group.rotation.set(0, Math.atan2(T.x, T.z), 0);
-      d.rotors.forEach(r => { r.material.opacity = 0.25; });
+      d.rotors.forEach(r => { r.material.opacity = 0.25; if (r.userData.tips) r.userData.tips.material.opacity = 0; });
+      d.nacelles.forEach(nc => { nc.rotation.x = 0; });
       air.dynOf = null;
     } else {
       const S = air.dyn, fl = airFlight(current), jump = snap || air.dynOf !== current;
