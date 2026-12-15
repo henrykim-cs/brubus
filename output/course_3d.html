@@ -676,7 +676,7 @@ body.ops-on .hud { display: none; }
       <button id="restart">Restart</button>
       <button class="plan-btn" id="plan-btn">Set start &amp; finish</button>
       <button class="more-btn" id="more-btn" aria-expanded="false" aria-controls="paths">More paths</button>
-      <label class="speed" for="speed">Speed <input type="range" id="speed" min="1" max="30" step="1" value="8"><output id="speed-val" for="speed">8×</output></label>
+      <label class="speed" for="speed">Speed <input type="range" id="speed" min="1" max="30" step="1" value="4"><output id="speed-val" for="speed">4×</output></label>
     </div>
     <div class="viewrow">
       <div class="views" role="group" aria-label="Camera view">
@@ -7020,7 +7020,7 @@ void main() {
   const EYE_ROW = { net: "Camera + network", pixel: "Camera + classic ML", colour: "Camera + colour only", truth: "Camera, perfect labels" };
   const EYE_CAP = { net: "What the network sees", pixel: "What classic ML sees", colour: "What colour alone sees", truth: "Perfect labels" };
   const EYE_HASH = { net: "network", pixel: "classic", colour: "colour", truth: "perfect" };
-  const KNOWN_COL = "#74d39a", EYES_PACE = 0.35;      // the drive that knows the ground; playback in camera mode (8× → 2.8×)
+  const KNOWN_COL = "#74d39a", EYES_PACE = 0.35;      // the drive that knows the ground; playback in camera mode (4× → 1.4×)
   const eyes = { on: false, eye: "net", truth: false, obs: true, turnPick: null, rulePick: null, lensPick: null, guessPick: null, fillPick: null, core: null, scene: null, sceneOf: null, worker: undefined, workerMap: "",
                  id: 0, live: null, dirty: false, built: 0, tex: null, cv: null, img: null, texMap: null, texOf: null, texK: -1,
                  texTruth: false, k: 0, line: null, lineOf: null, linePl: null, shown: undefined, shownTruth: false, hudT: 1, note: "",
@@ -8391,6 +8391,7 @@ void main() {
     },
     next() { tour.k = (tour.k + 1) % TOUR_MAPS.length; tour.t = -1e-9; tour.step = 0; },   // on to the next map
   };
+  const TOUR_PACE = 8;                              // the tour's own playback speed (its acts are timed for it), whatever the slider says
   const TOUR_ACTS = {
     desert:    [[0, "intro"], [3.4, "race"], [7.5, "search"], [15.5, "searchDone"], [20, "overview"], [27, "camera"], [40, "cameraDone"], [48, "next"]],
     island:    [[0, "intro"], [3.4, "race"], [7.5, "sensor"], [13, "roadblock"], [21, "sensorChase"], [28, "overview"], [35, "next"]],
@@ -10306,7 +10307,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     syncHash();
     const dt = Math.max(0, Math.min(0.05, (now - prevT) / 1000)); prevT = now;
     const t = now / 1000, total = current.growing ? current.tAt[current.tAt.length - 1] : current.cost, driving = !current.park;
-    const playback = +speedEl.value * (air.on ? 0.25 : eyes.on ? EYES_PACE : 1);   // (the camera's frames need time to read)
+    const playback = (tour ? TOUR_PACE : +speedEl.value) * (air.on ? 0.25 : eyes.on ? EYES_PACE : 1);   // (the camera's frames need time to read)
 
     // 1. drive by the clock: after simT seconds the rover is where the time model says (parked: it waits)
     const flown = flying(current) ? airFlight(current) : null;   // in the air: the take-off, the route, the landing
