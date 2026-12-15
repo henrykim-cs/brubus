@@ -3347,15 +3347,16 @@ void groundOverlay(inout vec3 col) {
     }
     return bruce.soil;
   }
+  const routeSampler = rt => (t, o) => {            // a route's plan at time t: [x, y, z, heading, speed]
+    const [s, mps] = sAtTime(rt, Math.max(0, t)), u = rt.len > 0 ? Math.min(1, s / rt.len) : 0;
+    rt.curve.getPointAt(u, _rp); rt.curve.getTangentAt(u, _rt);
+    o[0] = _rp.x; o[1] = _rp.y; o[2] = _rp.z; o[3] = Math.atan2(_rt.x, _rt.z); o[4] = t < 0 ? 0 : mps;
+  };
   function bruceRouteRef(rt) {                      // the route view's plan: the selected route
     if (bruce.key === rt && bruce.curve === rt.curve) return bruce.ref;
     if (bruce.key === rt) bruce.ref.reset();        // a route that grows as he drives (the sensor drive): longer, same start
     else {
-      bruce.ref = DYNAMICS.makeRef((t, o) => {
-        const [s, mps] = sAtTime(rt, Math.max(0, t)), u = rt.len > 0 ? Math.min(1, s / rt.len) : 0;
-        rt.curve.getPointAt(u, _rp); rt.curve.getTangentAt(u, _rt);
-        o[0] = _rp.x; o[1] = _rp.y; o[2] = _rp.z; o[3] = Math.atan2(_rt.x, _rt.z); o[4] = t < 0 ? 0 : mps;
-      });
+      bruce.ref = DYNAMICS.makeRef(routeSampler(rt));
       bruce.key = rt; bruce.S.ready = false;
     }
     bruce.curve = rt.curve;
@@ -3842,6 +3843,7 @@ void groundOverlay(inout vec3 col) {
   }
   function restartLap(animate) {
     simT = 0; finishT = 0; markS = 0; snap = true;
+    air.clock = flying(current) ? -airFlight(current).pre : 0;   // in the air: from the take-off
     marks.clear(); dust.clear();
     current.curve.getPointAt(0, P); current.curve.getTangentAt(0, T);
     followP.set(P.x, groundH(P.x, P.z) + 0.6, P.z); prevFollow.copy(followP);
@@ -4224,6 +4226,40 @@ void groundOverlay(inout vec3 col) {
     return { group: g, body, rotors, glow, tag };
   }
   air.drone = buildAirDrone();
+
+  // ---------------------------------------------------------------- how the drones fly (robotnav/dynamics.js)
+  // Each drone is a quadrotor whose autopilot flies the plan through the wind (display-only, like Bruce: every time,
+  // detection and number on the page stays the plan's). In air mode a flight takes off before the route's clock
+  // starts and lands after it ends: air.clock runs from -pre, through the route (simT = air.clock), to total + post.
+  let weather = { key: "breeze", wind: DYNAMICS.makeWind("breeze") };
+  const floorAt = (x, z) => Math.max(groundH(x, z), waterAt(x, z));   // what a drone lands on, or skims over
+  air.clock = 0; air.dyn = DYNAMICS.drone(); air.dynOf = null;
+  function airFlight(rt) {                          // take-off, the route, landing: built once per route
+    if (rt.flight) return rt.flight;
+    const a = rt.pts[0], b = rt.pts[rt.pts.length - 1], t0 = rt.curve.getTangentAt(0, new THREE.Vector3()), t1 = rt.curve.getTangentAt(1, new THREE.Vector3());
+    rt.flight = DYNAMICS.flight(routeSampler(rt), rt.tAt[rt.tAt.length - 1],
+      { x: a.x, z: a.z, g: floorAt(a.x, a.z), alt: a.y, yaw: Math.atan2(t0.x, t0.z) }, { x: b.x, z: b.z, g: floorAt(b.x, b.z), alt: b.y, yaw: Math.atan2(t1.x, t1.z) });
+    rt.flightRef = DYNAMICS.makeRef(rt.flight.sample);
+    return rt.flight;
+  }
+  const flying = rt => air.on && rt && rt.air && rt.found && !rt.park;
+  // Pose a drone model from its state: position as flown; attitude smoothed for the eye at high playback; each rotor
+  // turning at its own speed, its blur thicker the faster it spins.
+  function poseDrone(m, S, dt, playback, jump) {
+    const tau = playback > 1.5 ? Math.min(0.12, 0.012 * playback) : 0, k = jump || !m.shownU || !tau ? 1 : 1 - Math.exp(-dt / tau);
+    const u = m.shownU || (m.shownU = [0, 1, 0]);
+    for (let i = 0; i < 3; i++) u[i] += (S.u[i] - u[i]) * k;
+    const l = Math.hypot(u[0], u[1], u[2]); u[0] /= l; u[1] /= l; u[2] /= l;
+    const ax = DYNAMICS.axesOf(S.yaw, u, m.axes || (m.axes = { ex: [1, 0, 0], ey: [0, 1, 0], ez: [0, 0, 1] }));
+    xr.set(ax.ex[0], ax.ex[1], ax.ex[2]); up.set(ax.ey[0], ax.ey[1], ax.ey[2]); f2.set(ax.ez[0], ax.ez[1], ax.ez[2]);
+    basis.makeBasis(xr, up, f2); m.group.quaternion.setFromRotationMatrix(basis);
+    m.group.position.set(S.p[0], S.p[1], S.p[2]);
+    const R = DYNAMICS.DRONE;
+    m.rotors.forEach((r, i) => {
+      r.rotation.z += dt * S.W[i] * 0.15 * R.rotors[i][2];
+      r.material.opacity = 0.25 + 0.65 * Math.min(1, S.W[i] / R.Wmax);
+    });
+  }
   const sightMat = new THREE.MeshBasicMaterial({ color: lin("#ff2b1a"), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
   function buildTowers() {                          // a steel watchtower on each tower cell, its searchlight at eye height, its reach on the ground
     if (air.towers) { scene.remove(air.towers); disposeTree(air.towers); }
@@ -4397,21 +4433,27 @@ void main() {
     return out;
   }
   const lookV = new THREE.Vector3(), upY = new THREE.Vector3(0, 1, 0);
-  function airTick(dt, t, v, P, T) {                // per frame in air mode: fly, bank, spin, and who's watching
-    const d = air.drone, landed = !!current.park, x = P.x, z = P.z;
-    const y = landed ? groundH(x, z) + 0.36 : P.y + 0.06 * Math.sin(t * 2.3);
-    d.group.position.set(x, y, z);
-    const yaw = Math.atan2(T.x, T.z), dyaw = wrapPi(yaw - air.yaw);
-    if (snap) air.yaw = yaw; else air.yaw += dyaw * (1 - Math.exp(-dt * 5));
-    const turn = dt > 0 ? wrapPi(yaw - air.yaw) / Math.max(dt, 1e-3) : 0;
-    air.roll += (clamp(-turn * 0.08, -0.5, 0.5) - air.roll) * (1 - Math.exp(-dt * 3));
-    const pitch = landed ? 0 : clamp(v * 0.05, 0, 0.25) - clamp(T.y, -0.6, 0.6) * 0.5;
-    d.group.rotation.set(pitch, air.yaw, landed ? 0 : air.roll, "YXZ");
-    d.rotors.forEach((r, i) => { r.rotation.z += dt * (landed ? 0 : 38) * (i % 2 ? 1 : -1); });
+  function airTick(dt, t, v, P, T, playback) {      // per frame in air mode: fly, and who's watching
+    const d = air.drone, landed = !!current.park || !flying(current);
+    let x = P.x, y, z = P.z;
+    if (landed) {                                   // parked: on the ground, rotors still
+      y = groundH(x, z) + DYNAMICS.DRONE.skid;
+      d.group.position.set(x, y, z); d.group.rotation.set(0, Math.atan2(T.x, T.z), 0);
+      d.rotors.forEach(r => { r.material.opacity = 0.25; });
+      air.dynOf = null;
+    } else {
+      const S = air.dyn, fl = airFlight(current), jump = snap || air.dynOf !== current;
+      if (jump) DYNAMICS.droneSettle(S, current.flightRef, weather.wind, floorAt, air.clock);
+      else DYNAMICS.droneAdvance(S, current.flightRef, weather.wind, floorAt, air.clock);
+      air.dynOf = current;
+      poseDrone(d, S, dt, playback, jump);
+      x = S.p[0]; y = S.p[1]; z = S.p[2];
+      air.power = S.power;
+    }
     d.glow.scale.setScalar(0.85 + 0.18 * Math.sin(t * 4.2));
     roverSpot.value.set(x, y, z);
     let watchers = [];
-    if (!landed && current.voxels) {
+    if (!landed && current.voxels && air.clock >= 0 && air.clock <= current.tAt[current.tAt.length - 1]) {   // (the route's own time)
       const tA = current.tAt, last = tA.length - 1;
       let k = 0, hi = last;
       while (k < hi) { const mid = (k + hi + 1) >> 1; if (tA[mid] <= simT) k = mid; else hi = mid - 1; }
@@ -6927,17 +6969,25 @@ void main() {
     roverTag.set(s.status === "EN ROUTE" ? `${s.spd.toFixed(1)} m/s${s.trk && s.trk[5] ? " · TRACKED" : s.mask ? " · IN VIEW" : ""}` : s.status);
   }
   function opsPoseDrone(v, s, dt, t, live) {
-    const d = v.model, gy = groundH(s.x, s.z), landed = s.status === "LANDED" && s.y - gy < 0.5, flying = !landed;
-    d.group.position.set(s.x, s.y + (flying ? 0.06 * Math.sin(t * 2.3) : 0), s.z);
-    const dyaw = wrapPi(s.yaw - v.yawS);
-    if (snap || !live) v.yawS = s.yaw; else v.yawS += dyaw * (1 - Math.exp(-dt * 5));
-    const turn = dt > 0 ? wrapPi(s.yaw - v.yawS) / Math.max(dt, 1e-3) : 0;
-    v.roll += (clamp(-turn * 0.08, -0.5, 0.5) - v.roll) * (1 - Math.exp(-dt * 3));
-    d.group.rotation.set(flying ? clamp(s.spd * 0.05, 0, 0.25) - clamp(s.climb, -0.6, 0.6) * 0.5 : 0, v.yawS, flying ? v.roll : 0, "YXZ");
-    d.rotors.forEach((r, i) => { r.rotation.z += dt * (flying ? 38 : 0) * (i % 2 ? 1 : -1); });
+    const d = v.model, gy = groundH(s.x, s.z), landed = s.status === "LANDED" && s.y - gy < 0.5;
+    // its plan: the recorded track (known up to the clock); the rotors armed except when landed
+    const dyn = v.dyn || (v.dyn = { S: DYNAMICS.drone(), ref: null, key: null });
+    if (dyn.key !== v.rec) {
+      dyn.key = v.rec; dyn.S.ready = false;
+      dyn.ref = DYNAMICS.makeRef((tt, o) => {
+        const q = opsAt(v, Math.max(0, tt));
+        o[0] = q.x; o[1] = q.y; o[2] = q.z; o[3] = q.yaw; o[4] = q.spd;
+        o[5] = q.status === "LANDED" && q.y - floorAt(q.x, q.z) < 0.5 ? 0 : 1;
+      }, () => ops.clock);
+    }
+    const S = dyn.S, at = live ? ops.clock : ops.view, jump = snap || !S.ready;
+    if (jump) DYNAMICS.droneSettle(S, dyn.ref, weather.wind, floorAt, at);
+    else DYNAMICS.droneAdvance(S, dyn.ref, weather.wind, floorAt, at);
+    poseDrone(d, S, dt, (live && ops.paused) || (!live && !ops.viewPlay) ? 1 : ops.speed, jump);
+    v.power = S.power;
     d.glow.scale.setScalar(0.85 + 0.18 * Math.sin(t * 4.2));
-    d.tag.sprite.position.set(s.x, s.y + 0.85, s.z); d.tag.sprite.visible = true;
-    d.tag.set(landed ? "LANDED" : `${Math.max(0, s.y - gy).toFixed(1)} m AGL · ${s.spd.toFixed(1)} m/s${s.trk && s.trk[5] ? " · TRACKED" : s.mask ? " · IN VIEW" : ""}`);
+    d.tag.sprite.position.set(S.p[0], S.p[1] + 0.85, S.p[2]); d.tag.sprite.visible = true;   // (the tag rides the drone; its numbers are the plan's)
+    d.tag.set(landed ? "LANDED" : `${Math.max(0, s.y - gy).toFixed(1)} m AGL · ${s.spd.toFixed(1)} m/s · ${(S.power / 1000).toFixed(1)} kW${s.trk && s.trk[5] ? " · TRACKED" : s.mask ? " · IN VIEW" : ""}`);
   }
   function opsTick(dt, t) {
     const live = ops.view === null;
@@ -7892,9 +7942,13 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     const playback = +speedEl.value * (air.on ? 0.25 : eyes.on ? EYES_PACE : 1);   // (the camera's frames need time to read)
 
     // 1. drive by the clock: after simT seconds the rover is where the time model says (parked: it waits)
-    const finishing = driving && !current.growing && simT >= total;
+    const flown = flying(current) ? airFlight(current) : null;   // in the air: the take-off, the route, the landing
+    const finishing = driving && !current.growing && (flown ? air.clock >= total : simT >= total);
     if (playing && driving) {
-      if (!finishing) simT = Math.min(total, simT + dt * playback);
+      if (flown) {
+        air.clock += dt * playback; simT = clamp(air.clock, 0, total);
+        if (air.clock >= total + flown.post && (finishT += dt) > 1.5) restartLap(true);   // landed: a moment, then again
+      } else if (!finishing) simT = Math.min(total, simT + dt * playback);
       else if ((finishT += dt) > (current.key === DSTAR.key || current.drive ? 7 : 3.2)) restartLap(true);   // time to read how the drive went
     }
     const [s, mps] = sAtTime(current, simT);
@@ -7909,7 +7963,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
 
     // 2. sit on the terrain, pitch and roll with it (or, in the air, fly)
     if (ops.on) gy = opsTick(dt, t);
-    else if (air.on) airTick(dt, t, v, P, T);
+    else if (air.on) airTick(dt, t, v, P, T, playing ? playback : 1);
     else {
     const gear = bruceDrive(bruceRouteRef(current), simT, snap, dt, playing ? playback : 1);
     current.curve.getPointAt(Math.min(1, (s + 5) / current.len), lookP); lookP.sub(P);
@@ -7945,7 +7999,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
 
     // 4. drone camera
     camera.position.sub(bob);
-    followP.lerp(tmpV.set(P.x, ops.on ? ops.followY : air.on && !current.park ? P.y : gy + 0.6, P.z), snap ? 1 : 1 - Math.exp(-dt * 5));
+    followP.lerp(air.on && !ops.on && !current.park ? tmpV.copy(air.drone.group.position) : tmpV.set(P.x, ops.on ? ops.followY : gy + 0.6, P.z), snap ? 1 : 1 - Math.exp(-dt * 5));
     if (snap) headS.copy(fwd);
     else { headS.lerp(fwd, 1 - Math.exp(-dt * 1.2)); if (headS.lengthSq() > 0.01) headS.normalize(); else headS.copy(fwd); }
     snap = false;
@@ -8014,7 +8068,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       hudT = 0;
       const spd = playing && driving && simT < total ? mps : 0;
       if (ops.on) { /* the console labels its own vehicles */ }
-      else if (air.on) air.drone.tag.set(current.park ? "LANDED" : `${(P.y - gy).toFixed(1)} m AGL · ${spd.toFixed(1)} m/s`);
+      else if (air.on) air.drone.tag.set(current.park ? "LANDED" : `${(P.y - gy).toFixed(1)} m AGL · ${spd.toFixed(1)} m/s · ${((air.power || 0) / 1000).toFixed(1)} kW`);
       else roverTag.set(current.park ? "PARKED" : `${spd.toFixed(1)} m/s`);
       G.time.textContent = driving ? `${fmtTime(simT)} / ${current.growing ? "…" : fmtTime(total)}` : "—";
       G.dist.textContent = s.toFixed(0);

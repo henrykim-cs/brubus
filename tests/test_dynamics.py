@@ -95,3 +95,94 @@ def test_bruce_is_the_same_at_any_frame_rate(tmp_path):
     t = next(m for m in course_maps() if m.meta["theme"] == "desert")
     [r] = run(tmp_path, [dict(kind="tank_frames", map=page_map(t), route=ground_route(t, presets("desert")[18]), playback=8, seconds=40)])
     assert r["same"] and r["checks"] == 40
+
+
+# ---------------------------------------------------------------- the drones
+def test_a_drone_hovers_at_its_weight_on_four_equal_rotors(tmp_path):
+    [r] = run(tmp_path, [dict(kind="drone_hover")])
+    assert r["thrust"] == pytest.approx(r["weight"], rel=0.005)
+    assert max(r["W"]) - min(r["W"]) < 1e-6 * max(r["W"]) and r["err"] < 0.01
+    assert 1000 < r["power"] < 2500                                     # momentum theory over a figure of merit of 0.7
+
+
+def test_a_drone_leans_into_a_steady_wind_and_holds_its_place(tmp_path):
+    [r] = run(tmp_path, [dict(kind="drone_steady", speeds=[3.0, 7.0, 11.0])])
+    for q in r:
+        # tilt = atan(horizontal air force / (m g less its vertical part)); the rotor drag in the tilted disc has one
+        assert q["tilt_deg"] == pytest.approx(q["expect_deg"], abs=0.5), q
+        assert q["err"] < 0.01                                           # the observer takes up the wind: no error left
+    assert r[0]["tilt_deg"] < r[1]["tilt_deg"] < r[2]["tilt_deg"]
+    assert r[0]["power"] < r[1]["power"] < r[2]["power"]                 # and the wind costs power
+
+
+AIR_LIMITS = {"calm": (1.5, 7.5), "breeze": (1.5, 7.5), "windy": (1.6, 7.5)}   # mean RMS and worst peak (m), from 2 s in
+
+
+@lru_cache(maxsize=None)
+def air_routes(theme):
+    """Every preset's two flights (stealth and direct) as the page flies them: voxel centres and the time model."""
+    import numpy as np
+    from robotnav.airspace import fly, make_airspace, move_time, water_levels
+    t = next(m for m in course_maps() if m.meta["theme"] == theme)
+    air = make_airspace(t)
+    L, R, C = air.free.shape
+    wl = water_levels(t)
+    floor = np.where(np.isnan(wl), t.height, np.maximum(t.height, np.nan_to_num(wl, nan=-1e9)))
+    flights = []
+    for p in presets(theme):
+        for stealth in (True, False):
+            f = fly(air, tuple(p["start"]), tuple(p["goal"]), stealth=stealth)
+            if not f.found:
+                continue
+            pts, step, prev = [], [0.0], None
+            for v in f.voxels:
+                k, rem = divmod(v, R * C)
+                r, c = divmod(rem, C)
+                pts.append([c - (C - 1) / 2, float(air.alt[k]), r - (R - 1) / 2])
+                if prev:
+                    step.append(move_time(r - prev[1], c - prev[2], k - prev[0]))
+                prev = (k, r, c)
+            flights.append(dict(name=f'{p["name"]} {"stealth" if stealth else "direct"}', pts=pts, stepT=step))
+    ground = dict(rows=R, cols=C, heights=[float(v) for v in floor.ravel()], surf=[0] * (R * C), names=["Grass"])
+    return ground, flights
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_drones_fly_every_air_route_in_every_weather(tmp_path, theme):
+    ground, flights = air_routes(theme)
+    [r] = run(tmp_path, [dict(kind="drone_routes", map=ground, flights=flights, weathers=["calm", "breeze", "windy", "storm"])])
+    for q in r["flights"]:
+        assert q["tilt_deg"] <= r["tilt_max_deg"] + 1e-6, q             # never past 35 degrees in the air
+        assert 0.0 <= q["thrust_min"] and q["thrust_max"] <= 1.0 + 1e-9, q
+        assert q["landed"] and q["rotors_end"] < 25.0, q                # down on its skids, rotors all but stopped (hover: 250 rad/s)
+    for w in ("calm", "breeze", "windy", "storm"):
+        qs = [q for q in r["flights"] if q["weather"] == w]
+        mean = sum(q["rms"] for q in qs) / len(qs)
+        print(f"{theme} {w}: RMS mean {mean:.2f} m, worst {max(q['rms'] for q in qs):.2f} m; peak {max(q['peak'] for q in qs):.2f} m;"
+              f" the plan asks up to {max(q['demand'] for q in qs):.0f} m/s2 sideways")
+        if w in AIR_LIMITS:
+            assert mean < AIR_LIMITS[w][0] and max(q["peak"] for q in qs) < AIR_LIMITS[w][1]
+
+
+def test_a_drone_is_the_same_at_any_frame_rate(tmp_path):
+    [r] = run(tmp_path, [dict(kind="drone_frames", weather="windy", playback=2, seconds=30)])
+    assert r["same"] and r["checks"] == 30
+
+
+# ---------------------------------------------------------------- the wind
+@pytest.mark.parametrize("weather", ["breeze", "storm"])
+def test_the_turbulence_has_drydens_strength_and_scale(tmp_path, weather):
+    [r] = run(tmp_path, [dict(kind="wind_stats", weather=weather, seed=20170, height=10.0, samples=200000, dt=0.05)])
+    for c in r["components"]:                                          # u, v, w
+        assert c["sigma"] == pytest.approx(c["sigma_target"], rel=0.10)
+        assert c["length"] == pytest.approx(c["length_target"], rel=0.10)
+    assert r["same_seed_same"] and r["other_seed_differs"]
+
+
+def test_calm_has_no_wind_and_the_mean_grows_with_height(tmp_path):
+    f = tmp_path / "w.js"
+    f.write_text(f'const D = require({json.dumps(str(ROOT / "robotnav" / "dynamics.js"))});'
+                 'const c = D.makeWind("calm"), s = D.makeWind("storm"), o = [0, 0, 0];'
+                 'c.at(1, 5, 2, 5, 3, o); console.log(JSON.stringify([o, s.mean(6.096), s.mean(2), s.mean(20)]));')
+    o, at20ft, low, high = json.loads(subprocess.run(["node", str(f)], capture_output=True, text=True, check=True).stdout)
+    assert o == [0, 0, 0] and at20ft == pytest.approx(11.0) and low < at20ft < high

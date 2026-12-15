@@ -47,17 +47,19 @@ const DYNAMICS = (() => {
   }
 
   // ---------------------------------------------------------------- a planned trajectory, sampled on a fixed grid
-  // sample(t, out) fills out = [x, y, z, yaw, v] for the plan at time t. Samples are taken at multiples of REF_DT and
-  // interpolated, so what a vehicle feels depends only on the plan and the clock. Rates come from central differences
-  // over a window: yaw rate over ±0.1 s, the speed's change over ±0.25 s (the plan's speed steps from cell to cell;
-  // the window smooths it into an acceleration a vehicle could have).
+  // sample(t, out) fills out = [x, y, z, yaw, v, arm] for the plan at time t (arm: a drone's rotors armed, 0 to 1;
+  // Bruce leaves it). Samples are taken at multiples of REF_DT and interpolated, so what a vehicle feels depends only on
+  // the plan and the clock. Rates come from central differences over windows: yaw rate over ±0.1 s, velocity over
+  // ±0.05 s, accelerations over ±0.25 s (the plan's speed steps from cell to cell; the window smooths that into an
+  // acceleration a vehicle could have).
   // limit(), if given, is how far the plan is known (a recording still being made): samples past it aren't kept.
-  const REF_DT = 1 / 60;
+  const REF_DT = 1 / 60, NREF = 6;
   function makeRef(sample, limit) {
-    const cache = new Map(), tmp = [0, 0, 0, 0, 0];
+    const cache = new Map(), tmp = new Array(NREF).fill(0);
     function at(k) {
       let s = cache.get(k);
       if (!s) {
+        tmp[5] = 0;
         sample(k * REF_DT, tmp);
         s = Float64Array.from(tmp);
         if (limit && k * REF_DT > limit()) return s;
@@ -66,18 +68,28 @@ const DYNAMICS = (() => {
       }
       return s;
     }
+    const _ra = new Array(NREF).fill(0), _rb = new Array(NREF).fill(0), _rc = new Array(NREF).fill(0);
     const ref = {
       reset() { cache.clear(); },
-      pos(t, out) {                                 // out = [x, y, z, yaw, v], linear between samples (yaw unwrapped)
+      pos(t, out) {                                 // out = [x, y, z, yaw, v, arm], linear between samples (yaw unwrapped)
         const u = t / REF_DT, k = Math.floor(u), f = u - k, a = at(k), b = at(k + 1);
-        for (let i = 0; i < 5; i++) out[i] = a[i] + (b[i] - a[i]) * f;
+        for (let i = 0; i < NREF; i++) out[i] = a[i] + (b[i] - a[i]) * f;
         out[3] = a[3] + wrapPi(b[3] - a[3]) * f;
         return out;
       },
       yawRate(t) { const w = 0.1, a = ref.pos(t - w, _ra)[3], b = ref.pos(t + w, _rb)[3]; return wrapPi(b - a) / (2 * w); },
       accel(t) { const w = 0.25; return (ref.pos(t + w, _rb)[4] - ref.pos(t - w, _ra)[4]) / (2 * w); },
+      vel(t, out) {                                 // the planned position's velocity
+        const w = 0.05, a = ref.pos(t - w, _ra), b = ref.pos(t + w, _rb);
+        for (let i = 0; i < 3; i++) out[i] = (b[i] - a[i]) / (2 * w);
+        return out;
+      },
+      acc(t, out) {                                 // ... and its acceleration
+        const w = 0.25, a = ref.pos(t - w, _ra), b = ref.pos(t + w, _rb), c = ref.pos(t, _rc);
+        for (let i = 0; i < 3; i++) out[i] = (b[i] - 2 * c[i] + a[i]) / (w * w);
+        return out;
+      },
     };
-    const _ra = [0, 0, 0, 0, 0], _rb = [0, 0, 0, 0, 0];
     return ref;
   }
 
@@ -183,7 +195,7 @@ const DYNAMICS = (() => {
       vGround: [0, 0], vBelt: [0, 0], travel: [0, 0], // the two tracks (+x side first): speed over the ground, belt speed, belt travel
       soil: [0, 0, 0, 0], slip: 0, sink: 0, mark: 0, rough: 0,
       O: [0, 0, 0], ex: [1, 0, 0], ey: [0, 1, 0], ez: [0, 0, 1],   // the hull's pose: origin and axes in the world
-      refOut: [0, 0, 0, 0, 0],
+      refOut: [0, 0, 0, 0, 0, 0],
     };
   }
 
@@ -465,9 +477,305 @@ const DYNAMICS = (() => {
     return n;
   }
 
+  // ---------------------------------------------------------------- the wind
+  // A mean wind that grows with height above the ground (power-law shear, exponent 1/7, from its speed at 20 ft), and
+  // Dryden turbulence in the low-altitude form of MIL-HDBK-1797 / MIL-F-8785C: with h in feet and W20 the wind at 20 ft,
+  //   sigma_w = 0.1 W20,  sigma_u = sigma_v = sigma_w / (0.177 + 0.000823 h)^0.4,
+  //   L_w = h,  L_u = L_v = h / (0.177 + 0.000823 h)^1.2   (h at least 10 ft; u along the mean wind, w up).
+  // The turbulence is a frozen field carried along by the mean wind (Taylor's hypothesis, as the Dryden form assumes),
+  // built from MODES seeded cosine waves per component whose wavenumbers along the wind are drawn from the Dryden
+  // spectra, so the correlation along the wind is Dryden's: exp(-r/L) for u, (1 - r/2L) exp(-r/L) for v and w. Each
+  // wave also leans a little across the wind and up, so points side by side don't feel quite the same gust. It is a
+  // function of place and time only, so a replay meets the same gusts.
+  const WIND_DIR = (() => { const l = Math.hypot(0.86, 0.5); return [0.86 / l, 0, 0.5 / l]; })();   // the way the trees sway
+  const WEATHER = {
+    calm:   { name: "Calm",   w20: 0,  rain: 0, cloud: 0 },
+    breeze: { name: "Breeze", w20: 3,  rain: 0, cloud: 0 },
+    windy:  { name: "Windy",  w20: 7,  rain: 0, cloud: 0.4 },
+    storm:  { name: "Storm",  w20: 11, rain: 1, cloud: 1 },
+  };
+  const FT = 0.3048, MODES = 48;
+  function drydenAt(h) {                            // per metre per second of W20: [sigma_u, sigma_w, L_u, L_w] (metres)
+    const hf = Math.max(h / FT, 10), a = 0.177 + 0.000823 * hf;
+    return [0.1 / Math.pow(a, 0.4), 0.1, hf / Math.pow(a, 1.2) * FT, hf * FT];
+  }
+  function transverseK(q) {                         // inverse CDF of the Dryden v/w spectrum (1 + 3k²)/(1 + k²)² on k >= 0
+    let lo = 0, hi = 1;
+    const F = k => (2 * Math.atan(k) - k / (1 + k * k)) / Math.PI;
+    while (F(hi) < q) hi *= 2;
+    for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (F(m) < q) lo = m; else hi = m; }
+    return (lo + hi) / 2;
+  }
+  function makeWind(preset, seed = 20170) {
+    const W = WEATHER[preset] || WEATHER.breeze, rnd = mulberry32(seed), dx = WIND_DIR[0], dz = WIND_DIR[2];
+    const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
+    const modes = [0, 1, 2].map(c => {              // u, v, w
+      const k = new Float64Array(MODES), across = new Float64Array(MODES), up = new Float64Array(MODES), ph = new Float64Array(MODES);
+      for (let n = 0; n < MODES; n++) {
+        const q = (n + rnd()) / MODES;              // stratified draws from the spectrum
+        k[n] = Math.min(60, c === 0 ? Math.tan(Math.PI * q / 2) : transverseK(q));
+        across[n] = 0.5 * gauss(); up[n] = 0.5 * gauss(); ph[n] = 2 * Math.PI * rnd();
+      }
+      return { k, across, up, ph };
+    });
+    const amp = Math.sqrt(2 / MODES);
+    return {
+      preset, w20: W.w20, dir: WIND_DIR,
+      mean(h) { return W.w20 * Math.pow(Math.max(h, 0.5) / 6.096, 1 / 7); },   // the mean wind's speed h metres up
+      // the wind at (x, y, z), h metres above the ground, at time t: out = [wx, wy, wz]; gust = [u, v, w] if given
+      at(x, y, z, h, t, out, gust) {
+        if (!W.w20) { out[0] = out[1] = out[2] = 0; if (gust) gust[0] = gust[1] = gust[2] = 0; return out; }
+        const U = this.mean(h), D = drydenAt(h), along = x * dx + z * dz - U * t, side = x * dz - z * dx;
+        let u = 0, v = 0, w = 0;
+        for (let c = 0; c < 3; c++) {
+          const m = modes[c], L = c === 2 ? D[3] : D[2], sig = W.w20 * (c === 2 ? D[1] : D[0]);
+          let sum = 0;
+          for (let n = 0; n < MODES; n++) sum += Math.cos(m.k[n] / L * (along + m.across[n] * side + m.up[n] * y) + m.ph[n]);
+          const val = sum * amp * sig;
+          if (c === 0) u = val; else if (c === 1) v = val; else w = val;
+        }
+        if (gust) { gust[0] = u; gust[1] = v; gust[2] = w; }
+        out[0] = (U + u) * dx + v * dz; out[1] = w; out[2] = (U + u) * dz - v * dx;
+        return out;
+      },
+      sigmas(h) { const D = drydenAt(h); return [W.w20 * D[0], W.w20 * D[0], W.w20 * D[1], D[2], D[2], D[3]]; },
+    };
+  }
+
+  // ---------------------------------------------------------------- the drones: quadrotors with an autopilot
+  // The model is 2.1 m across its diagonal, motor to motor, with 0.83 m props. Rigid body; forces: the rotors' thrust
+  // along the body's up axis (each rotor's speed lags its command by TAU_R; ground effect near the ground, Cheeseman-
+  // Bennett, capped); gravity; quadratic drag of the body on its speed through the air, over an area that grows as it
+  // tilts; linear rotor drag in the rotor plane, in proportion to thrust; and the skids on the ground.
+  // The autopilot is never told the wind: a position and velocity loop (PD, with a disturbance observer that learns the
+  // push of the air from what it feels) and
+  // the plan's acceleration fed forward ask for a thrust vector; its direction is the attitude wanted (heading along
+  // the path, held in a hover) and its size along the body's up axis is the collective thrust. The attitude follows
+  // with a first-order lag and rate limits (the closed attitude loop), and a mixer turns the collective and the moments
+  // that motion takes into four rotor speeds, diagonal pairs spinning opposite ways.
+  const DRONE = (() => {
+    const m = 20, arm = 0.58 * 1.3, R = 0.32 * 1.3, Whover = 250;
+    const kT = m * G / 4 / (Whover * Whover), Tmax = 2 * m * G;                    // it hovers at half its thrust
+    return {
+      m, arm, R, A: Math.PI * R * R, rho: 1.225, kT, Tmax, Whover, Wmax: Math.sqrt(Tmax / 4 / kT), Widle: 0.5 * Whover,
+      tauR: 0.05, kM: 0.016,                        // rotor time constant (s); yaw moment per newton of thrust (m)
+      I: [3.9, 7.3, 3.9],                           // about body x (across), y (up), z (forward): four 1.5 kg motors 1.07 m out, and the body
+      CdA0: 0.2, CdAtop: 0.5, kRD: 0.01,           // drag area level and edge-on to the air (m²); rotor drag (N per N of thrust per m/s)
+      tiltMax: 35 * Math.PI / 180, tauAtt: 0.10, rateMax: 3, tauYaw: 0.4, yawRateMax: 1.5,
+      Kp: 6.0, Kd: 5.0, tauD: 0.4, dMax: 15,        // position loop (1/s², 1/s); the disturbance observer's lag (s) and limit (m/s²)
+      FM: 0.7,                                      // rotors' figure of merit (power)
+      skid: 0.31, skidPts: [[0.273, 0.47], [-0.273, 0.47], [0.273, -0.47], [-0.273, -0.47]],   // body centre over the skids; skid ends
+      skidK: 10000, skidC: 650, mu: 0.8, rotorUp: 0.16,
+      rotors: [[1, 1, 1], [-1, 1, -1], [1, -1, -1], [-1, -1, 1]],   // [x, z, spin]: as the model's discs, diagonal pairs alike
+    };
+  })();
+
+  function drone(opts) {
+    const P = Object.assign({}, DRONE, opts || {});
+    return {
+      P, k: 0, t: 0, ready: false,
+      p: [0, 0, 0], v: [0, 0, 0], u: [0, 1, 0], yaw: 0, w: [0, 0, 0],   // position, velocity, body up, heading, angular velocity
+      integ: [0, 0, 0], vPrev: [0, 0, 0], uPrev: [0, 1, 0], thrustPrev: 0, W: new Float64Array(4), Wcmd: new Float64Array(4), Tr: new Float64Array(4),   // rotor speeds (rad/s), thrusts (N)
+      thrust: 0, ge: 1, power: 0, tilt: 0, landed: false, skidLoad: 0,
+      wind: [0, 0, 0], gust: [0, 0, 0], err: [0, 0, 0], ex: [1, 0, 0], ey: [0, 1, 0], ez: [0, 0, 1],
+      r: new Array(NREF).fill(0), rv: [0, 0, 0], ra: [0, 0, 0], Fd: [0, 0, 0], aero: [0, 0, 0], hdg: 0,
+    };
+  }
+  // ground(x, z): the height under a drone (land or water); wind: makeWind(...)
+  function droneAero(S, wind, ground, out) {        // drag of the body and the rotors, into out; returns the speed through the air
+    const P = S.P, u = S.u, h = S.p[1] - ground(S.p[0], S.p[2]);
+    if (S.k % 4 === 0 || !S.ready) wind.at(S.p[0], S.p[1], S.p[2], h, S.t, S.wind, S.gust);   // the wind, 60 times a second
+    const rx = S.v[0] - S.wind[0], ry = S.v[1] - S.wind[1], rz = S.v[2] - S.wind[2], sp = Math.hypot(rx, ry, rz);
+    const ct = Math.max(-1, Math.min(1, u[1])), area = P.CdA0 * ct + P.CdAtop * Math.sqrt(1 - ct * ct);
+    const q = 0.5 * P.rho * area * sp, ru = rx * u[0] + ry * u[1] + rz * u[2], k = P.kRD * S.thrust;
+    out[0] = -q * rx - k * (rx - ru * u[0]); out[1] = -q * ry - k * (ry - ru * u[1]); out[2] = -q * rz - k * (rz - ru * u[2]);
+    S.airParasite = q * sp * sp;                    // power lost to the body's drag (W)
+    return sp;
+  }
+  function rotateVec(v, ax, ay, az, ang) {          // turn v about the unit axis by ang (Rodrigues)
+    const c = Math.cos(ang), s = Math.sin(ang), d = (ax * v[0] + ay * v[1] + az * v[2]) * (1 - c);
+    const x = v[0] * c + (ay * v[2] - az * v[1]) * s + ax * d, y = v[1] * c + (az * v[0] - ax * v[2]) * s + ay * d, z = v[2] * c + (ax * v[1] - ay * v[0]) * s + az * d;
+    v[0] = x; v[1] = y; v[2] = z;
+  }
+  function groundNormal(ground, x, z, out) {
+    const e = 0.5, n0 = ground(x - e, z) - ground(x + e, z), n2 = ground(x, z - e) - ground(x, z + e), l = Math.hypot(n0, 2 * e, n2);
+    out[0] = n0 / l; out[1] = 2 * e / l; out[2] = n2 / l; return out;
+  }
+  const _gn = [0, 1, 0], _aero = [0, 0, 0], _ud = [0, 1, 0], _wv = [0, 0, 0];
+  function droneStep(S, ref, wind, ground) {
+    const P = S.P, h = STEP, r = ref.pos(S.t, S.r), rv = ref.vel(S.t, S.rv), ra = ref.acc(S.t, S.ra), armed = Math.max(0, Math.min(1, r[5]));
+    const gH = ground(S.p[0], S.p[2]);
+    droneAero(S, wind, ground, _aero);
+    // the skids: a spring and damper under each end, friction across the ground
+    let load = 0;
+    S.ex = S.ex || [1, 0, 0];
+    const skidF = [0, 0, 0];
+    for (const [sx, sz] of P.skidPts) {
+      const px = S.p[0] + sx * S.ex[0] - P.skid * S.u[0] + sz * S.ez[0], py = S.p[1] + sx * S.ex[1] - P.skid * S.u[1] + sz * S.ez[1],
+            pz = S.p[2] + sx * S.ex[2] - P.skid * S.u[2] + sz * S.ez[2];
+      const d = ground(px, pz) - py;
+      if (d > 0) { const f = Math.max(0, P.skidK / 4 * d - P.skidC / 4 * S.v[1]); load += f; }
+    }
+    S.skidLoad = load;
+    const onGround = load > 0.3 * P.m * G;
+    if (load > 0) {                                 // friction: holds it still on the ground (and once it has
+      const vh = Math.hypot(S.v[0], S.v[2]), lim = armed < 0.5 ? Infinity : P.mu * load;   // landed, it stays put)
+      const f = vh > 1e-6 ? Math.min(lim, P.m * vh / h * 0.5) / vh : 0;
+      skidF[0] = -S.v[0] * f; skidF[2] = -S.v[2] * f; skidF[1] = load;
+    }
+    // the autopilot: position and velocity loop plus the plan's acceleration; the integral learns what it can't see
+    // A disturbance observer: the acceleration it measures, less what its own thrust and gravity explain, smoothed
+    // (TAU_D): the push of the air (and the ground) it has to lean against. It never sees the wind itself.
+    const e = S.err, Fd = S.Fd, kd = onGround || armed < 0.5 ? 0 : h / P.tauD;
+    for (let i = 0; i < 3; i++) {
+      const meas = (S.v[i] - S.vPrev[i]) / h - S.thrustPrev * S.uPrev[i] / P.m + (i === 1 ? G : 0);
+      S.integ[i] += (Math.max(-P.dMax, Math.min(P.dMax, meas)) - S.integ[i]) * kd;
+      e[i] = r[i] - S.p[i];
+      Fd[i] = P.m * (ra[i] + P.Kp * e[i] + P.Kd * (rv[i] - S.v[i]) - S.integ[i]);
+    }
+    Fd[1] += P.m * G;
+    if (onGround) { Fd[0] = Fd[2] = 0; }            // on its skids it only goes up
+    // the tilt it may take: 35 degrees; keep the vertical part, shorten the sideways part
+    if (Fd[1] < 0.2 * P.m * G) Fd[1] = 0.2 * P.m * G;
+    const side = Math.hypot(Fd[0], Fd[2]), maxSide = Fd[1] * Math.tan(P.tiltMax);
+    if (side > maxSide) { Fd[0] *= maxSide / side; Fd[2] *= maxSide / side; }
+    // the attitude wanted: up along the thrust wanted (on the ground: the ground's slope); heading along the path
+    const fl = Math.hypot(Fd[0], Fd[1], Fd[2]);
+    if (onGround || armed < 0.5) {                  // on the ground: sit at its slope (it won't land on more than 20 degrees)
+      groundNormal(ground, S.p[0], S.p[2], _ud);
+      const hz = Math.hypot(_ud[0], _ud[2]), lim = Math.sin(20 * Math.PI / 180);
+      if (hz > lim) { _ud[0] *= lim / hz; _ud[2] *= lim / hz; _ud[1] = Math.cos(20 * Math.PI / 180); }
+    }
+    else { _ud[0] = Fd[0] / fl; _ud[1] = Fd[1] / fl; _ud[2] = Fd[2] / fl; }
+    const vh = Math.hypot(rv[0], rv[2]);
+    if (vh > 0.8) S.hdg = Math.atan2(rv[0], rv[2]);
+    else if (!S.ready) S.hdg = r[3];
+    // ... reached with a lag and rate limits (the closed attitude loop)
+    const u = S.u, cx = u[1] * _ud[2] - u[2] * _ud[1], cy = u[2] * _ud[0] - u[0] * _ud[2], cz = u[0] * _ud[1] - u[1] * _ud[0];
+    const sn = Math.hypot(cx, cy, cz), ang = Math.atan2(sn, u[0] * _ud[0] + u[1] * _ud[1] + u[2] * _ud[2]);
+    const rate = Math.min(ang / P.tauAtt, P.rateMax);
+    const yr = Math.max(-P.yawRateMax, Math.min(P.yawRateMax, wrapPi(S.hdg - S.yaw) / P.tauYaw));
+    const w0 = S.w[0], w1 = S.w[1], w2 = S.w[2];
+    if (sn > 1e-9) { _wv[0] = cx / sn * rate; _wv[1] = cy / sn * rate; _wv[2] = cz / sn * rate; rotateVec(u, cx / sn, cy / sn, cz / sn, rate * h); }
+    else _wv[0] = _wv[1] = _wv[2] = 0;
+    const ul = Math.hypot(u[0], u[1], u[2]); u[0] /= ul; u[1] /= ul; u[2] /= ul;
+    S.yaw = wrapPi(S.yaw + yr * h);
+    S.w[0] = _wv[0] + yr * u[0]; S.w[1] = _wv[1] + yr * u[1]; S.w[2] = _wv[2] + yr * u[2];
+    axesOf(S.yaw, u, S);                            // ex, ey (= u), ez
+    // the moments that motion takes, in the body: I alpha + omega x I omega; then the mixer
+    const ax_ = (S.w[0] - w0) / h, ay_ = (S.w[1] - w1) / h, az_ = (S.w[2] - w2) / h;
+    const bx = ax_ * S.ex[0] + ay_ * S.ex[1] + az_ * S.ex[2], by = ax_ * u[0] + ay_ * u[1] + az_ * u[2], bz = ax_ * S.ez[0] + ay_ * S.ez[1] + az_ * S.ez[2];
+    const ox = S.w[0] * S.ex[0] + S.w[1] * S.ex[1] + S.w[2] * S.ex[2], oy = S.w[0] * u[0] + S.w[1] * u[1] + S.w[2] * u[2], oz = S.w[0] * S.ez[0] + S.w[1] * S.ez[1] + S.w[2] * S.ez[2];
+    const I = P.I, Mx = I[0] * bx + (oy * I[2] * oz - oz * I[1] * oy), My = I[1] * by + (oz * I[0] * ox - ox * I[2] * oz), Mz = I[2] * bz + (ox * I[1] * oy - oy * I[0] * ox);
+    let Tc = Math.max(0, Math.min(P.Tmax, Fd[0] * u[0] + Fd[1] * u[1] + Fd[2] * u[2]));
+    if (onGround && r[1] < gH + P.skid) Tc = 0;    // sitting on its skids and meant to: the rotors idle
+    Tc = Math.min(Tc, armed * P.Tmax);              // (spinning up or down: no more than the rotors are armed for)
+    const a = P.arm;
+    for (let i = 0; i < 4; i++) {                   // thrust_i = T/4 - z Mx/(4a) + x Mz/(4a) + spin My/(4 kM)
+      const [rx, rz, spin] = P.rotors[i];
+      const Ti = Tc / 4 - rz * Mx / (4 * a) + rx * Mz / (4 * a) + spin * My / (4 * P.kM);
+      let Wc = Math.sqrt(Math.max(0, Ti) / P.kT);
+      Wc = armed > 0 ? Math.min(P.Wmax, Math.max(Wc, armed * P.Widle)) : 0;
+      S.Wcmd[i] = Wc;
+      S.W[i] += (Wc - S.W[i]) * h / P.tauR;
+      S.Tr[i] = P.kT * S.W[i] * S.W[i];
+    }
+    // ground effect (Cheeseman-Bennett: T / (1 - (R / 4z)²), capped at 1.3)
+    const zr = Math.max(0.05, S.p[1] + P.rotorUp - gH), gr = P.R / (4 * zr);
+    S.ge = gr < 0.48 ? Math.min(1.3, 1 / (1 - gr * gr)) : 1.3;
+    S.thrust = (S.Tr[0] + S.Tr[1] + S.Tr[2] + S.Tr[3]) * S.ge;
+    // power: each rotor's induced power by momentum theory over its figure of merit, and the body's drag
+    let pw = 0;
+    for (let i = 0; i < 4; i++) pw += Math.pow(S.Tr[i], 1.5) / Math.sqrt(2 * P.rho * P.A) / P.FM;
+    S.power = pw + (S.airParasite || 0);
+    // move (remembering this step's velocity and thrust, for the observer's next measurement)
+    for (let i = 0; i < 3; i++) { S.vPrev[i] = S.v[i]; S.uPrev[i] = u[i]; }
+    S.thrustPrev = S.thrust;
+    for (let i = 0; i < 3; i++) {
+      const F = S.thrust * u[i] + _aero[i] + skidF[i] - (i === 1 ? P.m * G : 0);
+      S.v[i] += F / P.m * h;
+    }
+    for (let i = 0; i < 3; i++) S.p[i] += S.v[i] * h;
+    S.tilt = Math.acos(Math.max(-1, Math.min(1, u[1])));
+    S.landed = onGround && armed < 0.5;
+    S.aero[0] = _aero[0]; S.aero[1] = _aero[1]; S.aero[2] = _aero[2];
+    S.k++; S.t = S.k * STEP;
+  }
+  // Put a drone at its steady state at time t: flying, the attitude and thrust for its trajectory and the wind there
+  // (the integral already holding the wind); on the ground, resting on its skids with the rotors still.
+  function droneSettle(S, ref, wind, ground, t) {
+    const P = S.P;
+    S.k = Math.round(t / STEP); S.t = S.k * STEP;
+    const r = ref.pos(S.t, S.r), rv = ref.vel(S.t, S.rv), ra = ref.acc(S.t, S.ra), gH = ground(r[0], r[2]);
+    S.yaw = S.hdg = Math.hypot(rv[0], rv[2]) > 0.8 ? Math.atan2(rv[0], rv[2]) : r[3];
+    S.w[0] = S.w[1] = S.w[2] = 0;
+    if (r[5] < 0.5 && r[1] - gH < P.skid + 0.15) {  // on the ground
+      groundNormal(ground, r[0], r[2], S.u);
+      const hz = Math.hypot(S.u[0], S.u[2]), lim = Math.sin(20 * Math.PI / 180);
+      if (hz > lim) { S.u[0] *= lim / hz; S.u[2] *= lim / hz; S.u[1] = Math.cos(20 * Math.PI / 180); }
+      S.p[0] = r[0]; S.p[1] = gH + P.skid - P.m * G / P.skidK; S.p[2] = r[2];
+      S.v[0] = S.v[1] = S.v[2] = 0; S.integ[0] = S.integ[1] = S.integ[2] = 0; S.thrust = 0;
+      S.W.fill(0); S.Tr.fill(0); S.thrust = 0; S.landed = true;
+    } else {
+      S.p[0] = r[0]; S.p[1] = r[1]; S.p[2] = r[2];
+      S.v[0] = rv[0]; S.v[1] = rv[1]; S.v[2] = rv[2];
+      S.ready = false;
+      const F = [0, 0, 0];
+      for (let it = 0; it < 8; it++) {              // the thrust that holds the trajectory against the drag there
+        droneAero(S, wind, ground, _aero);
+        for (let i = 0; i < 3; i++) F[i] = P.m * ra[i] - _aero[i] + (i === 1 ? P.m * G : 0);
+        const fl = Math.hypot(F[0], F[1], F[2]);
+        S.u[0] = F[0] / fl; S.u[1] = F[1] / fl; S.u[2] = F[2] / fl;
+        S.thrust = fl;
+      }
+      for (let i = 0; i < 3; i++) S.integ[i] = _aero[i] / P.m;   // the observer already knows the air's push
+      const Wi = Math.min(P.Wmax, Math.sqrt(S.thrust / 4 / P.kT));
+      S.W.fill(Wi); S.Wcmd.fill(Wi); S.Tr.fill(P.kT * Wi * Wi); S.landed = false;
+    }
+    axesOf(S.yaw, S.u, S);
+    for (let i = 0; i < 3; i++) { S.vPrev[i] = S.v[i]; S.uPrev[i] = S.u[i]; }
+    S.thrustPrev = S.thrust;
+    S.tilt = Math.acos(Math.max(-1, Math.min(1, S.u[1])));
+    S.err[0] = S.err[1] = S.err[2] = 0;
+    S.ready = true;
+    droneAero(S, wind, ground, _aero);
+    S.aero[0] = _aero[0]; S.aero[1] = _aero[1]; S.aero[2] = _aero[2];
+  }
+  function droneAdvance(S, ref, wind, ground, t) {
+    const target = Math.floor(t / STEP + 1e-9);
+    if (!S.ready || target < S.k || (target - S.k) * STEP > MAX_SKIP) { droneSettle(S, ref, wind, ground, target * STEP); return 0; }
+    let n = 0;
+    while (S.k < target) { droneStep(S, ref, wind, ground); n++; }
+    return n;
+  }
+  // A flight as the page shows it: on the ground at the start, rotors spinning up, a climb out of ground effect, the
+  // planned route (time 0 to total), then a descent that flares to land at the end, and the rotors spinning down.
+  // route(t, out) gives the plan for 0 <= t <= total; start and end: { x, z, g (ground), alt (the route there), yaw }.
+  function flight(route, total, start, end) {
+    const sk = DRONE.skid - 0.06;                   // (aiming a little into the ground, so it settles onto its skids)
+    const SPOOL = 1.5, up = Math.max(2.5, (start.alt - start.g - sk) / 1.1), HOLD = 0.6, down = Math.max(3, (end.alt - end.g - sk) / 0.8), STOP = 1.5;
+    const smooth = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+    return {
+      pre: SPOOL + up, post: HOLD + down + 0.4 + STOP + 1,   // (and a second at rest)
+      sample(t, o) {
+        if (t < 0) {
+          const tau = t + SPOOL + up, g0 = start.g + sk;
+          o[0] = start.x; o[1] = g0 + (start.alt - g0) * smooth((tau - SPOOL) / up); o[2] = start.z; o[3] = start.yaw; o[4] = 0;
+          o[5] = Math.max(0, Math.min(1, tau / SPOOL));
+        } else if (t <= total) { route(t, o); o[5] = 1; }
+        else {
+          const tau = t - total, g1 = end.g + sk;
+          o[0] = end.x; o[1] = end.alt - (end.alt - g1) * smooth((tau - HOLD) / down); o[2] = end.z; o[3] = end.yaw; o[4] = 0;
+          o[5] = Math.max(0, Math.min(1, 1 - (tau - HOLD - down - 0.4) / STOP));
+        }
+      },
+    };
+  }
+
   return {
     STEP, G, REF_DT, mulberry32, bumps, makeRef, SOILS, makeSoil,
     TANK, tank, tankSettle, tankStep, tankAdvance, tankAxes, tankPose,
+    WIND_DIR, WEATHER, drydenAt, makeWind, DRONE, drone, droneStep, droneSettle, droneAdvance, flight, axesOf,
   };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = DYNAMICS;

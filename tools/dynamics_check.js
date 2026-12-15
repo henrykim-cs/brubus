@@ -206,6 +206,109 @@ const KINDS = {
     for (let i = 0; same && i < a.length; i++) for (let j = 0; j < a[i].length; j++) if (!Object.is(a[i][j], b[i][j])) { same = false; break; }
     return { same, checks: a.length, sample: a[a.length - 1] };
   },
+
+  // ---------------------------------------------------------------- the drones
+  drone_hover(c) {                                  // hovering in still air: thrust m g, the four rotors alike
+    const ref = D.makeRef((t, o) => { o[0] = 0; o[1] = 10; o[2] = 0; o[3] = 0; o[4] = 0; o[5] = 1; }), S = D.drone(), W = D.makeWind("calm");
+    D.droneSettle(S, ref, W, () => 0, 0);
+    for (let t = 1; t <= 10; t++) D.droneAdvance(S, ref, W, () => 0, t);
+    return { thrust: S.thrust, weight: S.P.m * D.G, W: Array.from(S.W), err: Math.hypot(...S.err), power: S.power };
+  },
+  drone_steady(c) {                                 // a steady wind, no gusts: the tilt it settles at, and its error
+    const ref = D.makeRef((t, o) => { o[0] = 0; o[1] = 10; o[2] = 0; o[3] = 0; o[4] = 0; o[5] = 1; });
+    const out = [];
+    for (const U of c.speeds) {
+      const wind = { at(x, y, z, h, t, o, g) { o[0] = U * D.WIND_DIR[0]; o[1] = 0; o[2] = U * D.WIND_DIR[2]; if (g) g[0] = g[1] = g[2] = 0; return o; } };
+      const S = D.drone();
+      D.droneSettle(S, ref, D.makeWind("calm"), () => 0, 0);              // start from still air: the wind arrives at once
+      let peak = 0;
+      for (let t = 0.05; t <= 40; t += 0.05) { D.droneAdvance(S, ref, wind, () => 0, t); peak = Math.max(peak, Math.hypot(...S.err)); }
+      const h = Math.hypot(S.aero[0], S.aero[2]);
+      out.push({ speed: U, tilt_deg: S.tilt * DEG, expect_deg: Math.atan2(h, S.P.m * D.G - S.aero[1]) * DEG,
+                 simple_deg: Math.atan2(h, S.P.m * D.G) * DEG, err: Math.hypot(...S.err), peak, power: S.power });
+    }
+    return out;
+  },
+  drone_routes(c) {                                 // every air route on a map, in every weather: limits and tracking
+    const g = groundOf(c.map), floor = g.h, out = [];
+    for (const fl of c.flights) {
+      const route = routeOf(fl.pts, fl.stepT), T = [0, 0, 0], o = [0, 0, 0, 0, 0, 0];
+      route.curve.tangentAt(0, T); const yaw0 = Math.atan2(T[0], T[2]); route.curve.tangentAt(1, T); const yaw1 = Math.atan2(T[0], T[2]);
+      const p0 = fl.pts[0], p1 = fl.pts[fl.pts.length - 1];
+      const F = D.flight((t, q) => route.sample(t, q), route.total,
+        { x: p0[0], z: p0[2], g: floor(p0[0], p0[2]), alt: p0[1], yaw: yaw0 }, { x: p1[0], z: p1[2], g: floor(p1[0], p1[2]), alt: p1[1], yaw: yaw1 });
+      for (const wx of c.weathers) {
+        const ref = D.makeRef(F.sample), W = D.makeWind(wx), S = D.drone();
+        D.droneSettle(S, ref, W, floor, -F.pre);
+        let sum = 0, n = 0, peak = 0, peakAll = 0, tilt = 0, tmax = 0, tmin = Infinity, steps = 0, demand = 0;
+        const acc = [0, 0, 0];
+        const t0 = process.hrtime.bigint(), end = route.total + F.post;
+        for (let k = Math.round(-F.pre / STEP) + 1; k * STEP <= end; k++) {
+          steps += D.droneAdvance(S, ref, W, floor, k * STEP);
+          const t = S.t;
+          if (!S.skidLoad) tilt = Math.max(tilt, S.tilt);               // (in the air: on the ground it sits at the ground's slope)
+          tmax = Math.max(tmax, S.thrust);
+          if (t >= 0 && t <= route.total) {
+            const e = Math.hypot(...S.err);
+            peakAll = Math.max(peakAll, e); tmin = Math.min(tmin, S.thrust);
+            if (t >= 2) { sum += e * e; n++; peak = Math.max(peak, e); }
+            ref.acc(t, acc); demand = Math.max(demand, Math.hypot(acc[0], acc[2]));   // what the plan asks of it sideways
+          }
+        }
+        out.push({ name: fl.name, weather: wx, seconds: route.total, rms: Math.sqrt(sum / Math.max(n, 1)), peak, peak_all: peakAll,
+                   tilt_deg: tilt * DEG, thrust_max: tmax / S.P.Tmax, thrust_min: tmin, landed: S.landed, demand, end_err: Math.hypot(S.p[0] - ref.pos(S.t, o)[0], S.p[2] - o[2]), skid: S.skidLoad, rotors_end: Math.max(...S.W),
+                   us_per_step: Number(process.hrtime.bigint() - t0) / 1e3 / steps });
+      }
+    }
+    return { tilt_max_deg: D.DRONE.tiltMax * DEG, flights: out };
+  },
+  drone_frames(c) {                                 // a flight drawn at two frame rates: identical states
+    const ref = D.makeRef((t, o) => { o[0] = 3 * Math.sin(t / 3); o[1] = 8 + Math.sin(t / 2); o[2] = 5 * t; o[3] = 0; o[4] = 5; o[5] = 1; });
+    const run = fps => {
+      const S = D.drone(), W = D.makeWind(c.weather), snaps = [];
+      D.droneSettle(S, ref, W, () => 0, 0);
+      let t = 0, next = 1;
+      while (next <= c.seconds) {
+        t += c.playback / fps;
+        if (t >= next - 1e-9) { D.droneAdvance(S, ref, W, () => 0, next); snaps.push([S.k, ...S.p, ...S.v, ...S.u, S.yaw, ...S.W, ...S.integ]); next++; }
+        D.droneAdvance(S, ref, W, () => 0, t);
+      }
+      return snaps;
+    };
+    const a = run(30), b = run(144);
+    let same = a.length === b.length;
+    for (let i = 0; same && i < a.length; i++) for (let j = 0; j < a[i].length; j++) if (!Object.is(a[i][j], b[i][j])) { same = false; break; }
+    return { same, checks: a.length };
+  },
+
+  // ---------------------------------------------------------------- the wind
+  wind_stats(c) {                                   // a long record at one point: sigmas and correlation lengths
+    const W = D.makeWind(c.weather, c.seed), h = c.height, U = W.mean(h), sig = W.sigmas(h), g = [0, 0, 0], o = [0, 0, 0];
+    const N = c.samples, dt = c.dt, ser = [new Float64Array(N), new Float64Array(N), new Float64Array(N)];
+    for (let i = 0; i < N; i++) { W.at(0, h, 0, h, i * dt, o, g); ser[0][i] = g[0]; ser[1][i] = g[1]; ser[2][i] = g[2]; }
+    const res = [];
+    for (let k = 0; k < 3; k++) {
+      const s = ser[k], m = s.reduce((a, b) => a + b, 0) / N, v = s.reduce((a, b) => a + (b - m) * (b - m), 0) / N;
+      const target = k === 0 ? Math.exp(-1) : 0.5 * Math.exp(-1);   // Dryden's correlation one length along the wind
+      let lag = 1, prev = 1, at = 0;
+      for (; lag < N / 4; lag++) {
+        let acc = 0, cnt = 0;
+        for (let i = 0; i + lag < N; i += 2) { acc += (s[i] - m) * (s[i + lag] - m); cnt++; }
+        const r = acc / cnt / v;
+        if (r < target) { at = lag - 1 + (prev - target) / (prev - r); break; }
+        prev = r;
+      }
+      res.push({ sigma: Math.sqrt(v), sigma_target: sig[k], length: at * dt * U, length_target: sig[3 + k] });
+    }
+    const again = D.makeWind(c.weather, c.seed), other = D.makeWind(c.weather, c.seed + 1), a = [0, 0, 0], b = [0, 0, 0], q = [0, 0, 0];
+    let same = true, differs = false;
+    for (let i = 0; i < 500; i++) {
+      W.at(3, 7, -2, 7, i * 0.37, a); again.at(3, 7, -2, 7, i * 0.37, b); other.at(3, 7, -2, 7, i * 0.37, q);
+      if (a[0] !== b[0] || a[1] !== b[1] || a[2] !== b[2]) same = false;
+      if (Math.abs(a[0] - q[0]) > 1e-6) differs = true;
+    }
+    return { mean: U, components: res, same_seed_same: same, other_seed_differs: differs };
+  },
 };
 
 const cases = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
