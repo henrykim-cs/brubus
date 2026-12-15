@@ -186,3 +186,46 @@ def test_calm_has_no_wind_and_the_mean_grows_with_height(tmp_path):
                  'c.at(1, 5, 2, 5, 3, o); console.log(JSON.stringify([o, s.mean(6.096), s.mean(2), s.mean(20)]));')
     o, at20ft, low, high = json.loads(subprocess.run(["node", str(f)], capture_output=True, text=True, check=True).stdout)
     assert o == [0, 0, 0] and at20ft == pytest.approx(11.0) and low < at20ft < high
+
+
+# ---------------------------------------------------------------- nothing measured changed
+BEFORE = "3ab836e"                                  # the last commit before the motion layer
+MEASURED = ["stepCost", "stepDist", "bestFirst", "bfs", "runPlanners", "sAtTime", "buildRouteVisual", "installPair",
+            "buildAirspace", "lineOfSight", "airVoxel", "airMoveOk", "airMoveTime", "airFly", "airRoute", "whoSees",
+            "sensorRoute", "senseTick", "aiRoutes", "eyesRoutes", "pdAt", "opsGroundRoute", "opsStep", "opsSense",
+            "opsSight", "opsFinish", "opsRecord", "opsAt", "opsTick", "opsTrial", "opsReport", "opsDemo", "opsDemoTick"]
+
+
+def _function(src, name):
+    """The text of `function name(...) {...}` in the page (braces matched)."""
+    i = src.index(f"function {name}(")
+    j = src.index("{", i)
+    depth = 0
+    for k in range(j, len(src)):
+        depth += {"{": 1, "}": -1}.get(src[k], 0)
+        if depth == 0:
+            return src[i:k + 1]
+    raise ValueError(name)
+
+
+def _before(path):
+    try:
+        return subprocess.run(["git", "show", f"{BEFORE}:{path}"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        pytest.skip(f"needs the git history back to {BEFORE}")
+
+
+def test_nothing_measured_changed():
+    """The motion layer is display-only. Every function that plans, times, senses, tracks or reports is the same text
+    as before it, and none of them reads the motion layer; the Python side (planners, time model, sensing, the
+    tracker, Bruce's camera) is untouched. (Running the console demo on both pages under one fake clock gives the same
+    log, tasks, plans, risks and times; only the sensors' random draws differ, as they do between two runs of one page.)"""
+    before, now = _before("robotnav/viewer3d.html"), (ROOT / "robotnav" / "viewer3d.html").read_text()
+    for name in MEASURED:
+        body = _function(now, name)
+        assert body == _function(before, name), name
+        assert not any(w in body for w in ("DYNAMICS", "bruce.", ".dyn", "air.clock", "weather")), name
+    changed = subprocess.run(["git", "diff", "--name-only", BEFORE, "--", "robotnav", "tools", "cpp", "maps"], cwd=ROOT,
+                             capture_output=True, text=True, check=True).stdout.split()
+    assert set(changed) <= {"robotnav/viewer3d.html", "robotnav/scene3d.py", "robotnav/dynamics.js", "tools/dynamics_check.js"}, changed
+    assert "DYNAMICS" not in (ROOT / "robotnav" / "tracker.js").read_text() and "DYNAMICS" not in (ROOT / "robotnav" / "eyes.js").read_text()
