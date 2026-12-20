@@ -1,5 +1,6 @@
 """The page's motion layer (robotnav/dynamics.js), run under Node: Bruce's suspension and tracks, the drones' flight
 through the wind, and the wind itself, held to numbers."""
+import hashlib
 import json
 import math
 import shutil
@@ -190,11 +191,55 @@ def test_calm_has_no_wind_and_the_mean_grows_with_height(tmp_path):
 
 
 # ---------------------------------------------------------------- nothing measured changed
-BEFORE = "3ab836e"                                  # the last commit before the motion layer
-MEASURED = ["stepCost", "stepDist", "bestFirst", "bfs", "runPlanners", "sAtTime", "buildRouteVisual", "installPair",
-            "buildAirspace", "lineOfSight", "airVoxel", "airMoveOk", "airMoveTime", "airFly", "airRoute", "whoSees",
-            "sensorRoute", "senseTick", "aiRoutes", "eyesRoutes", "pdAt", "opsGroundRoute", "opsStep", "opsSense",
-            "opsSight", "opsFinish", "opsRecord", "opsAt", "opsTick", "opsTrial", "opsReport", "opsDemo", "opsDemoTick"]
+# SHA-256 of what plans, times, senses, tracks and reports, taken at 3ab836e (the last commit before the motion layer):
+# each function's text in the page, and the Python and JavaScript files it rests on. Stored here, so the test runs
+# without the git history (a CI checkout has only the latest commit). A deliberate change to one of them updates its
+# hash here, and says so.
+MEASURED = {
+    "stepCost": "cb323852c7fb50791f5cd344a2f835e4c22499e5e07ab8c3273c38b2e375a3cf",
+    "stepDist": "2f1b9ada2d06334801bbad232f26b76aab63018d3069052a24167d7b6485c9f6",
+    "bestFirst": "f4de75d511e8660b3b635a375ff36b6f8159d8cae97ac61497b9a1e7ef71cfbe",
+    "bfs": "b509a5d7275c1b363c8fe91e6d3c996bdfd87a4c609224baa424cfe704d9fe51",
+    "runPlanners": "4798c8bad2dea708f92924cd79ceafaf60d4ab5d63af53ab182d864f38ca8261",
+    "sAtTime": "91a3252bfe0b42ebc17b709868ff2a77856ed34feab3e7f8c95a7b47725eee3e",
+    "buildRouteVisual": "f2c36d06dcc4dd3c08c5728e9265e49edc3f0dbccc1c81f0b2e85b669af3ca86",
+    "installPair": "e52572534cab0ca99a3a3dea3b42da2d013113bc6607024dfbf1e526f9c2dc6c",
+    "buildAirspace": "606ad4eab49c8526082cc2fccec77c3d2aec57d52939e7ad0290fe41a9805432",
+    "lineOfSight": "991aaa2fc0b14bdb374a80b527e534e019ac471663ba45efa592c7299060fe84",
+    "airVoxel": "aef3eaf9926b4a30de1b944cc1264375a615f74e04ea5dc16b010111c2b37068",
+    "airMoveOk": "ea4d02db9d7c78cc3af7f8615285fe2633caf1e174e962d051ae1db6541fe578",
+    "airMoveTime": "7ba68026fc52a10be5da4f69b619b596872bf1c87031f4a235b429f8f4f107f5",
+    "airFly": "6e490b69f6429ea8867070d7c8fce0841ed29a8bc390f1682fe23c4c9a4b1eba",
+    "airRoute": "c8a6d5a06ab32a3a8613c618ec857e92714dfbdb9519e366e66bb83e32cd5b20",
+    "whoSees": "c64be9860224a43e55f121c2c45bf6e24fa1120867381c60d30ac57c8ccf756b",
+    "sensorRoute": "5fdf18f411a4751fac777ad0d3b51580d34ba63598e0e31df8a245b7dcd88e74",
+    "senseTick": "f27c35a351aa6232684c8f9de6c321d515acb8d74738f80c24aefc93f83254f4",
+    "aiRoutes": "f51e4eafeb6b097579d09f8594093d4e7dd78eecd7391130aea07b78ae7a6680",
+    "eyesRoutes": "5a2860eb2d4bf5e8f8f09837f989f0f47d82188a362e0a927d91de39997852b0",
+    "pdAt": "be6a4311809cf31c6247413461acb000d055d26de6231567426af532fc2bb63e",
+    "opsGroundRoute": "a4615d30919ba8a64a99048b5e148b448416c4d94e6b3649ab0fda5c1b4f96a2",
+    "opsStep": "9b25704f19d83762537f4e2ab4fa6b8701e940f57cbb45e2d98970ba7b902197",
+    "opsSense": "e57288f6db6bb9b34e4c1e544f5d925e6cbb1d5d93b5e5a501fec26e8894699f",
+    "opsSight": "a97e55db71008dc20e27cbd327d5adcd7c047a916355150985ca2d81a3889130",
+    "opsFinish": "e5ed363f7b5a9fd23af91e9157ba93a2d6b42eb5bc3538571f079ef13951d881",
+    "opsRecord": "9979f59ba5b9c1cd2c3ed0d4fef93f36eb9694ea41b6461c8a9dd3cbd63755cf",
+    "opsAt": "5cf378178fdfbfd293f5b29928ead64b2ec82ab2dd0378c4fbf820bc374109db",
+    "opsTick": "f3082cd100bab5999e60e4f2036f17861842f8696a14b53b36e1229575d8db7f",
+    "opsTrial": "50ed6ecb805ae5c7b785e1c3f2dfae9022e6cc61e89c6ea0411ce06ebb614414",
+    "opsReport": "308a3fa169fd800415be4ea7e20ff7abd98a01a39c93abf97f7ffe60f00e8e07",
+    "opsDemo": "f4f648e7bd94a0490ca5cd52702f8f5d497276c57b7c91b2e94dd726b6341a82",
+    "opsDemoTick": "6317e21050bebf0f35cb96e33b68abf15dd9f09b887c080572084753ab3dc8ec",
+}
+UNTOUCHED = {
+    "robotnav/algorithms.py": "6c8739912bdc10b37c89eacecb5984c96ac1296b6f4de2e9c7b01984c9b3c377",
+    "robotnav/terrain.py": "e2b68427175503572f93109f7fced5c8f76ea1c843f6dfefcb62c3070e590703",
+    "robotnav/replan.py": "d0df949a472a5a2ac91d12a3e0b50463c5252baa2192358becd2f4c57765d596",
+    "robotnav/airspace.py": "05b5b54f34b57f4762a77dc0a171b91dd9a61b8ba668f27f89f5598e6a62e364",
+    "robotnav/sensing.py": "bef5edae3f596754c22dc7c7b61405869f2271334a03494947e09bfc5db06e5a",
+    "robotnav/tracking.py": "34e705491f94de291cc5a100bab12f3b2ef2e9064d57068daf5a9d20e2bb90bd",
+    "robotnav/tracker.js": "5977f33b9a7d891f5c99cf0e4e20126cad10f5ce8306f8c75ea52081120f1971",
+    "robotnav/eyes.js": "eadbf97c7d4c20694b820db4fabb3450e57b0de7b7a644a722c2bce60938d965",
+}
 
 
 def _function(src, name):
@@ -209,24 +254,20 @@ def _function(src, name):
     raise ValueError(name)
 
 
-def _before(path):
-    try:
-        return subprocess.run(["git", "show", f"{BEFORE}:{path}"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        pytest.skip(f"needs the git history back to {BEFORE}")
+def _sha(data):
+    return hashlib.sha256(data if isinstance(data, bytes) else data.encode()).hexdigest()
 
 
 def test_nothing_measured_changed():
     """The motion layer is display-only. Every function that plans, times, senses, tracks or reports is the same text
-    as before it, and none of them reads the motion layer; the Python side (planners, time model, sensing, the
-    tracker, Bruce's camera) is untouched. (Running the console demo on both pages under one fake clock gives the same
-    log, tasks, plans, risks and times; only the sensors' random draws differ, as they do between two runs of one page.)"""
-    before, now = _before("robotnav/viewer3d.html"), (ROOT / "robotnav" / "viewer3d.html").read_text()
-    for name in MEASURED:
+    as before it (by SHA-256), and none of them reads the motion layer; the Python side (planners, time model,
+    sensing, the tracker) and the page's tracker and camera are byte for byte as they were. (Running the console demo
+    on both pages under one fake clock gives the same log, tasks, plans, risks and times; only the sensors' random
+    draws differ, as they do between two runs of one page.)"""
+    now = (ROOT / "robotnav" / "viewer3d.html").read_text()
+    for name, digest in MEASURED.items():
         body = _function(now, name)
-        assert body == _function(before, name), name
+        assert _sha(body) == digest, f"{name} changed"
         assert not any(w in body for w in ("DYNAMICS", "bruce.", ".dyn", "air.clock", "weather")), name
-    changed = subprocess.run(["git", "diff", "--name-only", BEFORE, "--", "robotnav", "tools", "cpp", "maps"], cwd=ROOT,
-                             capture_output=True, text=True, check=True).stdout.split()
-    assert set(changed) <= {"robotnav/viewer3d.html", "robotnav/scene3d.py", "robotnav/dynamics.js", "tools/dynamics_check.js"}, changed
-    assert "DYNAMICS" not in (ROOT / "robotnav" / "tracker.js").read_text() and "DYNAMICS" not in (ROOT / "robotnav" / "eyes.js").read_text()
+    for path, digest in UNTOUCHED.items():
+        assert _sha((ROOT / path).read_bytes()) == digest, f"{path} changed"

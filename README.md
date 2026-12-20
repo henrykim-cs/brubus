@@ -552,7 +552,7 @@ sensing arithmetic and the tracker, not a second console, and the C++ core doesn
 
 ### Tracks without names
 
-![The console on the grassland after the drones and the tank were sent on their fastest routes past the towers: TWR-4 is tracking, and its tracks on the drone UAV-01 and the tank UGV-01 are drawn on the ground as 95% ellipses; near TWR-2 a third ellipse, with a cross at its estimate, is a track built from false alarms; the log reads "track T9 confirmed, on false alarms", "track T14 confirmed on UAV-01" and "track T15 confirmed on UGV-01"](docs/console-tracks.png)
+![The console on the grassland, paused, after the tank and the three drones were sent on their fastest routes past the towers: TWR-2 is tracking, and its track on the drone UAV-03 is drawn on the ground as a 95% ellipse with a cross at its estimate, while the tank UGV-01 drives in view of TWR-4; the log reads "detected UGV-01 at 16 m", "track T15 confirmed on UAV-02" and "track T18 confirmed on UAV-03"](docs/console-tracks.png)
 
 A real tower doesn't know whose echo it got. So the console's towers now report each look's detections
 in no particular order, with no names on them, and with false alarms among them: 0.1 a look per tower
@@ -642,6 +642,9 @@ The card's chosen settings are the ones the page uses, and they beat the first t
 test missions at every rate with false alarms. `python main.py tracking show` prints the test table.
 
 ## Learning from the planner
+
+The pictures in this section record each stage as it was, so they show Bruce and the drones as they looked then
+(with his spikes, and four-rotor drones).
 
 The machine-learning work, in stages. Stage 1 built the data. Stage 2 trained a network to guide A\* and
 measured it against the classical planners: it lost to a technique from 2005 (landmarks), which is now part of
@@ -1655,7 +1658,7 @@ a soft sheen from an environment map built from each map's sky and toned toward 
 
 ## How Bruce and the drones move
 
-![Bruce cresting a hill: his rear road wheels hang at full droop while the front ones carry him over (paused, cinematic look)](docs/dynamics-crest.png)
+![Bruce cresting a hill: his rear road wheels hang at full droop while the front ones carry him over (cinematic look)](docs/dynamics-crest.png)
 
 The planners decide every route and every time. Under them, a motion layer (`robotnav/dynamics.js`) makes each
 vehicle follow its plan the way a real one would: Bruce through his suspension and tracks, each drone through its
@@ -1748,7 +1751,7 @@ screen spins at its own rotor's speed, its blur and its blade-tip ring brighter 
 In air mode a flight starts on the ground: the rotors spin up, it climbs out of ground effect, flies the route on the
 route's own clock, then descends, flares, settles on its skids at the ground's slope (20° at most) and spins down.
 
-![The tiltrotor in a storm over the island, rolled and crabbing into the wind with its nacelles tilted, in the rain (paused, cinematic look)](docs/dynamics-storm.png)
+![The tiltrotor in a storm over the island, seen from three-quarters: the wing, both nacelles with their rotor discs and the skids, rolled hard into the wind in the rain (cinematic look)](docs/dynamics-storm.png)
 
 ### The wind
 
