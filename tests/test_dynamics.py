@@ -236,8 +236,8 @@ UNTOUCHED = {
     "robotnav/replan.py": "d0df949a472a5a2ac91d12a3e0b50463c5252baa2192358becd2f4c57765d596",
     "robotnav/airspace.py": "05b5b54f34b57f4762a77dc0a171b91dd9a61b8ba668f27f89f5598e6a62e364",
     "robotnav/sensing.py": "bef5edae3f596754c22dc7c7b61405869f2271334a03494947e09bfc5db06e5a",
-    "robotnav/tracking.py": "34e705491f94de291cc5a100bab12f3b2ef2e9064d57068daf5a9d20e2bb90bd",
-    "robotnav/tracker.js": "5977f33b9a7d891f5c99cf0e4e20126cad10f5ce8306f8c75ea52081120f1971",
+    "robotnav/tracking.py": "8fb212605d962e59278d74f6455160f4232ea4d4d11a30bfa741507d9c7d485d",
+    "robotnav/tracker.js": "ed2a04cd16b21013f2651a14cab8e378a92c71216f7c2955cd5bfb05936adca3",
     "robotnav/eyes.js": "eadbf97c7d4c20694b820db4fabb3450e57b0de7b7a644a722c2bce60938d965",
 }
 
@@ -261,7 +261,10 @@ def _sha(data):
 def test_nothing_measured_changed():
     """The motion layer is display-only. Every function that plans, times, senses, tracks or reports is the same text
     as before it (by SHA-256), and none of them reads the motion layer; the Python side (planners, time model,
-    sensing, the tracker) and the page's tracker and camera are byte for byte as they were. (Running the console demo
+    sensing, the tracker) and the page's tracker and camera are byte for byte as they were. (The trackers' hashes were
+    renewed once, for the radar: robotnav/tracking.py and robotnav/tracker.js took opt-in settings for a sensor's
+    errors (sr, sb) and for where its false alarms fall (fa_span, fa_near); their defaults keep today's results, which
+    tests/test_tracking.py holds to the tracking card. Running the console demo
     on both pages under one fake clock gives the same log, tasks, plans, risks and times; only the sensors' random
     draws differ, as they do between two runs of one page.)"""
     now = (ROOT / "robotnav" / "viewer3d.html").read_text()

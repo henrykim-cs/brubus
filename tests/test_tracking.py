@@ -113,7 +113,8 @@ def test_a_towers_chance_is_the_consoles(grassland):
 def test_the_pages_tracker_takes_pythons_decisions(grassland, tmp_path):
     t, air, tw = grassland
     variants = [dict(T.TRACK), dict(T.TRACK, confirm="score", score=4.0, fade=-4.0, window=4.0),
-                dict(T.TRACK, confirm="hits", hits=2, window=2.0, priority=False), dict(T.TRACK, assoc="nearest")]
+                dict(T.TRACK, confirm="hits", hits=2, window=2.0, priority=False), dict(T.TRACK, assoc="nearest"),
+                dict(T.TRACK, **T.RADAR_FA)]                   # the radar's false alarms, crowding round the tower
     cases, ours = [], []
     seed = 0
     for st in variants:
@@ -154,3 +155,27 @@ def test_the_card_says_what_the_tracker_runs():
     # the chosen tracker beats the first tracker's rules wherever there are false alarms, on the held-out missions
     for c in T.CLUTTERS[1:]:
         assert test["chosen"][str(c)]["gospa"] < test["old_rules"][str(c)]["gospa"]
+
+
+def test_the_default_tracker_gives_the_cards_numbers_exactly():
+    """The tracker took settings for the radar (sr and sb, the detections' errors; fa_span and fa_near, where false
+    alarms fall). With their defaults it must be today's tracker: the test missions score exactly as the card says,
+    every figure but `rms` to the last bit. `rms` is the square root of a total Python's sum() adds up, and since
+    Python 3.12 sum() compensates for rounding: under 3.13 the card's rms comes out one or two units in the last place
+    away (the tracker as it was before these settings gives the same), so rms is held to two units."""
+    card = json.loads(CARD.read_text())
+    missions = T.missions_for("test")
+    for c in T.CLUTTERS:
+        got, want = T.score(missions, c, **card["chosen"]), card["test"]["chosen"][str(c)]
+        assert set(got) == set(want)
+        for k in want:
+            if k == "rms":
+                assert abs(got[k] - want[k]) <= 2 * math.ulp(want[k]), (c, k)
+            else:
+                assert got[k] == want[k], (c, k)
+
+
+def test_the_radars_false_alarm_density_counts_them_all():
+    # spread as clutter / (2 pi L max(rho, near)) out to the reach, the density adds up to about `clutter` a look
+    L, near, reach = T.RADAR_FA["fa_span"], T.RADAR_FA["fa_near"], 24.0
+    assert (near / 2 + (reach - near)) / L == pytest.approx(1.0, abs=0.04)

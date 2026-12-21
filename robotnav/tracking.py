@@ -52,7 +52,13 @@ TRACK = dict(gate=5.99,         # chi-square bound for a candidate (2 degrees of
              drop=2.0,          # seconds without a detection after which a confirmed track is dropped
              assoc="gnn",       # "gnn" (Hungarian) or "nearest"
              priority=True,     # confirmed tracks take detections before tentative ones
-             clutter=0.1)       # false alarms per look per tower (what the score assumes)
+             clutter=0.1,       # false alarms per look per tower (what the score assumes)
+             fa_span=0.0,       # where they fall: 0, evenly over the tower's reach (the formula's); a span L (m), with
+             fa_near=1.5)       # density clutter / (2 pi L max(rho, fa_near)) at rho metres on the ground (the radar's)
+# The radar's false alarms fall evenly in range, not in area, so they crowd round the tower: on noise-only looks their
+# density on the ground goes as 1/rho, as if spread evenly over 0 .. 23.2 m and flat inside 1.5 m
+# (robotnav.radar.false_alarm_span measures it). Opt-in: a tracker fed by the radar takes RADAR_FA.
+RADAR_FA = dict(fa_span=23.2, fa_near=1.5)
 # The settings above were chosen on the validation missions (`choose`, robotnav/assets/tracking.card.json).
 SR = SENSE["sr"]
 SB = math.radians(SENSE["sb_deg"])
@@ -70,12 +76,13 @@ def wrap(a: float) -> float:
 
 
 # ---------------------------------------------------------------- the filter: state x, z, vx, vz; P row by row
-def measure(tx: float, tz: float, rho: float, beta: float):
+def measure(tx: float, tz: float, rho: float, beta: float, sr: float = SR, sb: float = SB):
     """A detection (range rho, bearing beta from the tower at (tx, tz)) as a position with its own uncertainty:
-    (mx, mz, r00, r01, r11). Converting first keeps the update linear, so it still behaves when a drone passes right
-    by a tower, where an update in range and bearing breaks down."""
+    (mx, mz, r00, r01, r11), for a sensor whose range and bearing errors are sr metres and sb radians (one sigma).
+    Converting first keeps the update linear, so it still behaves when a drone passes right by a tower, where an
+    update in range and bearing breaks down."""
     sn, cs = math.sin(beta), math.cos(beta)
-    r2, b2, a, b = SR * SR, SB * SB, rho * cs, -rho * sn
+    r2, b2, a, b = sr * sr, sb * sb, rho * cs, -rho * sn
     return (tx + rho * sn, tz + rho * cs, sn * sn * r2 + a * a * b2, sn * cs * r2 + a * b * b2, cs * cs * r2 + b * b * b2)
 
 
@@ -153,13 +160,18 @@ def silence(tx: float, tz: float, x) -> float:
     return _round(math.log(1 - min(pd_at(r), 0.95)))
 
 
-def evidence(tx: float, tz: float, x, inn, clutter: float) -> float:
+def evidence(tx: float, tz: float, x, inn, clutter: float, fa_span: float = 0.0, fa_near: float = 1.5) -> float:
     """How much a detection that fell in a track's gate says for the track over a false alarm: the log-likelihood
     ratio ln(Pd N(y; 0, S) / kappa), with Pd from the track's range to the tower (robotnav.sensing.pd_at, as if in
-    clear view) and kappa the false alarms' density (`clutter` a look over the tower's reach). Rounded to 2^-20."""
+    clear view) and kappa the false alarms' density there: `clutter` a look spread evenly over the tower's reach, or
+    with fa_span, as the radar's fall (TRACK's fa_span and fa_near). Rounded to 2^-20."""
     dx, dz = x[0] - tx, x[1] - tz
-    pd = max(pd_at(math.sqrt(dx * dx + dz * dz)), 1e-3)
-    kappa = max(clutter, 0.01) / (math.pi * AIR["sight"] * AIR["sight"])
+    r = math.sqrt(dx * dx + dz * dz)
+    pd = max(pd_at(r), 1e-3)
+    if fa_span > 0:
+        kappa = max(clutter, 0.01) / (TAU * fa_span * max(r, fa_near))
+    else:
+        kappa = max(clutter, 0.01) / (math.pi * AIR["sight"] * AIR["sight"])
     return _round(math.log(pd) - math.log(TAU) - 0.5 * math.log(inn[6]) - 0.5 * inn[7] - math.log(kappa))
 
 
@@ -220,7 +232,7 @@ class Tracker:
             for (k, x, P, inns), j in zip(rows, pick):
                 if j < m:
                     if not k["confirmed"]:
-                        k["score"] += evidence(tx, tz, x, inns[j], s["clutter"])
+                        k["score"] += evidence(tx, tz, x, inns[j], s["clutter"], s["fa_span"], s["fa_near"])
                     k["x"], k["P"] = update(x, P, inns[j])
                     k["t"] = k["last"] = t
                     k["hits"].append(t)
@@ -492,15 +504,16 @@ def gospa(truth, tracks, cut: float = CUT):
     return loc + c2 / 2 * (m - k + n - k), loc, m - k, n - k, pairs
 
 
-def run(towers: Towers, movers, looks, **settings) -> dict:
-    """Track one mission's looks and score the tracker each second against the oracle's vehicles."""
+def run(towers: Towers, movers, looks, sr: float = SR, sb: float = SB, **settings) -> dict:
+    """Track one mission's looks and score the tracker each second against the oracle's vehicles. sr and sb are the
+    detections' range and bearing errors the tracker is told (the formula's by default)."""
     trk, orc = Tracker(**settings), Oracle()
     votes: dict = {}                       # track id -> {source: detections it took}
     given = []                             # (track id, vehicle) for a vehicle's detection given to a confirmed track
     secs = []
     for n, tl, dets, srcs in looks:
         tx, tz = towers.xz[n]
-        meas = [measure(tx, tz, rho, beta) for rho, beta in dets]
+        meas = [measure(tx, tz, rho, beta, sr, sb) for rho, beta in dets]
         before = {k["id"] for k in trk.tracks if k["confirmed"]}
         got = trk.look(n, tl, meas, tx, tz)
         orc.look(n, tl, meas, srcs)

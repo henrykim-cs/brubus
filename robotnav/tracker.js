@@ -108,8 +108,9 @@ const TRACKER = (() => {
       return r > s.sight ? 0 : round(Math.log(1 - Math.min(pdAt(r), 0.95)));
     };
     const evidence = (tx, tz, x, inn) => {
-      const dx = x[0] - tx, dz = x[1] - tz, pd = Math.max(pdAt(Math.sqrt(dx * dx + dz * dz)), 1e-3);
-      const kappa = Math.max(s.clutter, 0.01) / (Math.PI * s.sight * s.sight);
+      const dx = x[0] - tx, dz = x[1] - tz, r = Math.sqrt(dx * dx + dz * dz), pd = Math.max(pdAt(r), 1e-3);
+      const kappa = s.fa_span > 0 ? Math.max(s.clutter, 0.01) / (TAU * s.fa_span * Math.max(r, s.fa_near))   // the radar's: 1/rho
+        : Math.max(s.clutter, 0.01) / (Math.PI * s.sight * s.sight);                                         // evenly over the reach
       return round(Math.log(pd) - Math.log(TAU) - 0.5 * Math.log(inn[6]) - 0.5 * inn[7] - Math.log(kappa));
     };
     trk.prune = t => {
