@@ -525,7 +525,7 @@ def radar(args) -> None:
     elif args.action == "bench":
         import os
         tw, movers = RD.show_scene()
-        n = args.looks
+        n = max(100, args.looks // 8)                # 1,000 by default: 5,000 timed on one core, 20,000 on all
         t0 = time.perf_counter()
         for k in range(min(n, 300)):
             RD.look(tw, movers, RD.look_seed(1, k))
@@ -875,7 +875,7 @@ def main() -> None:
     ra.add_argument("action", choices=["validate", "show", "track", "bench"],
                     help="the Monte Carlo study, one look's range-Doppler map, the tracker on radar detections, "
                          "or the speed of a look")
-    ra.add_argument("--looks", type=int, default=2000, help="looks a point (validate) or looks timed (bench)")
+    ra.add_argument("--looks", type=int, default=8000, help="looks a point (validate) or looks timed (bench)")
     ra.set_defaults(func=radar)
 
     eb = sub.add_parser("explore-bench", help="sensor drives on every preset: time lost, D* Lite vs A* from scratch")

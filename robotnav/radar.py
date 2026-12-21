@@ -1062,6 +1062,22 @@ def look_with_engine(tower: Tower, movers, key: int, weather=None) -> dict:
     return rc.look(_cpp_tower(rc, tower), [list(m) for m in movers], key, rate, wind, sigma)
 
 
+def page_settings() -> dict:
+    """What the page's radar needs (robotnav/radar.js and the console): the bins, the CFAR's scale, each weather's
+    rain and wind, the tracker's settings for radar detections (the errors measured on the validation missions, and
+    where the false alarms fall), and the card's figures the tower panel quotes."""
+    import json
+    from pathlib import Path
+    from . import tracking as TK
+    card = json.loads((Path(__file__).parent / "assets" / "radar.card.json").read_text())
+    v, tr = card["validation"], card["tracking"]
+    return dict(dr=DR, dv=DV, vmax=VSPAN / 2, ns=NS, nc=NC, rmin=RMIN, alpha=ALPHA, fc=RADAR["fc"], bw=RADAR["bw"],
+                tc=RADAR["tc"], noise=8.0 * SUM_WS2 * SUM_WC2, weather={k: list(w) for k, w in WEATHER.items()},
+                sr=tr["sr"], sb=tr["sb"], **TK.RADAR_FA, min_speed=v["min_speed"],
+                pd10={k: v["random"][k][[q["r"] for q in v["random"][k]].index(10.0)]["pd"][0] for k in v["random"]},
+                false_per_look=v["noise"]["per_look"])
+
+
 def run_looks(kind, args, n, seed, snr10=None, pool=None, chunk=50):
     seeds = [look_seed(seed, k) for k in range(n)]
     snr10 = RADAR["snr10"] if snr10 is None else snr10
@@ -1091,7 +1107,7 @@ def calibrate(pool, looks=3000, seed=11):
     return math.sqrt(lo * hi)
 
 
-def validate(progress=print, workers=None, looks=2000) -> dict:
+def validate(progress=print, workers=None, looks=8000) -> dict:
     """The study in the README: false alarms, detection against range (on the grid against the CFAR's theory, and
     with the geometry drawn at random), accuracy, resolution, the minimum detectable speed, clutter and the weather."""
     import multiprocessing as mp
@@ -1131,7 +1147,7 @@ def validate(progress=print, workers=None, looks=2000) -> dict:
         out["equivalent_cells"] = equivalent_cells(out["exact_loss_db"])
         progress(f"Pd on the grid, {time.time() - t0:.0f} s")
         rnd = {}
-        for wx in ("calm", "storm"):
+        for wx in ("calm", "breeze", "windy", "storm"):         # each of the page's weathers (the same looks in each)
             rows = []
             for r in (3, 5, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22):
                 rows.append(dict(r=float(r), pd=_pd(run_looks("pd", dict(r=float(r), weather=wx), looks, 200 + r,
@@ -1153,13 +1169,13 @@ def validate(progress=print, workers=None, looks=2000) -> dict:
         res = {}
         for axis in ("range", "speed"):
             for sep in ((1, 2, 3) if axis == "range" else (1, 2, 3, 6, 12)):
-                n2 = run_looks("two", dict(r=6 * DR + 0.0, sep=sep, axis=axis), looks // 2, 9 + sep, pool=pool)
+                n2 = run_looks("two", dict(r=6 * DR + 0.0, sep=sep, axis=axis), looks, 9 + sep, pool=pool)
                 res[f"{axis}_{sep}"] = sum(1 for x in n2 if x >= 2) / len(n2)
         out["resolution"] = res
         slow = []
         for v in np.arange(0.0, 1.01, 0.05):
             slow.append(dict(v=float(v), pd=_pd(run_looks("pd", dict(r=8.0, speed=float(v), az=0.0, el=-0.02),
-                                                           looks // 2, 300 + int(v * 100), pool=pool))))
+                                                           looks, 300 + int(v * 100), pool=pool))))
         out["slow"] = slow
         clear = slow[-1]["pd"][0]
         out["min_speed"] = next((b["v"] for b in slow if b["pd"][0] >= clear / 2), None)
@@ -1252,7 +1268,7 @@ def clutter_study(looks, workers):
     q = [s for s in tw.scatterers]
     with mp.get_context("fork").Pool(workers) as pool:
         on = run_looks("noise", dict(tower=0), looks, 21, pool=pool)
-        off = run_looks("noise", dict(tower=0, cancel=False), looks // 4, 22, pool=pool)
+        off = run_looks("noise", dict(tower=0, cancel=False), looks, 22, pool=pool)
     cnr = []
     for dx, dy, dz, rcs, _ in q:
         r = math.sqrt(dx * dx + dy * dy + dz * dz)
