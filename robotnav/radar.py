@@ -26,11 +26,14 @@ The chain, for one look of one tower:
      columns, elevation from the phase between the two rows, and the position.
 
 A mover with no radial speed (a drone hovering, or one flying straight across the beam) falls in the zero-speed
-bin, which is not searched, and the canceller removes most of anything slower than about one speed bin: the radar
-is blind to it. `validate` measures that blind speed.
+bin, which is not searched, and the canceller removes most of anything slower than about one speed bin.
+`validate` measures that minimum detectable speed. (Speeds beyond +-15.5 m/s would alias, but nothing on the map
+moves that fast: the drones cruise at 5 m/s.)
 
-Every number is reproducible everywhere: all randomness comes from the project's mulberry32, Gaussians come from a
-Box-Muller written here, and every sin, cos, log, exp and atan here is built from + - * / and sqrt, which IEEE 754
+Every number is reproducible everywhere: all randomness comes from SplitMix64, a 64-bit counter-based generator
+(mulberry32's design with 64 bits; mulberry32's 2^32 draws are fewer than one study uses, so its looks would
+overlap), each look keyed by a hash of the study's seed and the look's number; Gaussians come from a Box-Muller
+written here, and every sin, cos, log, exp and atan here is built from + - * / and sqrt, which IEEE 754
 rounds the same way on every machine (the C library's own functions differ in the last bit from one system to
 another). The C++ core (cpp/src/radar.cpp) does the same operations in the same order, so it gives the same echoes,
 the same maps and the same detections as this reference; tests/test_radar.py holds them to it.
@@ -63,10 +66,11 @@ RADAR = dict(fc=24.125e9,        # carrier (Hz): the 24 GHz band used by car and
              gamma=0.03,         # ground: sigma0 = gamma sin(grazing) (the constant-gamma model; one value for land)
              gamma_water=0.001,
              rain_sectors=2,     # rain is modelled in this many directions per panel
-             rain_sigma=2.5,     # the spread of radial speeds a beam sees in rain (m/s): turbulence, the wind across
-                                 # the beam's 30 degrees and the fall speed over its 60 degrees of elevation
-             rain_fall=7.0,      # its fall speed (m/s)
-             el_span=1.0)        # the elevation the rain fills, as the beams see it (rad)
+             rain_sigma=None,    # the rain's spread of radial speeds (m/s, a standard deviation); None: `rain_spread`
+                                 # works it out from the beam, the drops' fall speed and the wind and its gusts
+             rain_fall=7.0,      # its fall speed (m/s; drops of about 2.5 mm, as in heavy rain)
+             el_span=1.0,        # the elevation the rain fills, as the beams see it (rad)
+             eye=6.0)            # the towers' eyes stand this high over the ground (m), for the wind there
 NS, NC = RADAR["ns"], RADAR["nc"]
 LAM = C0 / RADAR["fc"]
 DR = C0 / (2.0 * RADAR["bw"])              # range bin (m)
@@ -79,7 +83,7 @@ MAXMOVERS = 64
 WEATHER = dict(calm=(0.0, 0.0), breeze=(0.0, 3.0), windy=(0.0, 7.0), storm=(25.0, 11.0))   # rain (mm/h), wind (m/s)
 WIND_DIR = (0.86 / math.hypot(0.86, 0.5), 0.5 / math.hypot(0.86, 0.5))                   # dynamics.js's, (x, z)
 
-# where each part of a look takes its random numbers from (positions in the look's mulberry32 stream)
+# where each part of a look takes its random numbers from (positions in the look's SplitMix64 stream)
 AT_MOVERS = 0
 AT_NOISE = 2 * MAXMOVERS
 PER_PANEL_NOISE = 2 * 3 * NC * NS
@@ -172,17 +176,39 @@ def f(x) -> float:
 
 
 # ---------------------------------------------------------------- random numbers
-M32 = 0xFFFFFFFF
+M64 = 0xFFFFFFFFFFFFFFFF
+GOLDEN = 0x9E3779B97F4A7C15
 
 
-def uniforms(seed: int, start: int, n: int) -> np.ndarray:
-    """Numbers start .. start+n-1 of mulberry32(seed) (robotnav.sensing.mulberry32), all at once: its state just
-    steps by a constant, so the k-th number is a function of k alone."""
+def mix64(z: int) -> int:
+    """SplitMix64's finaliser on a 64-bit integer."""
+    z &= M64
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & M64
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & M64
+    return z ^ (z >> 31)
+
+
+def splitmix64(key: int):
+    """A scalar SplitMix64 stream keyed `key`: uniform numbers in [0, 1) (the top 53 bits of each output)."""
+    state = key & M64
+
+    def rng() -> float:
+        nonlocal state
+        state = (state + GOLDEN) & M64
+        return (mix64(state) >> 11) * (1.0 / 9007199254740992.0)
+    return rng
+
+
+def uniforms(key: int, start: int, n: int) -> np.ndarray:
+    """Numbers start .. start+n-1 of splitmix64(key), all at once: the k-th output is mix64(key + (k+1) GOLDEN), a
+    function of k alone (64-bit integers wrap, as in C++)."""
     k = np.arange(start + 1, start + n + 1, dtype=np.uint64)
-    st = (np.uint64(seed & M32) + k * np.uint64(0x6D2B79F5)) & np.uint64(M32)
-    x = ((st ^ (st >> np.uint64(15))) * (st | np.uint64(1))) & np.uint64(M32)
-    x = ((x + (((x ^ (x >> np.uint64(7))) * (x | np.uint64(61))) & np.uint64(M32))) & np.uint64(M32)) ^ x
-    return (x ^ (x >> np.uint64(14))).astype(np.float64) / 4294967296.0
+    with np.errstate(over="ignore"):
+        z = np.uint64(key & M64) + k * np.uint64(GOLDEN)
+        z = (z ^ (z >> np.uint64(30))) * np.uint64(0xBF58476D1CE4E5B9)
+        z = (z ^ (z >> np.uint64(27))) * np.uint64(0x94D049BB133111EB)
+    z = z ^ (z >> np.uint64(31))
+    return (z >> np.uint64(11)).astype(np.float64) * (1.0 / 9007199254740992.0)
 
 
 def gauss_pairs(u: np.ndarray):
@@ -194,8 +220,9 @@ def gauss_pairs(u: np.ndarray):
 
 
 def look_seed(seed: int, number: int) -> int:
-    """The seed of look `number` of a run seeded `seed` (the trials' pattern, robotnav.sensing.trial)."""
-    return (seed + (number + 1) * 0x9E3779B9) & M32
+    """The key of look `number` of a study seeded `seed`: output `number` of a SplitMix64 stream keyed by a hash of
+    the seed. Two looks' streams are 2^64 apart on average, so no two looks share draws."""
+    return mix64(mix64(seed) + (number + 1) * GOLDEN)
 
 
 # ---------------------------------------------------------------- the FFT (radix 2, the same order as the C++)
@@ -477,7 +504,7 @@ def clutter_of(t, air, n: int, seed: int = 0):
     top = ground_top(t)
     tr, tc = air.towers[n]
     E = float(air.eyes[n])
-    rng = uniforms((seed + 7919 * (n + 1)) & M32, 0, t.rows * t.cols)
+    rng = uniforms(look_seed(seed, 1000 + n), 0, t.rows * t.cols)
     reach = int(AIR["sight"])
     out = []
     for r in range(max(0, tr - reach), min(t.rows, tr + reach + 1)):
@@ -554,6 +581,40 @@ def rain_params(weather):
     return chan_power(1.0, eta * DR * omega) , wind, rate             # chan_power(1, s) = power of s at 1 m
 
 
+def rain_spread(wind: float, r: float = 10.0) -> dict:
+    """The spread of radial speeds (standard deviations, m/s) a beam sees in rain at r metres, worked out from the
+    beam's shape, the drops' fall speed and the wind (dynamics.js's model: a power-law mean, exponent 1/7, and
+    Dryden turbulence). The beam is taken as Gaussian with the array's 3 dB widths (0.886 lambda / aperture: 25
+    degrees across from four columns, 51 degrees up from two rows), on the panel's axis, 20 degrees down. Parts:
+      across: the wind's radial part changes across the beam's width (rms over the wind's directions);
+      up:     the fall speed's radial part (and the wind's) changes over the beam's height;
+      shear:  the wind is faster higher up, and the beam spans some height;
+      gusts:  Dryden turbulence at scales smaller than the beam's width (the share of its variance there)."""
+    th_az = 0.886 * 2.0 / 4.0
+    th_el = 0.886 * 2.0 / 2.0
+    s_az, s_el = th_az / 2.3548, th_el / 2.3548
+    se, ce = TILT_S, TILT_C                                  # the beam's axis is 20 degrees down
+    vf = RADAR["rain_fall"]
+    across = wind * ce * s_az * SQRT_HALF
+    up = s_el * math.sqrt((vf * ce) * (vf * ce) + 0.5 * (wind * se) * (wind * se))
+    h = RADAR["eye"]
+    shear = wind / (7.0 * h) * (r * s_el * ce) * SQRT_HALF
+    hft = max(h / 0.3048, 10.0)
+    base = 0.177 + 0.000823 * hft
+    sig_u = 0.1 * wind * rexp(-0.4 * f(rlog(base)))
+    lu = hft / rexp(1.2 * f(rlog(base))) * 0.3048
+    gusts = sig_u * math.sqrt(1.0 - rexp(-(r * th_az) / lu))
+    total = math.sqrt(across * across + up * up + shear * shear + gusts * gusts)
+    return dict(across=across, up=up, shear=shear, gusts=gusts, total=total)
+
+
+def rain_pole(sigma: float) -> float:
+    """The AR(1) pole whose spectrum (a Lorentzian) has the half-width at half height of a Gaussian of standard
+    deviation sigma m/s: rho = (1 + a) - sqrt((1 + a)^2 - 1), a = 1 - cos(w), w that half-width in radians a chirp."""
+    a = 1.0 - f(sincos_turns(1.1774 * sigma / VSPAN)[1])
+    return (1.0 + a) - math.sqrt((1.0 + a) * (1.0 + a) - 1.0)
+
+
 def look(tower: Tower, movers, seed: int, weather=None, panels=(0, 1, 2, 3), keep=False, cancel=True) -> dict:
     """One look: `movers` are (dx, dy, dz, vx, vy, vz[, rcs]) from the eye, those in clear view. Returns
     dict(dets=[...]) and, with keep, the maps. Each detection: panel, range bin, Doppler bin, beam, power, threshold,
@@ -592,7 +653,7 @@ def look(tower: Tower, movers, seed: int, weather=None, panels=(0, 1, 2, 3), kee
     kr, wind, rate = rain_params(weather)
     if kr > 0:
         J = RADAR["rain_sectors"]
-        rho = rexp(-2.0 * PI * (RADAR["rain_sigma"] / VSPAN))
+        rho = rain_pole(rain_spread(wind)["total"] if RADAR["rain_sigma"] is None else RADAR["rain_sigma"])
         inn = math.sqrt(1.0 - rho * rho)
         for j, p in enumerate(panels):
             bx, bz, rx, rz = PANEL[p]
@@ -813,9 +874,8 @@ def response(m, r: int, k: int):
 
 
 # ---------------------------------------------------------------- the Monte Carlo study
-def _rand(seed: int):
-    from .sensing import mulberry32
-    return mulberry32(seed)
+def _rand(key: int):
+    return splitmix64(key)
 
 
 def mover_at(r: float, rng=None, grid_bin=None, speed=None, az=None, el=None):
@@ -862,11 +922,14 @@ def _task(job):
     """One batch of looks for the study (run in a worker process)."""
     kind, args, seeds, snr10 = job
     RADAR["snr10"] = snr10
+    RADAR["rain_sigma"] = args.get("rain_sigma")
     tw = _open_tower() if args.get("tower") is None else _TOWERS[args["tower"]]
     out = []
     for sd in seeds:
-        rng = _rand(sd ^ 0x5A5A5A5A)
-        if kind == "noise":
+        rng = _rand(mix64(sd ^ 0x5A5A5A5A))
+        if kind == "rho":
+            out.extend(d["rho"] for d in look(tw, [], sd)["dets"])
+        elif kind == "noise":
             res = look(tw, [], sd, weather=args.get("weather"), keep=True, cancel=args.get("cancel", True))
             h = res["hit"][:, :, RMIN:, 1:].sum()
             out.append((len(res["dets"]), int(h)))
@@ -934,7 +997,7 @@ def calibrate(pool, looks=3000, seed=11):
 
 def validate(progress=print, workers=None, looks=2000) -> dict:
     """The study in the README: false alarms, detection against range (on the grid against the CFAR's theory, and
-    with the geometry drawn at random), accuracy, resolution, the blind speed, clutter and the weather."""
+    with the geometry drawn at random), accuracy, resolution, the minimum detectable speed, clutter and the weather."""
     import multiprocessing as mp
     import os
     import time
@@ -997,14 +1060,25 @@ def validate(progress=print, workers=None, looks=2000) -> dict:
                 n2 = run_looks("two", dict(r=6 * DR + 0.0, sep=sep, axis=axis), looks // 2, 9 + sep, pool=pool)
                 res[f"{axis}_{sep}"] = sum(1 for x in n2 if x >= 2) / len(n2)
         out["resolution"] = res
-        blind = []
+        slow = []
         for v in np.arange(0.0, 1.01, 0.05):
-            blind.append(dict(v=float(v), pd=_pd(run_looks("pd", dict(r=8.0, speed=float(v), az=0.0, el=-0.02),
+            slow.append(dict(v=float(v), pd=_pd(run_looks("pd", dict(r=8.0, speed=float(v), az=0.0, el=-0.02),
                                                            looks // 2, 300 + int(v * 100), pool=pool))))
-        out["blind"] = blind
-        clear = blind[-1]["pd"][0]
-        out["blind_speed"] = next((b["v"] for b in blind if b["pd"][0] >= clear / 2), None)
-        progress(f"resolution and blind speed, {time.time() - t0:.0f} s")
+        out["slow"] = slow
+        clear = slow[-1]["pd"][0]
+        out["min_speed"] = next((b["v"] for b in slow if b["pd"][0] >= clear / 2), None)
+        progress(f"resolution and the minimum detectable speed, {time.time() - t0:.0f} s")
+        rho = np.array(run_looks("rho", {}, 20 * looks, 77, pool=pool))
+        out["fa_span"] = dict(n=len(rho), span=float(2 * rho.mean()), se=float(2 * rho.std() / math.sqrt(len(rho))),
+                              inside_near=float((rho < 1.5).mean()))
+        out["rain_spread"] = rain_spread(WEATHER["storm"][1])
+        sens = {}
+        for sg in (0.85, 1.0, None):
+            q = run_looks("noise", dict(weather="storm", rain_sigma=sg), 2 * looks, 4, pool=pool)
+            sens["computed" if sg is None else str(sg)] = dict(per_look=sum(a for a, _ in q) / len(q),
+                                                                ci=_poisson_ci(sum(a for a, _ in q), len(q)))
+        out["rain_sensitivity"] = sens
+        progress(f"false alarms' spread and the rain's, {time.time() - t0:.0f} s")
     out["clutter"] = clutter_study(looks, workers)
     progress(f"clutter, {time.time() - t0:.0f} s")
     out["seconds"] = time.time() - t0
@@ -1154,15 +1228,18 @@ def plot_validation(v: dict, path) -> None:
     ax.legend(fontsize=8.5, facecolor=PANEL_BG, edgecolor="#2a323b", labelcolor=INK, loc="upper right")
     ax = axes[1]
     _ax(ax, "The zero-speed notch: detection against radial speed")
-    b = v["blind"]
+    ax.text(0.98, 0.04, f"unambiguous to +-{VSPAN / 2:.1f} m/s", color=DIM, fontsize=9, ha="right",
+            transform=ax.transAxes)
+    b = v["slow"]
     ax.errorbar([q["v"] for q in b], [q["pd"][0] for q in b],
                 yerr=_err(b),
                 fmt="o-", color=AMBER, ms=4, capsize=2, lw=1)
     for k in (0.5, 1.5):
         ax.axvline(k * DV, color="#33404c", lw=0.8, ls="--")
-    if v.get("blind_speed") is not None:
-        ax.axvline(v["blind_speed"], color=RED, lw=1)
-        ax.text(v["blind_speed"] + 0.02, 0.05, f"blind below {v['blind_speed']:.2f} m/s", color=RED, fontsize=9)
+    if v.get("min_speed") is not None:
+        ax.axvline(v["min_speed"], color=RED, lw=1)
+        ax.text(v["min_speed"] + 0.02, 0.12, f"minimum detectable speed {v['min_speed']:.2f} m/s", color=RED,
+                fontsize=9)
     ax.set_xlabel(f"radial speed (m/s; a speed bin is {DV:.3f} m/s)")
     ax.set_ylabel("probability of detection at 8 m")
     ax.set_ylim(-0.02, 1.02)
@@ -1280,7 +1357,7 @@ def radar_detections(towers, movers, seed: int, weather=None):
             x, z, h, vx, vz, vh = st[:6]
             rel.append((x - rt.x, h - rt.y, z - rt.z, vx, vh, vz))
             who.append(v)
-        res = look(rt, rel, look_seed((seed * 104729 + 3) & M32, k), weather)
+        res = look(rt, rel, look_seed(seed * 104729 + 3, k), weather)
         dets, srcs = [], []
         truth = [scatterer(*q) for q in rel]
         for d in res["dets"]:
@@ -1306,23 +1383,105 @@ def radar_detections(towers, movers, seed: int, weather=None):
 _STUDY: list = []
 
 
+def run_truth(towers, movers, looks, sr, sb, **settings) -> list:
+    """The tracker on one mission's looks, scored each second with GOSPA against where the vehicles really are (those
+    in clear view of a tower that second) rather than against the oracle's tracks: the oracle is built from each
+    sensor's own detections, so a sensor that sees less gets an easier oracle. Per second: tracking.gospa's tuple."""
+    from . import tracking as TK
+    trk = TK.Tracker(**settings)
+    secs = []
+    for n, tl, dets, _ in looks:
+        tx, tz = towers.xz[n]
+        trk.look(n, tl, [TK.measure(tx, tz, rho, beta, sr, sb) for rho, beta in dets], tx, tz)
+        if n == len(towers.cells) - 1:
+            truth = []
+            for m in movers:
+                w = TK.where(m, tl)
+                if w is not None and any(towers.pd(k, w[2], w[3], w[4]) > 0 for k in range(len(towers.cells))):
+                    truth.append((w[0], w[1]))
+            g2, loc, miss, false, pairs = TK.gospa(truth, [(x, z) for _, x, z in trk.confirmed(tl)])
+            secs.append((g2, loc, miss, false, len(pairs), len(truth)))
+    return secs
+
+
+def truth_summary(secs_lists) -> dict:
+    secs = [q for r in secs_lists for q in r]
+    n = max(len(secs), 1)
+    return dict(gospa=sum(math.sqrt(q[0]) for q in secs) / n, missed=sum(q[2] for q in secs) / n,
+                false=sum(q[3] for q in secs) / n, truth=sum(q[5] for q in secs) / n)
+
+
 def _mission_task(job):
-    i, weather, plans = job
+    i, plans = job
     from . import tracking as TK
     theme, tw, m, seed = _STUDY[i]
-    rl, errs = radar_detections(tw, m, seed, weather)
+    cache, out, stats = {}, {}, {}
+    for name, (src, weather, sr, sb, st) in plans.items():
+        if src == "formula":
+            looks = TK.detections(tw, m, seed, TK.DESIGN_CLUTTER)
+        else:
+            if weather not in cache:
+                cache[weather] = radar_detections(tw, m, seed, weather)
+                rl, errs = cache[weather]
+                stats[weather or "calm"] = dict(errs=errs, dets=sum(len(d) for _, _, d, _ in rl),
+                                                false=sum(1 for _, _, _, q in rl for x in q if x < 0), looks=len(rl))
+            looks = cache[weather][0]
+        out[name] = (TK.run(tw, m, looks, sr=sr, sb=sb, **st), run_truth(tw, m, looks, sr, sb, **st))
+    return out, stats
+
+
+def _rows(res, names):
+    from . import tracking as TK
     out = {}
-    for name, (src, sr, sb, st) in plans.items():
-        looks = rl if src == "radar" else TK.detections(tw, m, seed, TK.DESIGN_CLUTTER)
-        out[name] = TK.run(tw, m, looks, sr=sr, sb=sb, **st)
-    return out, errs, sum(len(d) for _, _, d, s in rl), sum(1 for _, _, d, s in rl for x in s if x < 0), len(rl)
+    for name in names:
+        o = TK.summarize([r[0][name][0] for r in res])
+        t = truth_summary([r[0][name][1] for r in res])
+        out[name] = dict(o, truth_gospa=t["gospa"], truth_missed=t["missed"], truth_false=t["false"],
+                         truth_count=t["truth"])
+    return out
+
+
+def bootstrap(res, name, base, draws=2000, seed=5) -> dict:
+    """A paired bootstrap over the missions: resample them with replacement, score `name` and `base` on the same
+    resample, and give the 95% interval of each difference (name - base)."""
+    from . import tracking as TK
+    rng = splitmix64(mix64(seed))
+    n = len(res)
+    keys = ("gospa", "false_tracks_per_min", "right", "truth_gospa")
+    diffs = {k: [] for k in keys}
+    for _ in range(draws):
+        pick = [res[math.floor(rng() * n)] for _ in range(n)]
+        a = TK.summarize([r[0][name][0] for r in pick])
+        b = TK.summarize([r[0][base][0] for r in pick])
+        ta = truth_summary([r[0][name][1] for r in pick])["gospa"]
+        tb = truth_summary([r[0][base][1] for r in pick])["gospa"]
+        for k in keys[:3]:
+            diffs[k].append(a[k] - b[k])
+        diffs["truth_gospa"].append(ta - tb)
+    out = {}
+    for k, v in diffs.items():
+        v = sorted(v)
+        out[k] = (v[int(0.025 * draws)], v[int(0.975 * draws) - 1])
+    return out
+
+
+def _looks_stats(res, weather):
+    st = [r[1][weather] for r in res if weather in r[1]]
+    errs = [e for q in st for e in q["errs"]]
+    E = np.array(errs)
+    looks = sum(q["looks"] for q in st)
+    return dict(looks=looks, dets=sum(q["dets"] for q in st) / looks, false=sum(q["false"] for q in st) / looks,
+                rho_rms=float(np.sqrt((E[:, 0] ** 2).mean())), bearing_rms=float(np.sqrt((E[:, 1] ** 2).mean())),
+                rho_bias=float(E[:, 0].mean()), n=len(errs))
 
 
 def track_study(progress=print, workers=None) -> dict:
     """The tracker study (robotnav.tracking: the same missions, settings and GOSPA) with detections from the radar
-    instead of the formula. The radar's range and bearing errors are measured on the validation missions and the
-    tracker is told them (a setting); the test missions are then scored once, with the formula, with the radar and
-    the formula's errors, with the radar and its own, and with the radar in the storm."""
+    instead of the formula. On the validation missions: the radar's range and bearing errors are measured (the tracker
+    is then told them, a setting), and the radar's false-alarm density (tracking.RADAR_FA, measured on noise-only
+    looks) is checked. Then the test missions are scored once: the formula; the radar with the formula's errors; with
+    its own; with its own and its false alarms' density; and in the storm. Each row also gets GOSPA against the
+    vehicles themselves, and a paired bootstrap of its difference from the formula's row."""
     import json
     import multiprocessing as mp
     import os
@@ -1333,38 +1492,39 @@ def track_study(progress=print, workers=None) -> dict:
     workers = workers or os.cpu_count()
     card = json.loads((Path(__file__).parent / "assets" / "tracking.card.json").read_text())
     chosen = card["chosen"]
-    out = dict(chosen=chosen)
-    for which in ("validation", "test"):
+    fa = dict(chosen, **TK.RADAR_FA)
+    out = dict(chosen=chosen, radar_fa=TK.RADAR_FA)
+
+    def run(which, plans):
         _STUDY[:] = TK.missions_for(which)
         for _, tw, _, _ in _STUDY:
             radar_towers(tw)
-        if which == "validation":
-            plans = {"formula": ("formula", TK.SR, TK.SB, chosen), "radar_formula_noise": ("radar", TK.SR, TK.SB, chosen)}
-            jobs = [(i, None, plans) for i in range(len(_STUDY))]
-        else:
-            plans = {"formula": ("formula", TK.SR, TK.SB, chosen), "radar_formula_noise": ("radar", TK.SR, TK.SB, chosen),
-                     "radar": ("radar", out["sr"], out["sb"], chosen)}
-            jobs = [(i, None, plans) for i in range(len(_STUDY))]
         with mp.get_context("fork").Pool(workers) as pool:
-            res = pool.map(_mission_task, jobs, chunksize=1)
-            if which == "test":
-                storm = pool.map(_mission_task, [(i, "storm", {"radar_storm": plans["radar"]}) for i in range(len(_STUDY))],
-                                 chunksize=1)
-        errs = [e for r in res for e in r[1]]
-        E = np.array(errs)
-        summ = {name: TK.summarize([r[0][name] for r in res]) for name in plans}
-        looks = sum(r[4] for r in res)
-        summ["radar_looks"] = dict(looks=looks, dets=sum(r[2] for r in res) / looks, false=sum(r[3] for r in res) / looks,
-                                   rho_rms=float(np.sqrt((E[:, 0] ** 2).mean())), bearing_rms=float(np.sqrt((E[:, 1] ** 2).mean())),
-                                   rho_bias=float(E[:, 0].mean()), n=len(errs))
-        if which == "validation":
-            out["sr"] = round(summ["radar_looks"]["rho_rms"], 2)
-            out["sb"] = round(summ["radar_looks"]["bearing_rms"], 3)
-        else:
-            summ["radar_storm"] = TK.summarize([r[0]["radar_storm"] for r in storm])
-            sl = sum(r[4] for r in storm)
-            summ["storm_looks"] = dict(looks=sl, dets=sum(r[2] for r in storm) / sl, false=sum(r[3] for r in storm) / sl)
-        out[which] = summ
-        progress(f"{which}: {len(_STUDY)} missions, {looks} radar looks, {time.time() - t0:.0f} s")
+            res = pool.map(_mission_task, [(i, plans) for i in range(len(_STUDY))], chunksize=1)
+        progress(f"{which}: {len(_STUDY)} missions, {time.time() - t0:.0f} s")
+        return res
+
+    res = run("validation", {"formula": ("formula", None, TK.SR, TK.SB, chosen),
+                             "radar_formula_noise": ("radar", None, TK.SR, TK.SB, chosen)})
+    lk = _looks_stats(res, "calm")
+    out["sr"], out["sb"] = round(lk["rho_rms"], 2), round(lk["bearing_rms"], 3)
+    res2 = run("validation", {"radar": ("radar", None, out["sr"], out["sb"], chosen),
+                              "radar_fa": ("radar", None, out["sr"], out["sb"], fa)})
+    out["validation"] = dict(_rows(res, ("formula", "radar_formula_noise")), **_rows(res2, ("radar", "radar_fa")),
+                             radar_looks=lk)
+    plans = {"formula": ("formula", None, TK.SR, TK.SB, chosen),
+             "radar_formula_noise": ("radar", None, TK.SR, TK.SB, chosen),
+             "radar": ("radar", None, out["sr"], out["sb"], chosen),
+             "radar_fa": ("radar", None, out["sr"], out["sb"], fa),
+             "radar_storm": ("radar", "storm", out["sr"], out["sb"], chosen),
+             "radar_fa_storm": ("radar", "storm", out["sr"], out["sb"], fa)}
+    res = run("test", plans)
+    test = _rows(res, plans)
+    test["radar_looks"] = _looks_stats(res, "calm")
+    test["storm_looks"] = _looks_stats(res, "storm")
+    out["test"] = test
+    out["bootstrap"] = {name: bootstrap(res, name, "formula") for name in plans if name != "formula"}
+    out["bootstrap"]["radar_storm-radar"] = bootstrap(res, "radar_storm", "radar")
+    out["bootstrap"]["radar_fa-radar"] = bootstrap(res, "radar_fa", "radar")
     out["seconds"] = time.time() - t0
     return out

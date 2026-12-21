@@ -518,8 +518,8 @@ def radar(args) -> None:
         print(f"the radar's errors on the validation missions: range {tr['sr']} m, bearing {tr['sb']} rad")
         for name, v in tr["test"].items():
             if "gospa" in v:
-                print(f"  {name:<20} GOSPA {v['gospa']:5.2f} m  false tracks {v['false_tracks_per_min']:5.2f}/min  "
-                      f"right {v['right']:4.0%}")
+                print(f"  {name:<20} GOSPA {v['gospa']:5.2f} m (against the vehicles {v['truth_gospa']:5.2f} m)  "
+                      f"false tracks {v['false_tracks_per_min']:5.2f}/min  right {v['right']:4.0%}")
         print(f"wrote {card}")
     elif args.action == "bench":
         tw, movers = RD.show_scene()
