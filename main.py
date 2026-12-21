@@ -488,6 +488,49 @@ def tracking(args) -> None:
         print(f"  {name:<10} {cells}")
 
 
+def radar(args) -> None:
+    """The towers as radars: the Monte Carlo study, one look's range-Doppler map, the speed of a look."""
+    import json
+    import time
+    from robotnav import radar as RD
+
+    docs = Path(__file__).with_name("docs")
+    card = Path(__file__).with_name("robotnav") / "assets" / "radar.card.json"
+    if args.action == "validate":
+        print(f"The radar's Monte Carlo study ({args.looks} looks a point)")
+        v = RD.validate(looks=args.looks)
+        old = json.loads(card.read_text()) if card.exists() else {}
+        old["validation"] = v
+        card.write_text(json.dumps(old, indent=1))
+        RD.plot_validation(v, docs / "radar-validation.png")
+        print(f"wrote {docs / 'radar-validation.png'} and {card}")
+    elif args.action == "show":
+        dets = RD.plot_map(docs / "radar-map.png")
+        for name, d in zip(("Calm", "Storm"), dets):
+            print(f"{name}: " + ", ".join(f"{q['range']:.1f} m {q['speed']:+.2f} m/s {q['snr']:.0f} dB" for q in d))
+        print(f"wrote {docs / 'radar-map.png'}")
+    elif args.action == "track":
+        print("The tracker study with the radar's detections (validation missions, then the test missions once)")
+        tr = RD.track_study()
+        old = json.loads(card.read_text()) if card.exists() else {}
+        old["tracking"] = tr
+        card.write_text(json.dumps(old, indent=1))
+        print(f"the radar's errors on the validation missions: range {tr['sr']} m, bearing {tr['sb']} rad")
+        for name, v in tr["test"].items():
+            if "gospa" in v:
+                print(f"  {name:<20} GOSPA {v['gospa']:5.2f} m  false tracks {v['false_tracks_per_min']:5.2f}/min  "
+                      f"right {v['right']:4.0%}")
+        print(f"wrote {card}")
+    elif args.action == "bench":
+        tw, movers = RD.show_scene()
+        n = args.looks
+        t0 = time.perf_counter()
+        for k in range(n):
+            RD.look(tw, movers, RD.look_seed(1, k))
+        dt = (time.perf_counter() - t0) / n
+        print(f"Python (NumPy) reference: {dt * 1e3:.2f} ms a look, {1 / dt:.0f} looks a second")
+
+
 def vision(args) -> None:
     """Stage 4: Bruce knows his map's heights but not its ground, and sees the ground with his camera."""
     from robotnav.learn import vision as V
@@ -807,6 +850,13 @@ def main() -> None:
                     help="show the card's test numbers, score the test missions again, or choose the settings again")
     tk.add_argument("--out", help="save what choose found as JSON")
     tk.set_defaults(func=tracking)
+
+    ra = sub.add_parser("radar", help="the towers as radars: a simulated FMCW signal chain, validated")
+    ra.add_argument("action", choices=["validate", "show", "track", "bench"],
+                    help="the Monte Carlo study, one look's range-Doppler map, the tracker on radar detections, "
+                         "or the speed of a look")
+    ra.add_argument("--looks", type=int, default=2000, help="looks a point (validate) or looks timed (bench)")
+    ra.set_defaults(func=radar)
 
     eb = sub.add_parser("explore-bench", help="sensor drives on every preset: time lost, D* Lite vs A* from scratch")
     eb.add_argument("--ranges", type=float, nargs="+", default=[5.0, 10.0, 20.0], help="sensor ranges in metres")
