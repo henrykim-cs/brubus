@@ -265,6 +265,21 @@ def test_the_tracker_follows_vehicles_on_radar_detections():
     assert any(c >= 5 for c in seen.values())
 
 
+def test_the_card_describes_the_radar_that_runs():
+    """The card's study was made with today's radar, and the page and the tracker read their settings from it."""
+    import json
+    from robotnav import tracking as TK
+    card = json.loads((ROOT / "robotnav" / "assets" / "radar.card.json").read_text())
+    v, tr = card["validation"], card["tracking"]
+    assert v["params"] == R.RADAR and v["dr"] == R.DR and v["dv"] == R.DV and v["alpha"] == R.ALPHA
+    assert v["noise"]["looks"] >= 8000 and v["storm_noise"]["looks"] >= 8000 and v["clutter"]["looks"] >= 8000
+    assert set(v["random"]) == {"calm", "breeze", "windy", "storm"}
+    assert tr["radar_fa"] == TK.RADAR_FA
+    page = R.page_settings()
+    assert (page["sr"], page["sb"], page["fa_span"], page["fa_near"]) == (tr["sr"], tr["sb"], TK.RADAR_FA["fa_span"], TK.RADAR_FA["fa_near"])
+    assert page["false_per_look"] == v["noise"]["per_look"] and page["min_speed"] == v["min_speed"]
+
+
 # ---------------------------------------------------------------- the page
 def _page_map(tmp_path, theme="grassland"):
     """A map as the page hands it to robotnav/radar.js, with its towers (where place_towers puts them)."""
