@@ -67,7 +67,8 @@ def test_viewer_has_the_operator_console(tmp_path):
     assert '"sense":{"pfa":0.0001,"r50":10.0' in page and "SCENE.sense" in page   # the sensing constants come from Python
     for fn in ("function pdAt(", "const TRACKER = (() =>", "function opsOwner(", "function wilson(", "function opsTrial("):
         assert fn in page                                                        # detection, the tracker, the trials
-    assert '"track":{"gate":' in page and "TRACKER.make(TRK)" in page             # the tracker's settings come from Python
+    assert '"track":{"gate":' in page and "TRACKER.make(opsTrackerSettings())" in page   # the tracker's settings come from Python
+    assert 'ops.sensor === "radar" ? Object.assign({}, TRK, { fa_span' in page and ": TRK; }" in page   # (the formula's: TRK as it is)
     for status in ("SENT", "RUNNING", "DONE_OK", "DONE_NOT_OK"):                 # a task's life
         assert f'"{status}"' in page
     assert "re-planned: roadblock at" in page and "getUTCHours" in page          # the log's wording and its UTC clock

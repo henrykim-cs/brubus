@@ -263,3 +263,56 @@ def test_the_tracker_follows_vehicles_on_radar_detections():
             if v >= 0:
                 seen[v] = seen.get(v, 0) + 1
     assert any(c >= 5 for c in seen.values())
+
+
+# ---------------------------------------------------------------- the page
+def _page_map(tmp_path, theme="grassland"):
+    """A map as the page hands it to robotnav/radar.js, with its towers (where place_towers puts them)."""
+    import json
+    from robotnav.airspace import make_airspace
+    from robotnav.terrain import SHORTEST_TIE, solvable_map
+    t = solvable_map(theme, seed=3, size=96, max_grade=0.6)
+    air = make_airspace(t)
+    C = t.cols
+    m = dict(key=theme, rows=t.rows, cols=C, cell=float(t.cell_size), max_grade=float(t.max_grade),
+             uphill=float(t.uphill_penalty), short_tie=SHORTEST_TIE, heights=[float(v) for v in t.height.ravel()],
+             surface=[int(v) for v in t.surface.ravel()], obstacle=[int(v) for v in t.obstacle.ravel()],
+             costs=[float(c) for c in t.surface_costs], sea=None if t.sea_level is None else float(t.sea_level),
+             ponds=[dict(level=float(p["level"]), cells=[r * C + c for r, c in p["cells"]]) for p in t.ponds],
+             towers=[[int(r), int(c)] for r, c in air.towers], eyes=[float(e) for e in air.eyes], seed=2026,
+             consts=R.page_settings())
+    f = tmp_path / "map.json"
+    f.write_text(json.dumps(m))
+    return f
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node to run the page's radar")
+def test_a_slow_radar_worker_loses_no_look(tmp_path):
+    """The console asks for a look when the mission's clock reaches it and holds the clock while any look is out. With
+    a worker made slow on purpose (answers up to 60 ms late, so out of order, while frames go by), every look comes
+    back, once, in the order asked, with the very detections a worker answering at once gives: the same radar, slower."""
+    import json
+    out = json.loads(subprocess.run(["node", str(ROOT / "tools" / "radar_check.js"), str(_page_map(tmp_path))],
+                                    capture_output=True, text=True, check=True).stdout)
+    assert out["towers"] == 4
+    for weather in ("calm", "storm"):
+        w = out[weather]
+        assert w["fast"]["asked"] == w["slow"]["asked"] == 4 * 40       # four towers, a look a second each, 40 s
+        assert w["allBack"] and w["inOrder"] and w["timesUp"] and w["same"] and w["clockHeld"]
+        assert w["slow"]["holds"] > 50 and w["fast"]["holds"] == 0     # the slow worker made the mission wait
+        assert w["fromMovers"] >= 10                                    # and the radar saw the movers
+
+
+def test_the_page_has_the_sensor_switch_and_the_radar_panel(tmp_path):
+    from robotnav.scene3d import write_viewer
+    from robotnav.terrain import solvable_map
+    out = write_viewer([solvable_map("grassland", seed=3, size=32)], tmp_path / "v.html")
+    html = out.read_text()
+    assert 'id="ops-sensor"' in html and 'data-sensor="formula" aria-pressed="true"' in html and 'data-sensor="radar"' in html
+    assert 'id="radar-core"' in html and "const RADARJS" in html and "function opsRadarLook(" in html
+    for el in ('id="ops-rd"', 'id="ops-ppi"', 'id="ops-rdets"', 'data-f="rd-floor"', 'data-f="rd-n"', 'id="ops-pane"'):
+        assert el in html, el
+    assert 'if (w === "radar") out.radar = true;' in html and 'parts.push("radar")' in html     # the link word
+    assert "const hold = radarPump() && ops.view === null" in html                            # the mission waits
+    assert "fa_span: RDR.fa_span, fa_near: RDR.fa_near" in html                                 # the tracker's setting
+    assert '"radar":{' in html and '"sr":0.29' in html

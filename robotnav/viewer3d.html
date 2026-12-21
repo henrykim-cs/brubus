@@ -445,6 +445,14 @@ body.ops-on .hud { display: none; }
 .ops-kv dd { margin: 4px 0 0; font: 500 12px/1.1 var(--f-data); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ops-kv dd.seen { color: var(--hostile); } .ops-kv dd.hid { color: var(--hidden); } .ops-kv dd.warn { color: var(--caution); }
 .ops-chart { display: block; width: 100%; height: 132px; }
+.ops-radar { display: grid; gap: 6px; }
+.ops-rd { display: block; width: 100%; height: 150px; background: var(--map-bg); border: 1px solid var(--edge); border-radius: 3px; }
+.ops-ppi { display: block; width: 150px; height: 150px; flex: none; }
+.ops-radar-row { display: flex; gap: 10px; align-items: flex-start; }
+.ops-rdets { flex: 1; min-width: 0; margin: 0; padding: 0; list-style: none; font: 500 10.5px/1.45 var(--f-data); font-variant-numeric: tabular-nums; color: var(--muted); }
+.ops-rdets li b { color: var(--hostile); font-weight: 600; }
+.ops-rdets li.fa b { color: var(--caution); }
+.ops-pane button { padding: 3px 7px; font-size: 10.5px; }
 .ops-sec h3 button { text-transform: none; letter-spacing: 0; font: 600 11px/1 var(--f-body); }
 .ops-msg b { color: var(--ink); font-weight: 600; }
 .ops-sec { padding: 9px 12px 10px; border-bottom: 1px solid var(--edge); display: grid; gap: 7px; }
@@ -754,6 +762,9 @@ body.ops-on .hud { display: none; }
     <div class="ops-seg" id="ops-maps" role="group" aria-label="Map"></div>
     <div class="ops-clock" title="Mission time (simulated), in UTC, and time since the mission began"><span class="ops-pill live" id="ops-state">Live</span><output id="ops-utc">—</output><output id="ops-tplus">T+00:00</output><output class="ops-wind" id="ops-wind"></output></div>
     <div class="ops-tools">
+      <div class="ops-seg" id="ops-sensor" role="group" aria-label="The towers' sensor" title="How the towers detect: by the formula (a chance a look) or as radars (a simulated 24 GHz FMCW radar, look by look). Link word: radar">
+        <button data-sensor="formula" aria-pressed="true">Formula</button><button data-sensor="radar" aria-pressed="false">Radar</button>
+      </div>
       <div class="ops-seg" id="ops-speed" role="group" aria-label="Simulation speed">
         <button data-speed="1" aria-pressed="false">1×</button><button data-speed="4" aria-pressed="true">4×</button><button data-speed="10" aria-pressed="false">10×</button>
       </div>
@@ -808,6 +819,7 @@ body.ops-on .hud { display: none; }
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script id="eyes-core" type="text/plain">/*__EYES__*/</script>
 <script>/*__TRACKER__*/</script>
+<script id="radar-core">/*__RADAR__*/</script>
 <script>/*__DYNAMICS__*/</script>
 <script>
 const SCENE = /*__SCENE__*/null;
@@ -6404,7 +6416,7 @@ void main() {
   const OPS_SENSE = 5, OPS_ACK = 0.8;               // how far the tank notices a roadblock (m); seconds from sent to running
   const OPS_DRONES = 3, OPS_SEP = 3, OPS_W_FLEET = 4;   // drones in the fleet; metres two of them in the air keep apart; what a survey's plans pay per unit of hazard
   const ops = { on: false, epoch: 0, clock: 0, view: null, viewPlay: false, paused: false, speed: 4, sel: "UAV-01", vehs: [], tasks: [], events: [],
-                blocks: new Map(), draft: null, picking: null, gmask: null, ghaz: null, ahaz: null, gmap: null, rng: Math.random, nextLook: [], trkViz: [], trk: null, tinfo: new Map(), ftShow: [], frec: { t: [], trk: [] }, falseTracks: 0, seq: 0, prevMode: "course", demo: null, uiT: 1, tlT: 1,
+                blocks: new Map(), draft: null, picking: null, gmask: null, ghaz: null, ahaz: null, gmap: null, rng: Math.random, nextLook: [], trkViz: [], trk: null, tinfo: new Map(), ftShow: [], frec: { t: [], trk: [] }, falseTracks: 0, seq: 0, sensor: "formula", prevMode: "course", demo: null, uiT: 1, tlT: 1,
                 sig: "", mission: "", followY: 0, dirty: true, syms: {}, shown: null, models: [air.drone], survey: null, sep: { d: Infinity }, groups: 0 };
   const OE = { root: $("ops"), top: $("ops-top"), left: $("ops-left"), right: $("ops-right"), bottom: $("ops-bottom"), ents: $("ops-ents").tBodies[0],
                tasks: $("ops-tasks").tBodies[0], tasksEmpty: $("ops-tasks-empty"), log: $("ops-log"), tl: $("ops-tl"), utc: $("ops-utc"), tplus: $("ops-tplus"),
@@ -6532,6 +6544,7 @@ void main() {
     return best;
   }
   function opsLook(n, t) {                          // tower n takes a look: each of our movers in its view may be detected, and a false alarm may come up
+    if (ops.sensor === "radar") return opsRadarLook(n, t);   // (as a radar: the look goes to the worker, its detections come back in turn)
     const [tr, tc] = airspace.towers[n], tx = toX(tc), tz = toZ(tr), dets = [], srcs = [];
     ops.vehs.forEach((v, vi) => {
       const tk = v.task;
@@ -6556,7 +6569,11 @@ void main() {
       const j = Math.floor(ops.rng() * (i + 1));
       [dets[i], dets[j]] = [dets[j], dets[i]]; [srcs[i], srcs[j]] = [srcs[j], srcs[i]];
     }
-    const meas = dets.map(([rho, beta]) => TRACKER.measure(tx, tz, rho, beta, TRK.sr, TRK.sb));
+    opsTrackLook(n, t, dets, srcs, TRK.sr, TRK.sb);
+  }
+  function opsTrackLook(n, t, dets, srcs, sr, sb) { // a look's detections (range, bearing) to the tracker, which works out whose each is
+    const [tr, tc] = airspace.towers[n], tx = toX(tc), tz = toZ(tr);
+    const meas = dets.map(([rho, beta]) => TRACKER.measure(tx, tz, rho, beta, sr, sb));
     const held = () => new Set(ops.trk.tracks.filter(k => k.confirmed).map(k => k.id)), before = held();
     const got = ops.trk.look(n, t, meas, tx, tz);
     got.forEach((id, j) => {
@@ -6577,6 +6594,195 @@ void main() {
     }
     for (const id of ops.tinfo.keys()) if (!ops.trk.tracks.some(k => k.id === id)) ops.tinfo.delete(id);
     ops.dirty = true;
+  }
+  // -- the towers as radars (README, "Towers as radars"; robotnav/radar.js). With the sensor switched to Radar, each
+  // look is a simulated 24 GHz FMCW radar's: the movers in a tower's clear view, where they are and how fast they go at
+  // the look's time, go to the C++ core in a worker, and the look's detections (false alarms and all) come back to the
+  // tracker. The mission's clock waits for every look asked for, so none is dropped or taken out of order, and a slow
+  // computer gets the same radar, only more slowly. The planners keep the formula's hazard.
+  const RDR = SCENE.radar, RADAR_SRC = $("radar-core").textContent;
+  const radar = { q: null, worker: null, eng: null, engMap: null, wMap: null, out: new Map(), dead: false, seed: 0, k: 0, shown: null, pane: -1, ms: [], holding: false, want: null };
+  const RD_FACING = ["S", "E", "N", "W"];          // where each panel looks (its axis: +z, +x, -z, -x)
+  const radarCan = () => !radar.dead && !!CORE_B64 && typeof WebAssembly === "object" && typeof BigInt === "function";
+  function radarMapData() {
+    airReady();
+    return { key: MAP.key, rows: R, cols: C, cell: COST.cell, max_grade: MAP.max_grade, uphill: COST.uphill, short_tie: COST.short_tie,
+             heights: Array.from(H), surface: Array.from(SURF), obstacle: Array.from(OBS), costs: Array.from(SCOST), sea: MAP.sea,
+             ponds: MAP.ponds || [], towers: airspace.towers.map(q => q.slice()) };
+  }
+  const radarBytes = () => Uint8Array.from(atob(CORE_B64), ch => ch.charCodeAt(0));
+  function radarStart() {                           // the worker; without one, the core on this thread
+    if (radar.q) return true;
+    if (!radarCan()) return false;
+    radar.q = new RADARJS.Queue(radarPost);
+    try {
+      const w = new Worker(URL.createObjectURL(new Blob([RADAR_SRC], { type: "text/javascript" })));
+      w.onmessage = ev => {
+        const m = ev.data;
+        if (m.type === "look") { radar.out.delete(m.res.seq); radar.q.deliver(m.res); }
+        else if (m.type === "error") radarNoWorker();
+      };
+      w.onerror = ev => { if (ev.preventDefault) ev.preventDefault(); radarNoWorker(); };
+      w.postMessage({ type: "init", wasm: radarBytes(), consts: RDR });
+      radar.worker = w;
+    } catch (e) { radarNoWorker(); }
+    return true;
+  }
+  function radarNoWorker() {                        // the worker failed: the looks still out run here instead, in turn
+    if (radar.worker) { radar.worker.terminate(); radar.worker = null; }
+    if (radar.eng || radar.engWait) return;
+    radar.engWait = true;
+    const wasi = { clock_time_get: () => 0, fd_close: () => 0, fd_seek: () => 0, fd_write: () => 0 };
+    WebAssembly.instantiate(radarBytes(), { wasi_snapshot_preview1: wasi }).then(({ instance }) => {
+      instance.exports._initialize();
+      radar.eng = RADARJS.engine(instance.exports, RDR); radar.engWait = false;
+      [...radar.out.values()].sort((a, b) => a.seq - b.seq).forEach(radarRun);
+    }).catch(radarFail);
+  }
+  function radarFail() {                            // no radar after all: the formula takes the looks still out, in turn
+    radar.dead = true; radar.engWait = false;
+    const reqs = [...radar.out.values()].sort((a, b) => a.seq - b.seq);
+    radar.out.clear(); radar.q.reset(); ops.sensor = "formula"; radar.want = null; opsSensorUI();
+    opsLog("OPERATOR", "the radar can't run in this browser: the towers use the formula", "warn");
+    reqs.forEach(r => opsLook(r.n, r.t));
+  }
+  function radarRun(req) {                          // a look on this thread's core
+    if (radar.engMap !== MAP.key) { radar.eng.load(radarMapData()); radar.engMap = MAP.key; }
+    radar.out.delete(req.seq); radar.q.deliver(radar.eng.look(req));
+  }
+  function radarPost(req) {
+    radar.out.set(req.seq, req);
+    if (radar.worker) {
+      if (radar.wMap !== MAP.key) { radar.worker.postMessage({ type: "map", map: radarMapData() }); radar.wMap = MAP.key; }
+      radar.worker.postMessage({ type: "look", req });
+    } else if (radar.eng) radarRun(req);           // (still waiting for the core: radarNoWorker runs it when it's ready)
+  }
+  function opsStateAt(v, t) {                       // a running vehicle at mission time t (a look's time): where, how fast, over which cell
+    const rt = v.route, last = rt.tAt.length - 1, end = rt.tAt[last], rtT = v.rt - (ops.clock - t);
+    if (!(rtT >= 0) || rtT > end) return null;
+    const pos = tt => {
+      const [s] = sAtTime(rt, clamp(tt, 0, end)), u = Math.min(1, s / rt.len);
+      rt.curve.getPointAt(u, tmpA);
+      return [tmpA.x, v.kind === "uav" ? tmpA.y : groundH(tmpA.x, tmpA.z) + 1, tmpA.z];
+    };
+    const p = pos(rtT), h = 0.05, a = pos(rtT - h), b = pos(rtT + h), span = Math.min(end, rtT + h) - Math.max(0, rtT - h);
+    let k = 0;
+    while (k < last && rt.tAt[k + 1] <= rtT) k++;
+    const nx = Math.min(k + 1, last), cell = rt.cells[nx];
+    const a0 = v.kind === "uav" ? airspace.alt[Math.floor(rt.voxels[nx] / (R * C))] : H[rt.idx[nx]] + 1;
+    return { x: p[0], y: p[1], z: p[2], vx: span > 0 ? (b[0] - a[0]) / span : 0, vy: span > 0 ? (b[1] - a[1]) / span : 0, vz: span > 0 ? (b[2] - a[2]) / span : 0, cell, a: a0 };
+  }
+  function opsRadarLook(n, t) {                     // tower n's radar looks: the movers in its clear view go to the worker
+    const [tr, tc] = airspace.towers[n], tx = toX(tc), tz = toZ(tr), E = airspace.eyes[n], movers = [], who = [];
+    ops.vehs.forEach((v, vi) => {
+      const tk = v.task;
+      if (!tk || tk.status !== "RUNNING" || !(v.spd > 0)) return;
+      const s = opsStateAt(v, t);
+      if (!s || !(opsPd(n, s.cell[0], s.cell[1], s.a) > 0)) return;   // in clear view, within reach (the formula's line of sight)
+      movers.push([s.x - tx, s.y - E, s.z - tz, s.vx, s.vy, s.vz]); who.push(vi);
+    });
+    const [rain, wind] = RDR.weather[weather.key] || [0, 0];
+    radar.q.ask({ n, t, key: RADARJS.lookKey(radar.seed, radar.k++), movers, who, rain, wind, keep: ops.sel === `TWR-${n + 1}` });
+  }
+  function opsRadarApply(res) {                     // a look back from the radar: its detections to the tracker, in turn
+    res.dets.forEach((d, j) => {
+      const vi = res.srcs[j], v = vi >= 0 ? ops.vehs[vi] : null, tk = v && v.task;
+      if (!tk || ++tk.detections !== 1) return;
+      tk.tDetect = res.t; tk.by = res.n;
+      opsLog(`TWR-${res.n + 1}`, `detected ${v.id} at ${d.range.toFixed(0)} m, ${Math.abs(d.speed).toFixed(1)} m/s ${d.speed > 0 ? "away" : "closing"} (radar, ${d.snr.toFixed(0)} dB over the noise)`, "bad");
+      if (tk.maxRisk != null) opsLog(v.id, `${tk.id} is compromised: detected, with a risk limit of ${tk.maxRisk}%`, "bad");
+    });
+    opsTrackLook(res.n, res.t, res.dets.map(d => [d.rho, d.bearing]), res.srcs, RDR.sr, RDR.sb);
+    if (res.power) radar.shown = res;
+    radar.ms.push(res.ms); if (radar.ms.length > 40) radar.ms.shift();
+    radar.drawn = false;
+  }
+  function radarPump() {                            // each frame: the looks back, in turn; then whether the mission must wait
+    if (radar.q) for (const res of radar.q.take()) opsRadarApply(res);
+    const busy = !!radar.q && radar.q.busy();
+    if (!busy && radar.want) { const w = radar.want; radar.want = null; opsSensorSet(w); }   // a switch waits for the looks still out
+    return busy;
+  }
+  function opsTrackerSettings() { return ops.sensor === "radar" ? Object.assign({}, TRK, { fa_span: RDR.fa_span, fa_near: RDR.fa_near }) : TRK; }
+  function opsSensorSet(s) {                        // the towers' sensor: "formula" or "radar"; the tracks start afresh
+    if (s === "radar" && !radarStart()) { opsSensorUI(); opsLog("OPERATOR", "the radar needs WebAssembly: the towers keep the formula", "warn"); return; }
+    if (radar.q && radar.q.busy()) { radar.want = s; return; }
+    if (s === ops.sensor) { opsSensorUI(); return; }
+    ops.sensor = s;
+    if (radar.q) radar.q.reset();
+    radar.shown = null; radar.drawn = false;
+    Object.assign(ops, { trk: TRACKER.make(opsTrackerSettings()), tinfo: new Map(), ftShow: [] });
+    opsSensorUI();
+    if (ops.vehs.length) opsLog("OPERATOR", s === "radar" ? `the towers are radars now (24 GHz FMCW): every look is simulated, from echoes to detections; tracks start afresh` : "the towers use the formula now: tracks start afresh");
+    ops.dirty = true; ops.sig = "";
+  }
+  function opsSensorUI() {
+    [...document.querySelectorAll("#ops-sensor button")].forEach(b => {
+      b.setAttribute("aria-pressed", String(b.dataset.sensor === ops.sensor));
+      if (b.dataset.sensor === "radar") { b.disabled = !radarCan() && ops.sensor !== "radar"; if (b.disabled) b.title = "The radar needs WebAssembly"; }
+    });
+  }
+  function radarDraw() {                            // the tower panel's radar: the range-Doppler map, the top-down display, the read-outs
+    const cv = $("ops-rd"), pp = $("ops-ppi"), list = $("ops-rdets");
+    if (!cv || radar.drawn) return;
+    radar.drawn = true;
+    const res = radar.shown, e = opsEnt(ops.sel);
+    if (!res || !e || e.kind !== "tower" || res.n !== e.n) { const g = cv.getContext("2d"); g.clearRect(0, 0, cv.width, cv.height); list.innerHTML = "<li>Waiting for this tower's next look…</li>"; return; }
+    const NS = RADARJS.NS, NC = RADARJS.NC, RMIN = RADARJS.RMIN;
+    let pane = radar.pane;
+    if (pane < 0) {                                 // the panel with the strongest detection, else the first
+      let best = -1; pane = 0;
+      res.dets.forEach(d => { if (d.snr > best) { best = d.snr; pane = d.panel; } });
+    }
+    [...document.querySelectorAll("#ops-pane button")].forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.pane === radar.pane)));
+    // the map: range up, speed across (0 in the middle), in dB over the CFAR's noise floor
+    const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(cv.clientWidth * dpr) || 300, Hh = Math.round(cv.clientHeight * dpr) || 150;
+    if (cv.width !== W || cv.height !== Hh) { cv.width = W; cv.height = Hh; }
+    const g = cv.getContext("2d"), img = g.createImageData(NC, NS), fl = res.floor[pane];
+    for (let r = 0; r < NS; r++) for (let kk = 0; kk < NC; kk++) {
+      const k = (kk + NC / 2) % NC, v = res.power[(pane * NS + r) * NC + k], db = 10 * Math.log10(Math.max(v, 1e-30) / fl);
+      const q = clamp((db + 3) / 33, 0, 1), o = ((NS - 1 - r) * NC + kk) * 4;   // -3 .. 30 dB, dark blue to pale amber
+      img.data[o] = Math.round(255 * Math.min(1, 0.05 + 1.25 * q * q)); img.data[o + 1] = Math.round(255 * (0.08 + 0.78 * q)); img.data[o + 2] = Math.round(255 * (0.22 + 0.5 * q - 0.45 * q * q)); img.data[o + 3] = 255;
+    }
+    const off = document.createElement("canvas"); off.width = NC; off.height = NS; off.getContext("2d").putImageData(img, 0, 0);
+    const pl = 26 * dpr, pb = 14 * dpr, iw = W - pl - 4 * dpr, ih = Hh - pb - 4 * dpr;
+    g.fillStyle = "#1a1d21"; g.fillRect(0, 0, W, Hh); g.imageSmoothingEnabled = false; g.drawImage(off, pl, 4 * dpr, iw, ih);
+    const xOf = kk => pl + (kk + 0.5) / NC * iw, yOf = r => 4 * dpr + (NS - 0.5 - r) / NS * ih;
+    g.fillStyle = "rgba(17,19,22,0.62)"; g.fillRect(xOf(NC / 2 - 1) - iw / NC / 2, 4 * dpr, 3 * iw / NC, ih);   // the zero-speed notch (the canceller)
+    g.strokeStyle = "rgba(239,230,210,0.7)"; g.setLineDash([3 * dpr, 2 * dpr]); g.lineWidth = dpr;
+    g.beginPath(); g.moveTo(xOf(NC / 2), 4 * dpr); g.lineTo(xOf(NC / 2), 4 * dpr + ih); g.stroke(); g.setLineDash([]);
+    g.fillStyle = "rgba(17,19,22,0.5)"; g.fillRect(pl, yOf(RMIN - 0.5), iw, ih - (yOf(RMIN - 0.5) - 4 * dpr));     // nearer than the first bin searched
+    g.strokeStyle = "#ff5a52"; g.lineWidth = 1.5 * dpr;
+    res.dets.forEach(d => { if (d.panel !== pane) return; g.beginPath(); g.arc(xOf(d.dbin + NC / 2), yOf(d.rbin), 5 * dpr, 0, 2 * Math.PI); g.stroke(); });
+    g.fillStyle = "#9a9fa5"; g.font = `${9 * dpr}px ui-monospace, monospace`; g.textAlign = "right";
+    for (const m of [0, 8, 16, 24]) g.fillText(`${m}`, pl - 3 * dpr, yOf(m / RDR.dr) + 3 * dpr);
+    g.textAlign = "center";
+    for (const v of [-15, -10, -5, 0, 5, 10, 15]) g.fillText(`${v}`, xOf(v / RDR.dv + NC / 2), Hh - 3 * dpr);
+    g.textAlign = "left"; g.fillText("m", 2 * dpr, 10 * dpr); g.textAlign = "right"; g.fillText("m/s", W - 3 * dpr, Hh - 3 * dpr);
+    // the top-down display: the tower in the middle, north up, 24 m out; this look's detections
+    const P = Math.round(150 * dpr);
+    if (pp.width !== P) { pp.width = pp.height = P; }
+    const h = pp.getContext("2d"), c0 = P / 2, sc = (P / 2 - 6 * dpr) / AIRC.sight;
+    h.clearRect(0, 0, P, P); h.strokeStyle = "rgba(154,159,165,0.35)"; h.lineWidth = dpr;
+    for (const m of [8, 16, 24]) { h.beginPath(); h.arc(c0, c0, m * sc, 0, 2 * Math.PI); h.stroke(); }
+    for (const a of [1, 3, 5, 7]) { h.beginPath(); h.moveTo(c0, c0); h.lineTo(c0 + Math.cos(a * Math.PI / 4) * 24 * sc, c0 + Math.sin(a * Math.PI / 4) * 24 * sc); h.stroke(); }
+    const ax = [[0, 1], [1, 0], [0, -1], [-1, 0]][pane];   // the panel shown, shaded
+    h.fillStyle = "rgba(239,230,210,0.07)"; h.beginPath(); h.moveTo(c0, c0);
+    const a0 = Math.atan2(ax[1], ax[0]); h.arc(c0, c0, 24 * sc, a0 - Math.PI / 4, a0 + Math.PI / 4); h.closePath(); h.fill();
+    res.dets.forEach((d, j) => {
+      const x = c0 + Math.sin(d.bearing) * d.rho * sc, y = c0 + Math.cos(d.bearing) * d.rho * sc;
+      h.fillStyle = res.srcs[j] >= 0 ? "#ff5a52" : "#e2ad48"; h.beginPath(); h.arc(x, y, (2.2 + Math.min(4, d.snr / 8)) * dpr, 0, 2 * Math.PI); h.fill();
+    });
+    h.fillStyle = "#efe6d2"; h.fillRect(c0 - 2 * dpr, c0 - 2 * dpr, 4 * dpr, 4 * dpr);
+    h.fillStyle = "#9a9fa5"; h.font = `${9 * dpr}px ui-monospace, monospace`; h.textAlign = "center"; h.fillText("N", c0, 9 * dpr);
+    // read-outs
+    const set = (f, val) => { const el = OE.right.querySelector(`[data-f="${f}"]`); if (el) el.textContent = val; };
+    set("rd-look", `${opsUTC(res.t)} ${RD_FACING[pane]}`);
+    set("rd-floor", `${(10 * Math.log10(fl / RDR.noise)).toFixed(1)} dB`);
+    set("rd-n", `${res.dets.length} (${res.dets.filter((_, j) => res.srcs[j] < 0).length} false)`);
+    set("rd-ms", `${(radar.ms.reduce((a, b) => a + b, 0) / Math.max(1, radar.ms.length)).toFixed(1)} ms${radar.worker ? "" : " (this thread)"}`);
+    list.innerHTML = res.dets.length ? res.dets.map((d, j) => `<li class="${res.srcs[j] < 0 ? "fa" : ""}"><b>${d.snr.toFixed(1)} dB</b> · ${d.range.toFixed(1)} m · ${d.speed >= 0 ? "+" : ""}${d.speed.toFixed(2)} m/s · ${String(Math.round(headingOf(Math.sin(d.bearing), Math.cos(d.bearing))) % 360).padStart(3, "0")}°</li>`).join("")
+      : "<li>No detections this look.</li>";
   }
   function opsVisual(rt) { if (!rt.tube && rt.found) buildRouteVisual(rt, 0.25, rt.air ? rt.pts : undefined); }
   function opsPaint(rt, sel, show, from) {          // one route's line: ours in blue, an alternative in grey
@@ -6628,8 +6834,10 @@ void main() {
     opsClear(); airReady(); opsGround();
     Object.assign(ops, { epoch: Date.now(), clock: 0, view: null, viewPlay: false, paused: false, sig: "", dirty: true });
     ops.rng = mulberry(ops.seed != null ? ops.seed : ops.epoch % 4294967296);
+    radar.seed = ops.seed != null ? ops.seed : ops.epoch % 4294967296; radar.k = 0; radar.shown = null; radar.drawn = false;
+    if (radar.q) radar.q.reset();
     ops.nextLook = airspace.towers.map((_, n) => SENSE.look * (n + 1) / airspace.towers.length);   // the towers take turns
-    Object.assign(ops, { trk: TRACKER.make(TRK), tinfo: new Map(), ftShow: [], frec: { t: [], trk: [] }, falseTracks: 0 });
+    Object.assign(ops, { trk: TRACKER.make(opsTrackerSettings()), tinfo: new Map(), ftShow: [], frec: { t: [], trk: [] }, falseTracks: 0 });
     if (ops.clutter == null) ops.clutter = TRK.clutter;
     opsTrkVizAt(OPS_DRONES);
     opsNewMission();
@@ -6662,7 +6870,8 @@ void main() {
     if (!opsEnt(ops.sel)) ops.sel = "UAV-01";
     ops.vehs.forEach(opsRecord);
     opsLog("OPERATOR", `Mission ${ops.mission} opened on ${MAP.name}: ${ops.vehs.length} vehicles, ${air.list.length} hostile sensors`);
-    opsLog("OPERATOR", `the sensors' tracker sees ${ops.clutter > 0 ? `a false alarm on about ${pctOf(ops.clutter)} of looks` : "no false alarms"}`);
+    opsLog("OPERATOR", ops.sensor === "radar" ? `the towers are radars (24 GHz FMCW): every look simulated, false alarms and all (about ${RDR.false_per_look.toFixed(2)} a look)`
+      : `the sensors' tracker sees ${ops.clutter > 0 ? `a false alarm on about ${pctOf(ops.clutter)} of looks` : "no false alarms"}`);
     opsBuildEnts(); snap = true; airShow(); opsLayers();
   }
   const opsEnts = () => ops.vehs.concat(air.list.map((tw, n) => ({ id: `TWR-${n + 1}`, kind: "tower", n, tw, cell: [tw.r, tw.c] })));
@@ -7209,7 +7418,9 @@ void main() {
     ops.dirty = false;
     const live = ops.view === null;
     OE.utc.textContent = opsUTC(now, true); OE.tplus.textContent = `T+${fmtTime(now)} · ×${ops.speed}`;
-    OE.state.textContent = live ? (ops.paused ? "Paused" : "Live") : "Replay"; OE.state.className = `ops-pill ${live ? (ops.paused ? "warn" : "live") : "replay"}`;
+    const waits = live && !ops.paused && radar.holding;   // the mission waiting for the radar's looks
+    OE.state.textContent = live ? (ops.paused ? "Paused" : waits ? "Radar…" : "Live") : "Replay"; OE.state.className = `ops-pill ${live ? (ops.paused || waits ? "warn" : "live") : "replay"}`;
+    OE.state.title = waits ? `Waiting for the radar: ${radar.q.waiting()} look${radar.q.waiting() > 1 ? "s" : ""} still in the worker` : "";
     OE.play.textContent = live ? (ops.paused ? "Resume" : "Pause") : ops.viewPlay ? "Pause" : "Play";
     OE.live.disabled = live; OE.viewT.textContent = live ? "" : `at T+${fmtTime(now)} of ${fmtTime(ops.clock)}`;
     const ents = opsEnts();
@@ -7284,7 +7495,15 @@ void main() {
       } else if (e.kind === "tower") {
         OE.right.innerHTML = head(KIND.tower, "", "")
           + `<dl class="ops-kv"><div><dt>Grid</dt><dd>${opsGrid(e.cell)}</dd></div><div><dt>Tracking</dt><dd data-f="trk"></dd></div><div><dt>Reach</dt><dd>${AIRC.sight} m</dd></div><div><dt>Looks</dt><dd>every ${SENSE.look} s</dd></div></dl>`
-          + `<div class="ops-sec"><p>A watchtower detects movers in clear view, and less surely the farther they are: <b>${pctOf(pdAt(8))}</b> a look at 8 m, <b>${pctOf(pdAt(16))}</b> at 16 m, <b>${pctOf(pdAt(24))}</b> at 24 m. Hills and trees block its view. Each detection is a range (±${SENSE.sr} m) and a bearing (±${Math.round(SENSE.sb * 180 / Math.PI)}°); two make a track.</p></div>`;
+          + (ops.sensor === "radar" ? `<div class="ops-sec ops-radar" id="ops-radar"><h3>Radar · range–Doppler<span class="ops-seg ops-pane" id="ops-pane" role="group" aria-label="Panel shown"><button data-pane="-1">Auto</button>${RD_FACING.map((f, p) => `<button data-pane="${p}">${f}</button>`).join("")}</span></h3>`
+              + `<canvas class="ops-rd" id="ops-rd" role="img" aria-label="Range-Doppler map of this tower's last look: range up, radial speed across, the zero-speed notch shaded, CFAR detections circled"></canvas>`
+              + `<div class="ops-radar-row"><canvas class="ops-ppi" id="ops-ppi" role="img" aria-label="Top-down: this look's detections within the 24 m reach, north up"></canvas><ul class="ops-rdets" id="ops-rdets"></ul></div>`
+              + `<dl class="ops-kv"><div><dt>Look</dt><dd data-f="rd-look">—</dd></div><div><dt>Noise floor</dt><dd data-f="rd-floor">—</dd></div><div><dt>Detections</dt><dd data-f="rd-n">—</dd></div><div><dt>Look time</dt><dd data-f="rd-ms">—</dd></div></dl>`
+              + `<p>A 24 GHz FMCW radar on four panels: ${RDR.ns} samples a chirp, ${RDR.nc} chirps a look, ${RDR.dr.toFixed(2)} m and ${RDR.dv.toFixed(2)} m/s bins out to ±${RDR.vmax.toFixed(1)} m/s. Still things are cancelled (the shaded notch: nothing slower than about ${RDR.min_speed.toFixed(2)} m/s is seen); a CFAR keeps about ${RDR.false_per_look.toFixed(2)} false alarms a look. Noise floor: the CFAR's estimate, over the receiver's noise (rain raises it). Red: from one of ours; amber: false alarms.</p></div>`
+            : `<div class="ops-sec"><p>`)
+          + (ops.sensor === "radar" ? "" : `A watchtower detects movers in clear view, and less surely the farther they are: <b>${pctOf(pdAt(8))}</b> a look at 8 m, <b>${pctOf(pdAt(16))}</b> at 16 m, <b>${pctOf(pdAt(24))}</b> at 24 m. Hills and trees block its view. Each detection is a range (±${SENSE.sr} m) and a bearing (±${Math.round(SENSE.sb * 180 / Math.PI)}°); two make a track.</p></div>`);
+        radar.drawn = false;
+        [...OE.right.querySelectorAll("#ops-pane button")].forEach(b => { b.onclick = () => { radar.pane = +b.dataset.pane; radar.drawn = false; radarDraw(); }; });
       } else {
         const live = ops.view === null;
         OE.right.innerHTML = head(KIND[e.kind], "", "")
@@ -7750,6 +7969,8 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     }
   }
   [...document.querySelectorAll("#ops-speed button")].forEach(b => { b.onclick = () => opsSpeed(+b.dataset.speed); });
+  [...document.querySelectorAll("#ops-sensor button")].forEach(b => { b.onclick = () => opsSensorSet(b.dataset.sensor); });
+  opsSensorUI();
   [...document.querySelectorAll("#ops-views button")].forEach(b => { b.onclick = () => { if (ops.picking) opsCancelDraft(true); setMode(b.dataset.view); opsViews(); }; });
   OE.play.onclick = opsTogglePlay; OE.live.onclick = opsGoLive; $("ops-demo-btn").onclick = opsDemo; $("ops-survey-btn").onclick = opsSurveyBegin;
   $("ops-task-btn").onclick = () => { const e = opsEnt(ops.sel); opsBeginTask(e && e.kind !== "tower" ? e : ops.vehs[1]); };
@@ -7782,6 +8003,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       if (w === "guess") out.guess = true;
       if (w === "noguess") out.noguess = true;
       if (w === "cinematic") out.cinematic = true;
+      if (w === "radar") out.radar = true;
       if (w === "calm" || w === "breeze" || w === "windy" || w === "storm") out.weather = w;
       if (w === "fill") out.fill = true;
       if (w === "nofill") out.nofill = true;
@@ -7813,6 +8035,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     else if (sensing()) parts.push("sensor");
     if (!plan.mode && !ops.on && VIEW_WORD[mode]) parts.push(VIEW_WORD[mode]);
     if (look.cine) parts.push("cinematic");
+    if (ops.on && ops.sensor === "radar") parts.push("radar");
     if (weather.key !== "breeze") parts.push(weather.key);   // (Breeze, the default, adds no word)
     const h = "#" + parts.join("/");
     if (h === hashNow) return;
@@ -8088,7 +8311,13 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     const surf = SURF[clamp(Math.round(P.z + (R - 1) / 2), 0, R - 1) * C + clamp(Math.round(P.x + (C - 1) / 2), 0, C - 1)];
 
     // 2. sit on the terrain, pitch and roll with it (or, in the air, fly)
-    if (ops.on) gy = opsTick(dt, t);
+    if (ops.on) {                                   // (the mission waits while a radar look is still out: none is ever dropped)
+      const hold = radarPump() && ops.view === null, paused = ops.paused;
+      if (hold) ops.paused = true;
+      gy = opsTick(dt, t);
+      ops.paused = paused; radar.holding = hold;
+      if (ops.sensor === "radar") radarDraw();
+    }
     else if (air.on) airTick(dt, t, v, P, T, playing ? playback : 1);
     else {
     const gear = bruceDrive(bruceRouteRef(current), simT, snap, dt, playing ? playback : 1);
@@ -8269,7 +8498,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     if (link.camera && VIS) { if (link.eye) eyes.eye = link.eye; if (link.sensorOnly) eyes.obs = false; if (link.ahead) eyes.turnPick = false; if (link.turning) eyes.turnPick = true; if (link.value) { eyes.rulePick = "value"; eyes.turnPick = true; } if (link.narrow) eyes.lensPick = false; if (link.wide) eyes.lensPick = true; if (link.guess) eyes.guessPick = true; if (link.noguess) eyes.guessPick = false; if (link.fill) eyes.fillPick = true; if (link.nofill) eyes.fillPick = false; setEyes(true, !!link.view); }
     if (link.view && mode !== link.view) setMode(link.view);
     if (link.search && !parked) startReplay();
-    if (link.ops) { setOps(true); if (link.demo) opsDemo(); }
+    if (link.ops) { if (link.radar) opsSensorSet("radar"); setOps(true); if (link.demo) opsDemo(); }
     if (link.bench) setTimeout(runBench, 800);
   }
   requestAnimationFrame(frame);
