@@ -523,13 +523,32 @@ def radar(args) -> None:
                       f"false tracks {v['false_tracks_per_min']:5.2f}/min  right {v['right']:4.0%}")
         print(f"wrote {card}")
     elif args.action == "bench":
+        import os
         tw, movers = RD.show_scene()
         n = args.looks
         t0 = time.perf_counter()
-        for k in range(n):
+        for k in range(min(n, 300)):
             RD.look(tw, movers, RD.look_seed(1, k))
-        dt = (time.perf_counter() - t0) / n
+        dt = (time.perf_counter() - t0) / min(n, 300)
         print(f"Python (NumPy) reference: {dt * 1e3:.2f} ms a look, {1 / dt:.0f} looks a second")
+        from robotnav import cpp
+        if not cpp.available():
+            print(f"(the C++ core is not built, so that is all. {cpp.HOW_TO_BUILD})")
+            return
+        rc = cpp.core().radar
+        ct = RD._cpp_tower(rc, tw)
+        ms = [list(m) for m in movers]
+        keys = [RD.look_seed(1, k) for k in range(20 * n)]
+        for name, (rate, wind) in (("Calm", (0.0, 0.0)), ("Storm", RD.WEATHER["storm"])):
+            rc.batch(ct, [ms], keys[:200], rate, wind, threads=1)
+            t0 = time.perf_counter()
+            rc.batch(ct, [ms], keys[:5 * n], rate, wind, threads=1)
+            one = (time.perf_counter() - t0) / (5 * n)
+            t0 = time.perf_counter()
+            rc.batch(ct, [ms], keys, rate, wind, threads=0)
+            every = (time.perf_counter() - t0) / len(keys)
+            print(f"C++, {name:<5}: {one * 1e3:.2f} ms a look on one core ({1 / one:,.0f} looks a second), "
+                  f"{1 / every:,.0f} looks a second on all {os.cpu_count()} cores")
 
 
 def vision(args) -> None:

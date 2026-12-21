@@ -1,7 +1,7 @@
 // The C++ core for the browser: the same sources compiled to WebAssembly, behind a small C interface. The page (and
-// cpp/wasm/test.mjs under Node) hands a map over as plain arrays, then asks for routes, the digest, or Monte Carlo
-// trials. One map is loaded at a time. Numbers cross as doubles and 32-bit ints; arrays as offsets into the module's
-// memory, which the caller gets from rn_alloc.
+// cpp/wasm/test.mjs under Node) hands a map over as plain arrays, then asks for routes, the digest, Monte Carlo
+// trials or the towers' radar looks. One map is loaded at a time. Numbers cross as doubles and 32-bit ints; arrays as
+// offsets into the module's memory, which the caller gets from rn_alloc.
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -12,6 +12,7 @@
 #include "robotnav/airspace.hpp"
 #include "robotnav/digest.hpp"
 #include "robotnav/planners.hpp"
+#include "robotnav/radar.hpp"
 #include "robotnav/sensing.hpp"
 
 using namespace robotnav;
@@ -129,3 +130,58 @@ RN_EXPORT(rn_trials) void rn_trials(int air, const int* nodes, int n, double w, 
 }
 // A place's hazard as the field has it (a cell, or a voxel), for the caller to compare its own with.
 RN_EXPORT(rn_hazard) double rn_hazard(int air, int at) { return air ? W->field->air_hazard[at] : W->field->ground_hazard[at]; }
+
+// ---------------------------------------------------------------- the towers' radar (robotnav/radar.hpp)
+namespace {
+struct RadarState {
+    std::vector<radar::Tower> towers;                // the loaded map's, built by rn_radar_towers
+    radar::Look last;                                // the last look
+    std::vector<double> dets;                        // its detections, DET_FIELDS numbers each
+};
+RadarState* RS = nullptr;
+constexpr int DET_FIELDS = 17;
+}  // namespace
+
+// Builds each tower's radar (its clutter from the loaded map and airspace); how many towers.
+RN_EXPORT(rn_radar_towers) int rn_radar_towers() {
+    if (!RS) RS = new RadarState;
+    RS->towers.clear();
+    for (int n = 0; n < static_cast<int>(W->air->towers.size()); ++n) RS->towers.push_back(radar::tower_of(W->map, *W->air, n));
+    return static_cast<int>(RS->towers.size());
+}
+RN_EXPORT(rn_radar_scatterers) int rn_radar_scatterers(int tower) { return static_cast<int>(RS->towers[tower].scatterers.size()); }
+
+// One look of tower `tower` (-1: a tower in the open, with no clutter). movers: n of (dx, dy, dz, vx, vy, vz, rcs)
+// from its eye (rcs <= 0: the default); the look's key as two 32-bit halves; rain (mm/h), wind (m/s); keep: also
+// the maps (rn_radar_power, rn_radar_thr: [panel][beam][range bin][Doppler bin]). How many detections.
+RN_EXPORT(rn_radar_look) int rn_radar_look(int tower, const double* movers, int n, unsigned key_lo, unsigned key_hi,
+                                           double rain, double wind, int keep) {
+    if (!RS) RS = new RadarState;
+    static const radar::Tower open;
+    std::vector<radar::Mover> ms;
+    for (int i = 0; i < n; ++i) {
+        const double* m = movers + 7 * i;
+        ms.push_back({m[0], m[1], m[2], m[3], m[4], m[5], m[6]});
+    }
+    const std::uint64_t key = (static_cast<std::uint64_t>(key_hi) << 32) | key_lo;
+    RS->last = radar::look(tower < 0 ? open : RS->towers[tower], ms, key, radar::Weather{rain, wind}, {0, 1, 2, 3}, keep != 0);
+    RS->dets.clear();
+    for (const radar::Detection& d : RS->last.dets)
+        for (double v : {double(d.panel), double(d.rbin), double(d.dbin), double(d.beam), d.power, d.thr, d.snr, d.range,
+                         d.speed, d.psa, d.pse, d.bearing, d.rho, d.elev, d.x, d.y, d.z})
+            RS->dets.push_back(v);
+    return static_cast<int>(RS->last.dets.size());
+}
+// The last look's detections: panel, range bin, Doppler bin, beam, power, threshold, snr (dB), range, speed, psa,
+// pse, bearing, horizontal range, elevation, x, y, z (DET_FIELDS each).
+RN_EXPORT(rn_radar_dets) const double* rn_radar_dets() { return RS->dets.data(); }
+RN_EXPORT(rn_radar_hits) double rn_radar_hits() { return static_cast<double>(RS->last.hits); }
+RN_EXPORT(rn_radar_power) const double* rn_radar_power() { return RS->last.power.data(); }
+RN_EXPORT(rn_radar_thr) const double* rn_radar_thr() { return RS->last.thr.data(); }
+RN_EXPORT(rn_radar_alpha) double rn_radar_alpha() { return radar::params().alpha; }
+
+// The radar's digest of the loaded map (cpp/tests/radar.digest's lines for it); rn_text_length its length.
+RN_EXPORT(rn_radar_digest) const char* rn_radar_digest() {
+    W->text = radar::digest_text(W->map);
+    return W->text.c_str();
+}

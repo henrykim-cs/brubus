@@ -1,5 +1,9 @@
 // robotnav_cpp: the C++ core as a Python module (pybind11). robotnav/cpp.py wraps it so a Terrain goes in and the
 // Python reference's own result types come out, which is how the tests compare the two number for number.
+#include <array>
+#include <complex>
+
+#include <pybind11/complex.h>
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -10,6 +14,7 @@
 #include "robotnav/learned.hpp"
 #include "robotnav/mapio.hpp"
 #include "robotnav/planners.hpp"
+#include "robotnav/radar.hpp"
 #include "robotnav/replan.hpp"
 #include "robotnav/digest.hpp"
 #include "robotnav/sensing.hpp"
@@ -390,4 +395,117 @@ PYBIND11_MODULE(robotnav_cpp, mod) {
     air["climb"] = AIR.climb;
     air["exposure"] = AIR.exposure;
     mod.attr("AIR") = air;
+
+    // the towers' radar (robotnav/radar.py's chain)
+    auto rd = mod.def_submodule("radar", "The towers' FMCW radar: one look, from echoes to detections.");
+    py::class_<radar::Tower>(rd, "Tower")
+        .def(py::init([](double x, double y, double z, const std::vector<std::array<double, 5>>& sc) {
+                 std::vector<radar::Scatterer> v;
+                 for (const auto& q : sc) v.push_back({q[0], q[1], q[2], q[3], q[4]});
+                 return radar::Tower(x, y, z, std::move(v));
+             }),
+             py::arg("x") = 0.0, py::arg("y") = 0.0, py::arg("z") = 0.0,
+             py::arg("scatterers") = std::vector<std::array<double, 5>>{})
+        .def_readonly("x", &radar::Tower::x)
+        .def_readonly("y", &radar::Tower::y)
+        .def_readonly("z", &radar::Tower::z)
+        .def_property_readonly("scatterers", [](const radar::Tower& t) {
+            std::vector<std::array<double, 5>> v;
+            for (const auto& q : t.scatterers) v.push_back({q.dx, q.dy, q.dz, q.rcs, q.phase});
+            return v;
+        })
+        .def_property_readonly("clutter", [](const radar::Tower& t) {
+            py::array_t<std::complex<double>> a({4, radar::NB, radar::NS});
+            auto* p = a.mutable_data();
+            for (std::size_t i = 0; i < t.clr.size(); ++i) p[i] = {t.clr[i], t.cli[i]};
+            return a;
+        });
+    rd.def("tower_of", &radar::tower_of, py::arg("map"), py::arg("airspace"), py::arg("n"));
+    auto movers_of = [](const std::vector<std::vector<double>>& ms) {
+        std::vector<radar::Mover> v;
+        for (const auto& m : ms) {
+            if (m.size() < 6) throw std::invalid_argument("a mover is (dx, dy, dz, vx, vy, vz[, rcs])");
+            v.push_back({m[0], m[1], m[2], m[3], m[4], m[5], m.size() > 6 ? m[6] : 0.0});
+        }
+        return v;
+    };
+    auto det_dict = [](const radar::Detection& d) {
+        py::dict o;
+        o["panel"] = d.panel; o["rbin"] = d.rbin; o["dbin"] = d.dbin; o["beam"] = d.beam; o["power"] = d.power;
+        o["thr"] = d.thr; o["snr"] = d.snr; o["range"] = d.range; o["speed"] = d.speed; o["psa"] = d.psa;
+        o["pse"] = d.pse; o["bearing"] = d.bearing; o["rho"] = d.rho; o["elev"] = d.elev; o["x"] = d.x;
+        o["y"] = d.y; o["z"] = d.z;
+        return o;
+    };
+    rd.def("look",
+           [movers_of, det_dict](const radar::Tower& t, const std::vector<std::vector<double>>& movers, std::uint64_t key,
+                                 double rain, double wind, double sigma, const std::vector<int>& panels, bool keep,
+                                 bool cancel) {
+               radar::Look lk;
+               {
+                   py::gil_scoped_release nogil;
+                   lk = radar::look(t, movers_of(movers), key, radar::Weather{rain, wind, sigma}, panels, keep, cancel);
+               }
+               py::dict out;
+               py::list dets;
+               for (const auto& d : lk.dets) dets.append(det_dict(d));
+               out["dets"] = dets;
+               out["hits"] = lk.hits;
+               if (keep) {
+                   const py::ssize_t P = static_cast<py::ssize_t>(panels.size());
+                   out["power"] = grid(lk.power, {P, radar::NB, radar::NS, radar::NC});
+                   out["thr"] = grid(lk.thr, {P, radar::NB, radar::NS, radar::NC});
+               }
+               return out;
+           },
+           py::arg("tower"), py::arg("movers"), py::arg("key"), py::arg("rain") = 0.0, py::arg("wind") = 0.0,
+           py::arg("sigma") = -1.0, py::arg("panels") = std::vector<int>{0, 1, 2, 3}, py::arg("keep") = false,
+           py::arg("cancel") = true);
+    rd.def("batch",
+           [movers_of, det_dict](const radar::Tower& t, const std::vector<std::vector<std::vector<double>>>& movers,
+                                 const std::vector<std::uint64_t>& keys, double rain, double wind, double sigma,
+                                 const std::vector<int>& panels, bool cancel, std::array<int, 4> probe, int threads) {
+               std::vector<radar::Job> jobs(keys.size());
+               for (std::size_t i = 0; i < keys.size(); ++i) {
+                   jobs[i].movers = movers_of(movers.size() == 1 ? movers[0] : movers.at(i));
+                   jobs[i].key = keys[i];
+                   jobs[i].weather = {rain, wind, sigma};
+                   jobs[i].panels = panels;
+                   jobs[i].cancel = cancel;
+                   jobs[i].probe = {probe[0], probe[1], probe[2], probe[3]};
+               }
+               std::vector<radar::Look> res;
+               {
+                   py::gil_scoped_release nogil;
+                   res = radar::batch(t, jobs, threads);
+               }
+               py::list out;
+               for (const auto& lk : res) {
+                   py::list dets;
+                   for (const auto& d : lk.dets) dets.append(det_dict(d));
+                   out.append(py::make_tuple(dets, lk.hits, lk.probe));
+               }
+               return out;
+           },
+           py::arg("tower"), py::arg("movers"), py::arg("keys"), py::arg("rain") = 0.0, py::arg("wind") = 0.0,
+           py::arg("sigma") = -1.0, py::arg("panels") = std::vector<int>{0, 1, 2, 3}, py::arg("cancel") = true,
+           py::arg("probe") = std::array<int, 4>{-1, 0, 0, 0}, py::arg("threads") = 0,
+           "Many looks on the thread pool: (detections, cells over threshold, probe cell over threshold) each. movers: "
+           "one list for every look, or one per look.");
+    rd.def("set_snr10", [](double v) { radar::Params p = radar::params(); p.snr10 = v; radar::set_params(p); });
+    rd.def("params", [] {
+        const radar::Params& p = radar::params();
+        py::dict o;
+        o["alpha"] = p.alpha; o["snr10"] = p.snr10;
+        return o;
+    });
+    rd.def("gain", &radar::gain);
+    rd.def("rain_sigma", &radar::rain_sigma, py::arg("wind"));
+    rd.def("rlog", &radar::rlog);
+    rd.def("rexp", &radar::rexp);
+    rd.def("ratan", &radar::ratan);
+    rd.def("ratan2", &radar::ratan2);
+    rd.def("sincos_turns", [](double t) { double s, c; radar::sincos_turns(t, s, c); return py::make_tuple(s, c); });
+    rd.def("uniform", &radar::uniform);
+    rd.def("look_seed", &radar::look_seed);
 }

@@ -12,5 +12,5 @@ out=${1:-$here/robotnav/assets/robotnav_core.wasm}
   -DROBOTNAV_NO_THREADS -mexec-model=reactor -Wl,--no-entry -Wl,--strip-all -Wl,--initial-memory=33554432 -Wl,--max-memory=268435456 \
   -I"$here/cpp/include" -o "$out" \
   "$here/cpp/src/map.cpp" "$here/cpp/src/planners.cpp" "$here/cpp/src/replan.cpp" "$here/cpp/src/airspace.cpp" \
-  "$here/cpp/src/sensing.cpp" "$here/cpp/src/digest.cpp" "$here/cpp/wasm/api.cpp"
+  "$here/cpp/src/sensing.cpp" "$here/cpp/src/digest.cpp" "$here/cpp/src/radar.cpp" "$here/cpp/wasm/api.cpp"
 echo "wrote $out ($(wc -c < "$out") bytes)"

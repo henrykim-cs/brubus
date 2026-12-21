@@ -979,9 +979,96 @@ def _task(job):
 _TOWERS: dict = {}
 
 
+# Which code runs the study's looks: "cpp" (the C++ core on its thread pool, the same looks to the last bit, much
+# faster), "python" (this module, on worker processes), or "auto" (C++ if it is built).
+ENGINE = "auto"
+_CPP_TOWERS: dict = {}
+
+
+def _engine():
+    if ENGINE == "python":
+        return None
+    try:
+        from .cpp import core
+        return core().radar
+    except ImportError:
+        if ENGINE == "cpp":
+            raise
+        return None
+
+
+def _cpp_tower(rc, tw):
+    """The C++ twin of a Tower (its clutter worked out again there, from the same scatterers)."""
+    key = id(tw)
+    if key not in _CPP_TOWERS or _CPP_TOWERS[key][0] is not tw:
+        _CPP_TOWERS[key] = (tw, rc.Tower(tw.x, tw.y, tw.z, [tuple(float(v) for v in q) for q in tw.scatterers]))
+    return _CPP_TOWERS[key][1]
+
+
+def _task_cpp(rc, kind, args, seeds, snr10):
+    """_task's looks, run by the C++ core on all cores: the same movers, the same looks, the same results."""
+    rc.set_snr10(snr10)
+    tw = _cpp_tower(rc, _open_tower() if args.get("tower") is None else _TOWERS[args["tower"]])
+    rate, wind = WEATHER[args["weather"]] if args.get("weather") else (0.0, 0.0)
+    sigma = -1.0 if args.get("rain_sigma") is None else float(args["rain_sigma"])
+    rngs = [_rand(mix64(sd ^ 0x5A5A5A5A)) for sd in seeds]
+
+    def run(movers, panels=(0, 1, 2, 3), probe=(-1, 0, 0, 0), cancel=True, weather=True):
+        return rc.batch(tw, movers, list(seeds), rate if weather else 0.0, wind if weather else 0.0, sigma,
+                        list(panels), cancel, list(probe))
+
+    if kind == "rho":
+        return [d["rho"] for dets, _, _ in run([[]], weather=False) for d in dets]
+    if kind == "noise":
+        return [(len(dets), int(h)) for dets, h, _ in run([[]], cancel=args.get("cancel", True))]
+    if kind == "pd":
+        if args.get("grid"):
+            m = mover_at(args["rb"] * DR, grid_bin=args["grid"])
+            return [(found(dets, m), bool(p)) for dets, _, p in run([[m]], (0,), (0, 0, args["rb"], args["grid"]))]
+        ms = [mover_at(args["r"], g, speed=args.get("speed"), az=args.get("az"), el=args.get("el")) for g in rngs]
+        return [found(dets, m) for (dets, _, _), m in zip(run([[m] for m in ms], (0,)), ms)]
+    if kind == "acc":
+        ms = [mover_at(args["r"] + g() * DR, g) for g in rngs]
+        out = []
+        for (dets, _, _), m in zip(run([[m] for m in ms], (0,), weather=False), ms):
+            s = scatterer(*m[:6])
+            near = [d for d in dets if abs(d["range"] - s[1]) < 2 * DR]
+            if not near:
+                out.append(None)
+                continue
+            d = max(near, key=lambda q: q["power"])
+            el = ratan2(m[1], math.hypot(m[0], m[2]))
+            db = (d["bearing"] - ratan2(m[0], m[2]) + PI) % (2 * PI) - PI
+            out.append((d["range"] - s[1], d["speed"] - s[2], d["psa"] - s[3], d["elev"] - el, db,
+                        d["rho"] - math.hypot(m[0], m[2]), s[1], d["snr"]))
+        return out
+    if kind == "two":
+        r0, sep, axis = args["r"], args["sep"], args["axis"]
+        m1 = mover_at(r0, grid_bin=8)
+        m2 = mover_at(r0 + (sep * DR if axis == "range" else 0.0), grid_bin=8 + (sep if axis == "speed" else 0))
+        return [len([d for d in dets if abs(d["range"] - r0) < 4 * DR]) for dets, _, _ in
+                run([[m1, m2]], (0,), weather=False)]
+    raise ValueError(kind)
+
+
+def look_with_engine(tower: Tower, movers, key: int, weather=None) -> dict:
+    """look(tower, movers, key, weather), its detections only, run by ENGINE's code."""
+    rc = _engine()
+    if rc is None:
+        return look(tower, movers, key, weather)
+    rc.set_snr10(RADAR["snr10"])
+    rate, wind = WEATHER[weather] if isinstance(weather, str) else (weather or (0.0, 0.0))
+    sigma = -1.0 if RADAR["rain_sigma"] is None else float(RADAR["rain_sigma"])
+    return rc.look(_cpp_tower(rc, tower), [list(m) for m in movers], key, rate, wind, sigma)
+
+
 def run_looks(kind, args, n, seed, snr10=None, pool=None, chunk=50):
     seeds = [look_seed(seed, k) for k in range(n)]
-    jobs = [(kind, args, seeds[i:i + chunk], RADAR["snr10"] if snr10 is None else snr10) for i in range(0, n, chunk)]
+    snr10 = RADAR["snr10"] if snr10 is None else snr10
+    rc = _engine()
+    if rc is not None:
+        return _task_cpp(rc, kind, args, seeds, snr10)
+    jobs = [(kind, args, seeds[i:i + chunk], snr10) for i in range(0, n, chunk)]
     res = pool.map(_task, jobs) if pool else [_task(j) for j in jobs]
     return [x for r in res for x in r]
 
@@ -1366,7 +1453,7 @@ def radar_detections(towers, movers, seed: int, weather=None):
             x, z, h, vx, vz, vh = st[:6]
             rel.append((x - rt.x, h - rt.y, z - rt.z, vx, vh, vz))
             who.append(v)
-        res = look(rt, rel, look_seed(seed * 104729 + 3, k), weather)
+        res = look_with_engine(rt, rel, look_seed(seed * 104729 + 3, k), weather)
         dets, srcs = [], []
         truth = [scatterer(*q) for q in rel]
         for d in res["dets"]:
@@ -1616,3 +1703,52 @@ def false_track_breakdown(sr: float, sb: float, workers=None) -> dict:
                 looks_two_from_one=sum(r[1] for r in res),
                 two_from_one_range=[float(np.median([d[0] for d in dups])) if dups else None,
                                     float(np.median([d[1] for d in dups])) if dups else None])
+
+
+# ---------------------------------------------------------------- the digest (cpp/tests/radar.digest)
+def digest_movers(key: int):
+    """The movers of a digest look, as the C++ draws them (radar::digest_movers)."""
+    k = key ^ 0x5A5A5A5A
+    u = uniforms(k, 0, 15)
+    out = []
+    for i in range(3):
+        h = 3.0 + 15.0 * f(u[5 * i])
+        sn, cs = (f(v) for v in sincos_turns(u[5 * i + 1]))
+        out.append((h * sn, -(1.0 + 4.0 * f(u[5 * i + 2])), h * cs, 5.0 * (2.0 * f(u[5 * i + 3]) - 1.0), 0.0,
+                    5.0 * (2.0 * f(u[5 * i + 4]) - 1.0)))
+    return out
+
+
+def _bits(v: float) -> str:
+    import struct
+    return struct.pack(">d", float(v)).hex()
+
+
+def _fnv(*arrays) -> str:
+    h = 0xcbf29ce484222325
+    for a in arrays:
+        for b in np.ascontiguousarray(a, dtype="<f8").tobytes():
+            h = ((h ^ b) * 0x100000001b3) & M64
+    return f"{h:016x}"
+
+
+def digest_text(t, theme: str, seed: int) -> str:
+    """robotnav radar-digest on one map, from the reference: the same towers, looks and lines, to the last bit."""
+    from .airspace import make_airspace
+    air = make_airspace(t)
+    out = []
+    for n in range(len(air.towers)):
+        tw = tower_of(t, air, n)
+        out.append(f"radar {theme} tower {n} scatterers {len(tw.scatterers)} clutter {_fnv(*tw.cl)}")
+        for i in range(4):
+            key = look_seed(seed * 100 + n, i)
+            storm = i >= 2
+            res = look(tw, digest_movers(key), key, weather="storm" if storm else None, keep=True)
+            hits = int(res["hit"][:, :, RMIN:, 1:].sum())
+            out.append(f"radar {theme} tower {n} look {i} {'storm' if storm else 'calm'} hits {hits} "
+                       f"map {_fnv(res['power'], res['thr'])} dets {len(res['dets'])}")
+            for d in res["dets"]:
+                out.append(f"  det {d['panel']} {d['rbin']} {d['dbin']} {d['beam']} " + " ".join(
+                    _bits(d[k]) for k in ("power", "thr", "snr", "range", "speed", "psa", "pse", "bearing", "rho",
+                                          "elev", "x", "y", "z")))
+    return "\n".join(out) + "\n"

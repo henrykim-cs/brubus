@@ -1,11 +1,14 @@
 # Run `robotnav digest` on the three maps and compare it, line for line, with the digest kept in the repository
 # (made on x86-64 Linux with GCC). Every result is printed as its exact 64 bits, so a pass means this build, on this
 # compiler and this processor, computed precisely the same routes, searches and times.
-#   cmake -DTOOL=<robotnav> -DMAPS=<dir of maps> -DGOLDEN=<golden.digest> -P golden.cmake
-execute_process(COMMAND "${TOOL}" digest "${MAPS}/grassland.map" "${MAPS}/desert.map" "${MAPS}/island.map"
+#   cmake -DTOOL=<robotnav> -DMAPS=<dir of maps> -DGOLDEN=<golden.digest> [-DWHAT=radar-digest] -P golden.cmake
+if(NOT WHAT)
+  set(WHAT digest)
+endif()
+execute_process(COMMAND "${TOOL}" ${WHAT} "${MAPS}/grassland.map" "${MAPS}/desert.map" "${MAPS}/island.map"
                 OUTPUT_VARIABLE got RESULT_VARIABLE status ERROR_VARIABLE err)
 if(NOT status EQUAL 0)
-  message(FATAL_ERROR "robotnav digest failed (${status}): ${err}")
+  message(FATAL_ERROR "robotnav ${WHAT} failed (${status}): ${err}")
 endif()
 file(READ "${GOLDEN}" want)
 string(REPLACE "\r\n" "\n" got "${got}")
