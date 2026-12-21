@@ -512,6 +512,7 @@ def radar(args) -> None:
     elif args.action == "track":
         print("The tracker study with the radar's detections (validation missions, then the test missions once)")
         tr = RD.track_study()
+        tr["false_track_breakdown"] = RD.false_track_breakdown(tr["sr"], tr["sb"])
         old = json.loads(card.read_text()) if card.exists() else {}
         old["tracking"] = tr
         card.write_text(json.dumps(old, indent=1))

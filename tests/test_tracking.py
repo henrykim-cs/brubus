@@ -157,22 +157,21 @@ def test_the_card_says_what_the_tracker_runs():
         assert test["chosen"][str(c)]["gospa"] < test["old_rules"][str(c)]["gospa"]
 
 
-def test_the_default_tracker_gives_the_cards_numbers_exactly():
+def test_the_default_tracker_gives_the_cards_numbers():
     """The tracker took settings for the radar (sr and sb, the detections' errors; fa_span and fa_near, where false
-    alarms fall). With their defaults it must be today's tracker: the test missions score exactly as the card says,
-    every figure but `rms` to the last bit. `rms` is the square root of a total Python's sum() adds up, and since
-    Python 3.12 sum() compensates for rounding: under 3.13 the card's rms comes out one or two units in the last place
-    away (the tracker as it was before these settings gives the same), so rms is held to two units."""
+    alarms fall). With their defaults it must be today's tracker: the test missions score as the card says, counts
+    exactly and figures to 1e-12. (On Linux, where the card was made and CI runs, every figure matches to the last bit;
+    macOS's maths library differs from Linux's in the last bit of log and cos, which can move a figure by an ulp.)"""
     card = json.loads(CARD.read_text())
     missions = T.missions_for("test")
     for c in T.CLUTTERS:
         got, want = T.score(missions, c, **card["chosen"]), card["test"]["chosen"][str(c)]
         assert set(got) == set(want)
         for k in want:
-            if k == "rms":
-                assert abs(got[k] - want[k]) <= 2 * math.ulp(want[k]), (c, k)
-            else:
+            if isinstance(want[k], int):
                 assert got[k] == want[k], (c, k)
+            else:
+                assert got[k] == pytest.approx(want[k], rel=1e-12, abs=1e-300), (c, k)
 
 
 def test_the_radars_false_alarm_density_counts_them_all():

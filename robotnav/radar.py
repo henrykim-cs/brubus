@@ -608,11 +608,19 @@ def rain_spread(wind: float, r: float = 10.0) -> dict:
     return dict(across=across, up=up, shear=shear, gusts=gusts, total=total)
 
 
-def rain_pole(sigma: float) -> float:
-    """The AR(1) pole whose spectrum (a Lorentzian) has the half-width at half height of a Gaussian of standard
-    deviation sigma m/s: rho = (1 + a) - sqrt((1 + a)^2 - 1), a = 1 - cos(w), w that half-width in radians a chirp."""
-    a = 1.0 - f(sincos_turns(1.1774 * sigma / VSPAN)[1])
-    return (1.0 + a) - math.sqrt((1.0 + a) * (1.0 + a) - 1.0)
+def rain_shape(vbar: float, sigma: float) -> np.ndarray:
+    """The square root of the rain's Doppler spectrum over the 128 speed bins (FFT order): a Gaussian of mean vbar and
+    standard deviation sigma m/s, wrapped round the +-15.5 m/s the chirps cover, its power adding up to one."""
+    sp = []
+    for k in range(NC):
+        v = (k - NC if k >= NC // 2 else k) * DV
+        t = 0.0
+        for m in (-2, -1, 0, 1, 2):
+            q = (v - vbar + m * VSPAN) / sigma
+            t += rexp(-0.5 * (q * q))
+        sp.append(t)
+    tot = _sum(sp)
+    return np.array([math.sqrt(x / tot) for x in sp])
 
 
 def look(tower: Tower, movers, seed: int, weather=None, panels=(0, 1, 2, 3), keep=False, cancel=True) -> dict:
@@ -649,34 +657,35 @@ def look(tower: Tower, movers, seed: int, weather=None, panels=(0, 1, 2, 3), kee
     # range window and FFT
     yr, yi = fft(dre * WS, dim * WS)                      # (P, 3, NC, NS): chirp, range bin
     # rain: bin-centred volume echoes, added after the range FFT (where a bin-centred tone is just the window's
-    # response: N/2 in its bin, -N/4 in each neighbour, exactly), as AR(1) sequences over the chirps
+    # response: N/2 in its bin, -N/4 in each neighbour, exactly). Over the chirps, each is white noise shaped in the
+    # Doppler domain to a Gaussian spectrum and taken back with the FFT (as weather-radar signals are simulated)
     kr, wind, rate = rain_params(weather)
     if kr > 0:
         J = RADAR["rain_sectors"]
-        rho = rain_pole(rain_spread(wind)["total"] if RADAR["rain_sigma"] is None else RADAR["rain_sigma"])
-        inn = math.sqrt(1.0 - rho * rho)
+        sigma = rain_spread(wind)["total"] if RADAR["rain_sigma"] is None else RADAR["rain_sigma"]
         for j, p in enumerate(panels):
             bx, bz, rx, rz = PANEL[p]
             gr, gi = gauss_pairs(uniforms(seed, AT_RAIN + p * PER_PANEL_RAIN, PER_PANEL_RAIN))
             gr = (gr * SQRT_HALF).reshape(NS - RMIN, J, NC)
             gi = (gi * SQRT_HALF).reshape(NS - RMIN, J, NC)
+            beams = []
+            for sj in range(J):                              # each direction's spectrum, and its beams' weights
+                th = -0.125 + (sj + 0.5) / (4 * J)
+                sn, cs = (f(v) for v in sincos_turns(th))
+                dhx, dhz = sn * rx + cs * bx, sn * rz + cs * bz
+                vbar = wind * TILT_C * (WIND_DIR[0] * dhx + WIND_DIR[1] * dhz) + RADAR["rain_fall"] * TILT_S
+                sq = rain_shape(vbar, sigma)
+                gr[:, sj, :] *= sq
+                gi[:, sj, :] *= sq
+                ur, ui = (f(v) for v in sincos_turns(0.5 * sn)[::-1])
+                beams.append(beam_weights(ur, ui, 1.0, 0.0, BEAMS))
+            ar, ai = fft(gr, -gi)                            # back to the chirps: z(c) = sum_k x_k e^{+2 pi i c k / N}
+            zr_all, zi_all = ar, -ai
             for rb in range(RMIN, NS):
                 amp = math.sqrt(kr / ((rb * DR) * (rb * DR)))
                 for sj in range(J):
-                    th = -0.125 + (sj + 0.5) / (4 * J)
-                    sn, cs = (f(v) for v in sincos_turns(th))
-                    dhx, dhz = sn * rx + cs * bx, sn * rz + cs * bz
-                    vbar = wind * TILT_C * (WIND_DIR[0] * dhx + WIND_DIR[1] * dhz) + RADAR["rain_fall"] * TILT_S
-                    fs, fc_ = (f(v) for v in sincos_turns(vbar / VSPAN))
-                    rotr, roti = rho * fc_, rho * fs
-                    ur, ui = (f(v) for v in sincos_turns(0.5 * sn)[::-1])
-                    zr, zi = np.empty(NC), np.empty(NC)
-                    zr[0], zi[0] = gr[rb - RMIN, sj, 0], gi[rb - RMIN, sj, 0]
-                    for c in range(1, NC):
-                        a_, b_ = cmul(rotr, roti, zr[c - 1], zi[c - 1])
-                        zr[c] = a_ + inn * gr[rb - RMIN, sj, c]
-                        zi[c] = b_ + inn * gi[rb - RMIN, sj, c]
-                    for bj, (br, bi) in enumerate(beam_weights(ur, ui, 1.0, 0.0, BEAMS)):
+                    zr, zi = zr_all[rb - RMIN, sj], zi_all[rb - RMIN, sj]
+                    for bj, (br, bi) in enumerate(beams[sj]):
                         cr, ci = br * amp, bi * amp
                         tr, ti = cmul(cr, ci, zr, zi)
                         yr[j, bj, :, (rb - 1) % NS] += tr * -8.0
@@ -1528,3 +1537,82 @@ def track_study(progress=print, workers=None) -> dict:
     out["bootstrap"]["radar_fa-radar"] = bootstrap(res, "radar_fa", "radar")
     out["seconds"] = time.time() - t0
     return out
+
+
+def _breakdown_task(i):
+    from . import tracking as TK
+    theme, tw, m, seed = _STUDY[i]
+    rl, _ = radar_detections(tw, m, seed)
+    trk = TK.Tracker(**_BD_SETTINGS[0])
+    votes, born = {}, {}
+    dup_looks, dup_dets, looks_with_vehicle = 0, [], 0
+    for n, tl, dets, srcs in rl:
+        tx, tz = tw.xz[n]
+        before = set(trk.confirmed_ids)
+        got = trk.look(n, tl, [TK.measure(tx, tz, r, b, *_BD_SETTINGS[1]) for r, b in dets], tx, tz)
+        for tid, v in zip(got, srcs):
+            vt = votes.setdefault(tid, {})
+            vt[v] = vt.get(v, 0) + 1
+        mine = [v for v in srcs if v >= 0]
+        if mine:
+            looks_with_vehicle += 1
+        if len(mine) != len(set(mine)):
+            dup_looks += 1
+            for v in set(mine):
+                ds = [d for d, s in zip(dets, srcs) if s == v]
+                if len(ds) > 1:
+                    dup_dets.append((min(d[0] for d in ds), max(d[0] for d in ds) - min(d[0] for d in ds)))
+        for tid in set(trk.confirmed_ids) - before:
+            k = next(q for q in trk.tracks if q["id"] == tid)
+            near = math.inf
+            for mv in m:
+                w = TK.where(mv, tl, parked=True)
+                xy = (w[0], w[1]) if w is not None else (float(mv["nodes"][0][2]), float(mv["nodes"][0][1]))
+                near = min(near, math.hypot(k["x"][0] - xy[0], k["x"][1] - xy[1]))
+            born[tid] = (math.hypot(k["x"][0] - tx, k["x"][1] - tz), near)
+    out = []
+    for tid, (dt, dv) in born.items():
+        vt = votes[tid]
+        owner = max(sorted(vt), key=vt.get)
+        if owner >= 0:
+            continue
+        noise = vt.get(-1, 0)
+        total = sum(vt.values())
+        kind = "noise only" if noise == total else "mixed"
+        out.append((kind, dt, dv, noise, total))
+    return out, dup_looks, len(rl), looks_with_vehicle, dup_dets
+
+
+_BD_SETTINGS: list = []
+
+
+def false_track_breakdown(sr: float, sb: float, workers=None) -> dict:
+    """What built the radar's false tracks on the test missions (the tracker told the radar's errors and its false
+    alarms' density): their detections (all noise, or noise and a vehicle's), where they were confirmed (distance
+    from the tower, from the nearest vehicle), and how often one vehicle gave two detections in one look."""
+    import json
+    import multiprocessing as mp
+    import os
+    from pathlib import Path
+    from . import tracking as TK
+    card = json.loads((Path(__file__).parent / "assets" / "tracking.card.json").read_text())
+    _BD_SETTINGS[:] = [dict(card["chosen"], **TK.RADAR_FA), (sr, sb)]
+    _STUDY[:] = TK.missions_for("test")
+    for _, tw, _, _ in _STUDY:
+        radar_towers(tw)
+    with mp.get_context("fork").Pool(workers or os.cpu_count()) as pool:
+        res = pool.map(_breakdown_task, range(len(_STUDY)), chunksize=1)
+    tracks = [t for r in res for t in r[0]]
+    bins_t = ((0, 3), (3, 6), (6, 12), (12, 99))
+    bins_v = ((0, 2), (2, 5), (5, 10), (10, 999))
+    dups = [d for r in res for d in r[4]]
+    return dict(false_tracks=len(tracks),
+                by_kind={k: sum(1 for t in tracks if t[0] == k) for k in ("noise only", "mixed")},
+                by_tower={f"{a}-{b} m": sum(1 for t in tracks if a <= t[1] < b) for a, b in bins_t},
+                by_vehicle={f"{a}-{b} m": sum(1 for t in tracks if a <= t[2] < b) for a, b in bins_v},
+                mixed_by_vehicle={f"{a}-{b} m": sum(1 for t in tracks if t[0] == "mixed" and a <= t[2] < b)
+                                  for a, b in bins_v},
+                looks=sum(r[2] for r in res), looks_with_vehicle=sum(r[3] for r in res),
+                looks_two_from_one=sum(r[1] for r in res),
+                two_from_one_range=[float(np.median([d[0] for d in dups])) if dups else None,
+                                    float(np.median([d[1] for d in dups])) if dups else None])
