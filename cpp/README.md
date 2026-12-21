@@ -1,8 +1,8 @@
 # robotnav C++ core
 
 The route-deciding code of the project in C++17: the five planners (BFS, Dijkstra, A\*, Weighted A\*,
-Greedy), the hill-blind shortest route, D\* Lite driving with a limited sensor, and the drone's air route
-with the watchtowers' lines of sight. It gives the same answers as the Python reference to the last bit:
+Greedy), the hill-blind shortest route, D\* Lite driving with a limited sensor, the drone's air route
+with the watchtowers' lines of sight, and the towers' simulated radar. It gives the same answers as the Python reference to the last bit:
 the same routes, the same cells searched in the same order, the same frontier peaks and the same times,
 compared with `==`, no tolerance. On the 60 preset trips it runs the planners 68 times faster than
 Python, the D\* Lite drives 27 times and the flights 66 times.
@@ -37,6 +37,7 @@ cpp/build/robotnav explore maps/island.map --preset 20 --sensor 5 --block 40,50
 cpp/build/robotnav fly maps/grassland.map --preset 15
 cpp/build/robotnav paths maps/island.map
 cpp/build/robotnav bench maps/grassland.map maps/desert.map maps/island.map
+cpp/build/robotnav radar-digest maps/island.map
 ```
 
 `maps/` holds the three maps of the live demo, so the tool runs without Python too (`python main.py export`
@@ -58,9 +59,10 @@ From Python, every command that plans can use the C++ core instead (`--engine cp
 | `include/robotnav/fields.hpp`, `src/fields.cpp` | For the learning work: the true drive time from every cell to a goal (Dijkstra backwards, the labels of the data set), A\* guided by a table of estimates, and planning on a table of move times (stage 3: Bruce's learned speeds, and the hidden true ones that score his routes) |
 | `include/robotnav/learned.hpp`, `src/learned.cpp` | The learned estimate: its 16 features, the network read from its file, and A\* guided by it (re-expanding, optionally capped) |
 | `include/robotnav/landmarks.hpp`, `src/landmarks.cpp` | A\* with landmarks (ALT): farthest-point landmarks, their fields, the lower bound and the search |
+| `include/robotnav/radar.hpp`, `src/radar.cpp` | The towers as radars: FMCW echoes, beams, range and Doppler FFTs, the zero-speed canceller, CA-CFAR and peak grouping, clutter and rain, a batch of looks on the thread pool; the same operations in the same order as `robotnav/radar.py`, so the same looks to the last bit (`radar-digest` prints them, against `tests/radar.digest`) |
 | `src/cli.cpp` | The `robotnav` tool |
 | `bindings/module.cpp` | The pybind11 module `robotnav_cpp` (`robotnav/cpp.py` wraps it) |
-| `tests/test_core.cpp` | Unit tests |
+| `tests/test_core.cpp`, `tests/test_radar.cpp` | Unit tests (the radar's: its maths functions and random numbers, false alarms, a known mover, two movers apart, the canceller, the same look from the same key, a batch against single looks, the rain's spread) |
 
 ## How it stays identical
 

@@ -109,12 +109,14 @@ For readers who know the usual names, here is what BRUBUS does under them, and w
 | **Terrain classification** | Three models label Bruce's camera frames by kind of ground. On 720 test frames from maps none of them trained on, the U-Net gets 94.3% of ground pixels right, against 90.6% for classic machine learning and 83.6% for colour alone ([more](#stage-4-bruce-learns-to-see-the-ground)). |
 | **Persistent world model** | A map of the kind of ground in every cell, built up as he drives from the camera's labels and a 5 m range sensor, with a learned guess for ground he has not seen yet. D\* Lite re-plans on it: on 90 test trips held out from all tuning, his drives end 3.2% over the quickest route with the U-Net, against 8.9% with no camera ([more](#stage-4h-filling-in-the-ground-he-hasnt-seen)). |
 | **Multi-target tracking** | The four watchtowers report noisy range-and-bearing detections with no names on them, plus false alarms. A tracker turns them into tracks: a Kalman filter per track, gating, global nearest neighbour assignment (the Hungarian method) and a likelihood-ratio score to confirm a track. Its settings were chosen on validation missions and it was scored once on 90 held-out ones with GOSPA: at the console's false-alarm rate it scores 3.3 m against 6.6 m for the first tracker's rules, with 0.2 false tracks a minute against 7 ([more](#tracks-without-names)). |
+| **Radar signal processing** | Behind the console's Radar switch, each tower is a simulated 24 GHz FMCW radar: echoes sample by sample, range and Doppler FFTs, a zero-speed canceller for the ground and trees, beams across the receivers, cell-averaging CFAR and peak grouping, rain as volume clutter in a storm. Validated by Monte Carlo (0.105 false alarms a look against 0.1 designed, detection within 0.05 of the formula at every range, a 3.1 dB CFAR loss that the exact theory predicts), and run in the page through WebAssembly, the same to the last bit as the Python and the C++ ([more](#towers-as-radars)). |
 | **Vehicle dynamics and flight control** | A motion layer under the planners: Bruce's suspension (ten road wheels on springs and dampers, one-sided contact, bump stops, load transfer) and his tracks' speeds and slip on each kind of ground; each drone a tiltrotor (two rotors on tilting nacelles, wing lift, drag, rotor lag, ground effect) flown by an autopilot with a disturbance observer that is never told the wind, through Dryden turbulence. It is tested against the physics: sag, slopes, hover, steady wind, the turbulence's statistics, every preset route and air route ([more](#how-bruce-and-the-drones-move)). |
 | **Operator interface** | The console: task a ground vehicle and three drones, compare three plans by time and by the risk of being detected, approve one, and follow it on a timeline, an event log and an after-action report ([more](#the-operator-console)). |
 
 What these names do not mean here: it is a simulation on generated maps, with no real vehicle, sensor feed or deployment.
 The world model is a grid over the height map, not a full 3D scene, and the towers' detections and false alarms come
-from a simple model (one look a second, false alarms spread evenly over a tower's reach), not from recorded sensor data.
+from a simple model (one look a second, false alarms spread evenly over a tower's reach) or, behind the console's
+switch, from a simulated radar, not from recorded sensor data.
 
 ## Show it to someone
 
@@ -265,7 +267,11 @@ Run these from the same terminal, with the virtual environment active.
 | `python main.py vision choose` | The validation runs each way of seeing's drive settings were chosen from: stage 4's 41, stage 4c's 23 and its oracle, stage 4d's 18, stage 4e's 13, stage 4f's 12, stage 4g's 22 and stage 4h's 17, then their finals on all 90 validation trips (about seven hours on two cores) |
 | `python main.py vision eval` | How well each one labels the test frames, then 90 test trips driven every way of seeing (about 25 minutes on two cores; `--sensor-only`, `--ahead`, `--narrow`, `--shares` and `--spread` drive stage 4's, 4c's, 4d's, 4e's and 4g's settings) |
 | `python main.py tracking show` | The [towers' tracker](#tracks-without-names) on the test missions: GOSPA, false tracks a minute and detections given to the right track, for the chosen tracker and the ones it was compared with (`tracking test` scores them again, in about a minute; `tracking choose` runs the whole choice again, about 8 minutes on two cores) |
-| `python -m pytest -q` | Run the 439 tests (59 of them hold the C++ core against Python; skipped until it's built) |
+| `python main.py radar validate` | The [towers' radar](#towers-as-radars) by Monte Carlo: false alarms, detection against range in each weather, CFAR loss, accuracy, resolution, the zero-speed notch, clutter and rain; writes its card and `docs/radar-validation.png` (about 70 seconds with the C++ core) |
+| `python main.py radar show` | One look's range-Doppler map in Calm and in Storm (`docs/radar-map.png`) |
+| `python main.py radar track` | The tracker on the radar's detections against the formula's, on the validation and then the test missions, with paired bootstrap intervals (about 5 minutes with the C++ core) |
+| `python main.py radar bench` | How long a radar look takes in the Python reference and the C++ core, on one core and on all |
+| `python -m pytest -q` | Run the 458 tests (61 of them need the C++ core; skipped until it's built) |
 | `python main.py demo`, `python main.py benchmark` | The original 2D grid version |
 
 `python main.py course` writes the viewer twice: `output/course_3d.html` to open yourself, and
@@ -640,6 +646,166 @@ tracker, run under Node (`tools/track_check.js`) on the same looks with false al
 detection to the same track as Python and the same confirmed tracks, to the last bit, in four variants.
 The card's chosen settings are the ones the page uses, and they beat the first tracker's rules on the
 test missions at every rate with false alarms. `python main.py tracking show` prints the test table.
+
+## Towers as radars
+
+![The operator console on the island, paused four seconds into the demo, with the tower TWR-1 selected: its radar panel shows the range-Doppler map of the tower's last look with one CFAR detection circled at 7.5 m and +3.8 m/s, the top-down display with the detection south of the tower, and the read-outs (noise floor 0.0 dB, 1 detection, 0 false, 2.3 ms a look); the log reads "detected UAV-02 at 8 m, 3.8 m/s away (radar, 16 dB over the noise)"](docs/console-radar.png)
+
+The formula above says how often a tower detects. Behind the console's **Formula / Radar** switch, each
+tower is instead a simulated radar, and every look is worked out from the echoes up: the movers and the
+map's trees, rocks and ground reflect, receiver noise and, in Storm, rain are added sample by sample,
+and the radar's own processing decides what it detected. The detections, false alarms included, go to
+the same tracker. The formula stays the default; to see the radar, open the island's demo,
+[in Calm](https://henrykim-cs.github.io/brubus/#island/ops/demo/radar) or
+[in Storm](https://henrykim-cs.github.io/brubus/#island/ops/demo/radar/storm) (the island's demo is the
+one where the vehicles cross the towers' view), click a tower in the entity list to open its radar
+panel, and set **10×**. The link word `radar` keeps the switch in the address.
+
+**The chain** (`robotnav/radar.py` is the reference; `cpp/src/radar.cpp` the same in C++):
+
+1. **Echoes.** Four panels of 90° cover the full circle, each with one transmitter and eight receivers (four across,
+   two high), tilted 20° down. A look is 128 chirps of 32 samples. A mover adds a complex exponential whose step
+   from sample to sample is set by its range, from chirp to chirp by its radial speed, and across the receivers by
+   its direction; its power falls as 1/R⁴, with one Swerling 1 draw a look. The map's trees, rocks and ground add echoes at
+   zero speed (884 scattering points round the study's tower). Noise is complex Gaussian.
+2. **Beams.** The receivers are combined into four beams per panel (an FFT across the four columns).
+3. **Processing.** A Hann window and the range FFT; a **zero-speed canceller** (the mean over the chirps is
+   removed, which takes static echoes out exactly); a Hann window and the Doppler FFT; **cell-averaging CFAR**
+   along the speed axis, with 2 guard and 8 training cells on each side; peak grouping (a detection is the
+   strongest of its eight neighbours); then interpolated range and speed, the bearing from the phases across the
+   columns and the height from the phase between the rows.
+
+| Parameter | Value |
+|---|---|
+| Carrier, sweep | 24.125 GHz, 200 MHz: range bins of 0.75 m, 32 of them to 24 m |
+| Chirps | 128, 200 µs apart (25.6 ms a look): speed bins of 0.243 m/s, unambiguous to ±15.5 m/s |
+| Panels | 4 × 90°, 2 × 4 receivers each, tilted 20° down, the eye 6 m up |
+| CFAR | Cell-averaging along speed, 2 guard and 8 training cells each side, 2.7 × 10⁻⁶ a cell: about 0.1 false alarms a look |
+| Signal | Every mover 0.1 m², Swerling 1; SNR set so a look detects half the time at 10 m, as the formula does |
+| Clutter | Trees 1 m², rocks 0.5 m², ground σ⁰ = 0.03 sin(grazing), water 0.001 |
+| Rain (Storm) | 25 mm/h, Marshall–Palmer (Z = 200 R¹·⁶), 7 m/s fall speed, a Gaussian spread of speeds around the wind's radial part |
+
+![Left: detection against range, one look: the simulated radar at random geometry in Calm (amber) and Storm (red) beside sensing.py's formula (dotted green), the simulated mover on a bin and a beam's axis (blue dots) on the CA-CFAR theory curve (blue), and the known-noise curve (grey dashes). Right: detection against radial speed at 8 m, near zero below 0.1 m/s and 0.62 at the minimum detectable speed of 0.15 m/s](docs/radar-validation.png)
+
+**Validated by Monte Carlo** (`python main.py radar validate`, 8,000 looks or more for every figure, about
+70 seconds with the C++ core; every figure is in `robotnav/assets/radar.card.json`):
+
+- **False alarms.** 32,000 looks of noise alone: 0.105 a look (95%: 0.102–0.109), or 2.87 × 10⁻⁶ a cell against
+  2.95 × 10⁻⁶ predicted. In Storm, 0.102 a look (0.095–0.109): the CFAR follows the rain.
+- **Detection against range**, mover and geometry at random, against the formula's chance per look:
+
+  | Range | 5 m | 8 m | 10 m | 12 m | 16 m |
+  |---|---|---|---|---|---|
+  | Formula (`sensing.py`) | 0.954 | 0.743 | 0.500 | 0.265 | 0.041 |
+  | Radar, Calm (and Breeze and Windy) | 0.951 | 0.746 | 0.510 | 0.314 | 0.040 |
+  | Radar, Storm | 0.924 | 0.701 | 0.460 | 0.284 | 0.035 |
+
+  The radar is within 0.05 of the formula at every range, not on its curve: at 12 m it detects 0.31 against
+  0.265, well outside the noise at 8,000 looks (the curves' shapes differ, since the radar's SNR varies with
+  where a mover falls on the beams and bins). Breeze and Windy are the same looks as Calm: only rain changes
+  what the radar sees. In Storm the rain raises the floor the CFAR measures, and detection drops by up to 0.05.
+- **CFAR loss.** A mover on a bin and a beam's axis follows the CA-CFAR theory (blue). The loss against known
+  noise is 3.09 dB simulated and 3.07 dB from the exact theory. The textbook figure, for 16 independent
+  training cells, is 1.84 dB: the Hann window makes neighbouring speed bins correlated, so the 16 cells act like
+  9.9 independent ones.
+- **Accuracy** (7,487 detections of 8,000 at 5 m, median 25 dB): range 0.05 m RMS, bearing 0.022 rad (1.3°),
+  height angle 0.031 rad, speed 0.027 m/s or better 95% of the time (a few detections in a neighbouring bin
+  lift the RMS to 0.25 m/s). On the tracker's missions, where detections are weaker and further, the errors are
+  0.29 m and 0.046 rad, against the formula's 1.5 m and 0.087 rad (5°); the tracker in radar mode uses them.
+- **Resolution.** Two movers one range bin apart are both detected 11% of the time, two bins 38%, three bins
+  91%. In speed: two bins 29%, twelve bins 97%, but three to six bins under 1%. That is the CA-CFAR's
+  **target masking**: a mover in the other's training cells (3 to 10 bins off) raises its threshold.
+- **The zero-speed notch** (right). The canceller removes the ground and trees: with it, 0.103 false alarms a
+  look with all 884 clutter echoes in (the noise's own rate); without it, 21.6. It takes slow movers too: the
+  **minimum detectable speed** is 0.15 m/s (detection 0.62 at 8 m, against 0.76–0.82 from 0.2 m/s up), and a
+  drone hovering, or crossing a tower's beam square on, isn't seen. The unambiguous speed is ±15.5 m/s and the
+  first blind speed above zero is 31.1 m/s; the drones cruise at 5 m/s.
+- **Rain.** Its spread of speeds is worked out from the beam's width across the wind (1.38 m/s), the drops' fall
+  through the tilted beam (2.67 m/s), the wind's shear (0.65) and gusts (0.66): 3.14 m/s in all, which gives 0.104
+  false alarms a look over 16,000 looks, as without rain.
+
+![One look of one panel, in Calm and in Storm: the range-Doppler maps, power over the noise in dB, with the CFAR detections circled and the three movers' true places crossed; the zero-speed notch is marked, and in Storm rain fills the near ranges at positive speeds, where one mover at 9 m is lost](docs/radar-map.png)
+
+**The tracker on radar detections** (`python main.py radar track`, about 5 minutes with the C++ core). The same
+tracker on the same 90 test missions as [above](#tracks-without-names), each sensor's detections in turn. Sensors
+are compared on GOSPA against where the vehicles really are; the oracle column scores each sensor against an
+oracle built from its own detections, so it compares trackers on the same detections and not sensors:
+
+| Towers' sensor, tracker | GOSPA against the vehicles | Against its oracle | False tracks a minute | Detections on the right track |
+|---|---|---|---|---|
+| The formula (the console's default) | 9.13 m | 3.29 m | 0.20 | 80% |
+| Radar, with the formula's errors in the tracker | 9.09 m | 3.11 m | 0.56 | 81% |
+| Radar, with its measured errors | 9.14 m | 3.17 m | 0.66 | 87% |
+| **Radar, with its errors and the false-alarm density** (the console's radar mode) | **9.15 m** | 3.18 m | **0.46** | **87%** |
+| Radar in Storm, its errors | 9.22 m | 3.01 m | 0.50 | 85% |
+| **Radar in Storm, with the density** | **9.23 m** | 3.02 m | **0.38** | **85%** |
+
+- **Level with the formula.** Against the vehicles, the console's radar mode scores 9.15 m against the formula's
+  9.13 m; the paired bootstrap's 95% interval for the difference is −0.02 to +0.07 m, so it is a draw. The
+  radar's sharper detections put 87% of them on the right track, against 80%. GOSPA here is mostly the vehicles
+  in a tower's view but too far off to be detected, which no tracker can help.
+- **The false-alarm density came after the first scoring.** The first test run showed the radar making three
+  times the formula's false tracks (0.66 a minute against 0.20). Its false alarms fall evenly in range, one
+  chance per range bin, not evenly over the area as the tracker assumed, so per square metre they crowd in near
+  the tower. The opt-in setting (`fa_span` 23.2 m, the span the radar's false alarms are measured to cover, and
+  `fa_near` 1.5 m) tells the tracker's score that density. It was checked on the validation missions (0.67 false
+  tracks a minute down to 0.39) before it went back to the test ones, but the test missions had already shown
+  the problem, so its row is not as clean a hold-out as the others. It costs 0.007–0.028 m of GOSPA against the
+  vehicles and saves 0.13–0.28 false tracks a minute (paired bootstrap, 95%); it stays on whenever the tracker
+  runs on radar detections.
+- **What builds the false tracks that are left.** Of the 59 on the test missions, 24 are false alarms alone and
+  35 mix false alarms with a vehicle's detections; 27 of those are within 2 m of a vehicle, a vehicle's track
+  split in two by a false alarm beside it. No look gave two detections from one vehicle (0 of 3,025 looks that
+  detected one), so the splits are the tracker's, not double detections.
+- **Storm.** Rescored after the rain was changed to a Gaussian spectrum. Against the vehicles Storm is worse
+  than Calm by 0.05 to 0.12 m (95%), which is real: the rain costs detections. It looks better in the oracle
+  column only because Storm's oracle, built from fewer detections, holds fewer tracks and is an easier target.
+
+**Speed** (`python main.py radar bench`, on an Apple M3 Pro). A look of one tower, all four panels: the NumPy
+reference takes 7.2 ms; the C++ core 0.70 ms in Calm and 1.13 ms in Storm on one core (the Gaussian draws are
+most of it), or 8,000 and 5,150 looks a second on 11 cores; the WebAssembly build 1.5 and 2.3 ms under Node,
+with the maps kept, and about 2.4 and 3.3 ms in the console's worker in Chromium. Four towers look once a second
+each, so at 10× the console asks for 40 looks a second. On a slow machine the worker can fall behind; then the
+mission waits for it (the status reads **Radar…**). No look is ever dropped, skipped or taken out of order, so a
+slow computer gets the same radar, more slowly.
+
+**In the page.** `robotnav/radar.js` runs the C++ core's WebAssembly build in a Web Worker: each look's movers,
+where they are and how fast they go at the look's time, go out with a key from the mission's seed, and the
+detections come back in turn to the tracker. If the worker fails, the looks still out run on the page's own
+thread; without WebAssembly the switch stays on the formula. The planners still plan on the formula's hazard.
+
+**Same everywhere.** Every sin, cos, log, exp and atan in the radar is built from + − × ÷ and √, which IEEE 754
+rounds the same on every machine, and the random numbers come from SplitMix64 keyed by look. So the Python
+reference, the C++ core and its WebAssembly build give the same echoes, maps and detections to the last bit:
+`cpp/tests/radar.digest` holds 48 looks (four from each tower of the three maps, two of them in Storm), and all
+three reproduce it byte for byte.
+
+**What it doesn't do yet, or claim:**
+
+- **Rain with a narrow spread of speeds.** The computed spread (3.14 m/s) gives the noise's own false-alarm
+  rate, but at 1 m/s the rain piles into a few speed bins and the radar makes 0.46 false alarms a look (0.98 at
+  0.85 m/s). That is cell-averaging CFAR's known weakness at the edges of clutter: the cells at a clutter band's
+  edge get their threshold from training cells that are half noise. A clutter map (each cell's background learned
+  over many looks) or an ordered-statistic CFAR (the threshold from a ranked training cell, not the mean) are the
+  usual fixes; the ordered-statistic one would also ease the target masking above.
+- **It isn't a real radar's model.** The parameters are those of a plausible 24 GHz sensor, and the SNR is set to
+  match the formula at 10 m, not worked out from a real radar's link budget; nothing is checked against recorded
+  data.
+- **Simple targets and clutter.** Every mover is a point of 0.1 m² with no rotor or track micro-Doppler; there is
+  no multipath, ground bounce or interference; trees don't sway, so the canceller takes their echoes out exactly;
+  the rain fills two sectors per panel and its attenuation, which is negligible over 24 m, is left out.
+- **The detection is only the radar's.** The planners' risk and the trials still use the formula's hazard, and
+  the line of sight past hills and trees is the towers' existing one.
+
+**What's checked** (`tests/test_radar.py`, 17 tests, and the `radar` and `radar_golden` ctest cases). Noise alone
+gives false alarms within their interval; detection against range within its intervals of the CFAR theory; a
+mover at a known range, speed and bearing found within half a bin; two movers resolved; the zero-speed clutter
+taken out and the blind speed where it should be; the same seed giving the same detections; the C++ core against
+the NumPy reference and its WebAssembly build against the native one, to the last bit; the tracker running on
+radar detections; the card made with the radar that runs, and the settings the page reads from it; the page's markup for the switch, the panel and
+the link word; and the page's radar under Node (`tools/radar_check.js`) with a worker made slow on purpose,
+whose answers come back late and out of order: every look comes back once, in the order asked, with the mission's
+clock held meanwhile, and with the same detections as a worker that answers at once.
 
 ## Learning from the planner
 
@@ -1810,7 +1976,8 @@ real one. The attitude is a model of a closed attitude loop, not a simulation of
 moment a tiltrotor takes from its rotors' cyclic isn't modelled. It stays in helicopter mode (the nacelles reach
 60°), as these slow routes need; the conversion to wing-borne flight isn't modelled. The power uses the hover form of
 momentum theory, so it ignores the lift a rotor gains in forward flight. It is
-display-only, so the planners' numbers are unchanged, and the weather doesn't affect sensing or planning yet.
+display-only, so the planners' numbers are unchanged. The weather doesn't affect planning yet, and it affects sensing
+only through the radar's rain, behind the console's switch ([Towers as radars](#towers-as-radars)).
 
 ## The maps
 
@@ -2005,7 +2172,8 @@ row for row.
 ## The C++ core
 
 The code that decides the routes is also written in C++17 (`cpp/`): the five planners, the shortest
-route, D\* Lite with the limited sensor, and the air route with the towers' lines of sight. It has a
+route, D\* Lite with the limited sensor, the air route with the towers' lines of sight, and the towers'
+[radar](#towers-as-radars). It has a
 command-line tool that prints the same tables as `main.py`, unit tests, and a pybind11 module that
 lets Python run it (`--engine cpp`) and check it. Python still makes the maps, since NumPy and SciPy
 generate the terrain and pick the preset trips, and hands them over directly or as a map file.
@@ -2103,7 +2271,7 @@ met, detected, tracked, seconds).
 ### The same core in the browser: WebAssembly
 
 `tools/build_wasm.sh` compiles the same sources to WebAssembly with wasi-sdk (no threads, no
-exceptions, still `-ffp-contract=off`): `robotnav/assets/robotnav_core.wasm`, 121 KB, carried inside
+exceptions, still `-ffp-contract=off`): `robotnav/assets/robotnav_core.wasm`, 162 KB, carried inside
 the page. `node cpp/wasm/test.mjs` loads the three map files into it and compares its digest with
 `cpp/tests/golden.digest`: every result on every preset trip is the same **byte for byte** as the
 native builds, so the routes agree across x86-64, ARM64 and WebAssembly. CI runs that test on the
@@ -2171,6 +2339,9 @@ vehicles and the effects, with the planners working on a local grid cut from the
 | `robotnav/airspace.py` | The air route: flight levels, watchtowers and their lines of sight, the stealth and direct flights |
 | `robotnav/sensing.py` | How the towers detect, for the operator console: the chance per look against range (Swerling 1), hazard and route risk, the first tracker's extended Kalman filter, Wilson's interval; the page takes its constants from here |
 | `robotnav/tracking.py` | The towers' tracker: converted-measurement Kalman filters, gating, global nearest neighbour assignment, confirming by count or by score; the missions, false alarms, oracle and GOSPA it is scored with, and the screen that chose its settings |
+| `robotnav/radar.py` | The towers as radars: the FMCW echoes, the beams, the range and Doppler processing, CA-CFAR and peak grouping, ground, tree and rain clutter, the maths built from + − × ÷ and √, SplitMix64, the Monte Carlo study and the tracker study on radar detections, and the settings the page reads |
+| `robotnav/radar.js` | The page's radar: runs the C++ core's WebAssembly build in a Web Worker, keys each look from the mission's seed, hands the looks back in the order asked; `tools/radar_check.js` runs it under Node with a worker made slow on purpose |
+| `robotnav/assets/radar.card.json` | The radar's card: the Monte Carlo study's figures and the tracker study on radar detections |
 | `robotnav/tracker.js` | The tracker's port, inlined in the page for the console; `tools/track_check.js` runs it under Node for the tests |
 | `robotnav/dynamics.js` | How Bruce and the drones move (display only): Bruce's suspension, tracks and soils, the tiltrotor and its autopilot, take-off and landing, the wind (shear and Dryden turbulence); plain numbers, no three.js, inlined in the page |
 | `tools/dynamics_check.js` | Runs `dynamics.js` under Node on cases from `tests/test_dynamics.py`: the physics checks, every preset route and air route, the wind's statistics, the same states at any frame rate |
@@ -2179,7 +2350,7 @@ vehicles and the effects, with the planners working on a local grid cut from the
 | `tools/shark_logo.py` | Prepares the badge (`robotnav/assets/logo.webp`) from the logo's artwork: clears its black ground so the backdrop shows around it, and saves a 900 px WebP |
 | `robotnav/viewer3d.html` | Three.js viewer: maps, sky, water, contour lines, palms and trees, planners, D\* Lite and the air route in the browser, watching the search, the sensor drive, the drone and its watchtowers, the operator console (entities, tasking, timeline, report, command bar), the AI mode (Bruce's network and the hidden world, ported from Python digit for digit), the camera mode (his camera, a model's labels and his map as he drives), MIL-STD-2525 symbols and callsign tags, preset paths, picking, drawing, drone camera and its compass and altitude read-outs, the tank, the tour, links to a view, the frame-rate benchmark |
 | `robotnav/eyes.js` | The camera mode's engine (stage 4b), inlined in the page and run in a Web Worker: the camera, the three models, the map built from what he sees, and D\* Lite, ported from Python; `tools/eyes_check.js` runs it under Node for the tests |
-| `cpp/` | The C++ core: planners, D\* Lite, the air route, the detection field and Monte Carlo trials on a thread pool, map files, the `robotnav` tool, unit tests, the pybind11 module and the WebAssembly build (`cpp/wasm/`, `tools/build_wasm.sh`) ([cpp/README.md](cpp/README.md)) |
+| `cpp/` | The C++ core: planners, D\* Lite, the air route, the detection field and Monte Carlo trials on a thread pool, the towers' radar (`cpp/src/radar.cpp`), map files, the `robotnav` tool, unit tests, the pybind11 module and the WebAssembly build (`cpp/wasm/`, `tools/build_wasm.sh`) ([cpp/README.md](cpp/README.md)) |
 | `robotnav/learn/` | The learning work: the labels (true time to the goal, A\* with a table of estimates, re-expanding A\*), the data set, the baseline, the network's features and inference (`features.py`, `model.py`), training with PyTorch (`train.py`), the benchmark (`evaluate.py`), stage 3's learned terrain speeds (`speeds.py`: the hidden true world, the driving logs, the network and the study), and stage 4's seeing (`camera.py`: the camera and its exact labels; `vision.py`: the frames, the colour and classic baselines, the U-Net and its NumPy inference, the map built from what he sees, the drives and the study; `rng.py`: NumPy's random numbers written out, which the page's camera noise follows; `heights.py`: stage 4g's guess for the ground he hasn't seen, from the heights round each cell; `fill.py`: stage 4h's network that fills it in from his whole map so far, its partial maps and fresh training maps) |
 | `robotnav/landmarks.py` | A\* with landmarks (ALT): the landmarks, their fields, the lower bound and the search |
 | `robotnav/assets/heuristic.txt`, `speeds*.txt`, `vision.npz`, `heights.npz`, `fill.npz` | The trained networks, with model cards: the A\* estimate, and Bruce's learned speeds (plain text, exact doubles; stage 3c's after 10, 30, 100 and 300 trips, and stage 3's for comparison), stage 4's three ways of labelling a pixel (the network's weights as 32-bit floats, with the frame they are checked on), stage 4g's three guesses from the heights and stage 4h's three fill-in networks (32-bit weights); `normal-tables.json` is NumPy's ziggurat tables, for the page's camera noise |
@@ -2191,7 +2362,7 @@ vehicles and the effects, with the planners working on a local grid cut from the
 | `docs/` | The live demo served by GitHub Pages (`index.html`, built by `python main.py course`), its preview image, and the README's pictures |
 | `robotnav/terrain_bench.py` | Sweeps hill height, slope limit and obstacle density |
 | `robotnav/grid.py`, `visualize.py`, `benchmark.py` | Original 2D grid world, plots and benchmark |
-| `tests/` | 439 checks: the motion layer (Bruce's sag, settling, slopes and track speeds, his wheels on every preset route, a drone's hover and steady wind, every air route in every weather, Dryden's statistics, the same states at 30 and 144 fps, and nothing measured changed), the towers' tracker (assignment, confirming and dropping, GOSPA, repeatable missions, the page's port bit for bit, the card), stage 4's camera (rays against a fine march, labels against the map, a flat field against geometry) and seeing (the frames reproducible, what a pixel can be, the belief and the fields it spreads to, drives that get there, the committed network to the last bit), stage 4c's obstacles from the camera (where they meet the ground, a mark's price, drives that see them coming), stage 4d's turning camera (where it can look, each rule's headings), stage 4e's wider lens (the 90° frame its middle, byte for byte; drives that see more), stage 4f's value rule (the routes nearly as quick as his, against two plain searches, cell for cell), stage 4g's guess from the heights (the features on known shapes, the committed networks' guesses, a belief with a guess for every cell, drives with each prior), stage 4h's fill-in network (its convolutions' order to the last bit, PyTorch's network, partial maps like a drive's, fresh maps never from validation or test, the committed networks, a belief filled in near what he knows, drives with it), the page's camera mode against Python under Node (frames byte for byte, the network to the last bit, drives step for step, camera obstacles, every turning rule, the value rule's band cell for cell, wider lenses, the heights' guesses and the fill-in network's probabilities bit for bit too), the tour's camera stop, and NumPy's random numbers step by step, Bruce's learned speeds (the move tables against the planners, the true world, exploring, choosing the network's size, the committed networks' accuracy and routes, and the copies the viewer carries, weight for weight), landmarks (never too high, consistent, the quickest route), the network (its file, its accuracy on fresh maps, the capped search's promise), the learning data's exact labels and split by map, optimality on every map, the shortest route, all 20 presets per map, the desert's oases, grade limit, water, route rules, D\* Lite (legal routes, optimal repairs, roadblocks), the air route (towers, lines of sight, hiding behind a ridge), the C++ core against Python, map rebuilds, the command line, the page head and link previews, the survey's assignment against every pairing, the console look (fonts, map symbols, tags, read-outs), the intro's flag and logo |
+| `tests/` | 458 checks: the towers' radar (false alarms and detection within their intervals, a mover found within half a bin, two resolved, clutter cancelled, the blind speed, the same looks from the same seed, the C++ core and its WebAssembly build to the last bit, the tracker on its detections, the card, the page's switch and panel, a slow worker that loses no look, the card), the motion layer (Bruce's sag, settling, slopes and track speeds, his wheels on every preset route, a drone's hover and steady wind, every air route in every weather, Dryden's statistics, the same states at 30 and 144 fps, and nothing measured changed), the towers' tracker (assignment, confirming and dropping, GOSPA, repeatable missions, the page's port bit for bit, the card), stage 4's camera (rays against a fine march, labels against the map, a flat field against geometry) and seeing (the frames reproducible, what a pixel can be, the belief and the fields it spreads to, drives that get there, the committed network to the last bit), stage 4c's obstacles from the camera (where they meet the ground, a mark's price, drives that see them coming), stage 4d's turning camera (where it can look, each rule's headings), stage 4e's wider lens (the 90° frame its middle, byte for byte; drives that see more), stage 4f's value rule (the routes nearly as quick as his, against two plain searches, cell for cell), stage 4g's guess from the heights (the features on known shapes, the committed networks' guesses, a belief with a guess for every cell, drives with each prior), stage 4h's fill-in network (its convolutions' order to the last bit, PyTorch's network, partial maps like a drive's, fresh maps never from validation or test, the committed networks, a belief filled in near what he knows, drives with it), the page's camera mode against Python under Node (frames byte for byte, the network to the last bit, drives step for step, camera obstacles, every turning rule, the value rule's band cell for cell, wider lenses, the heights' guesses and the fill-in network's probabilities bit for bit too), the tour's camera stop, and NumPy's random numbers step by step, Bruce's learned speeds (the move tables against the planners, the true world, exploring, choosing the network's size, the committed networks' accuracy and routes, and the copies the viewer carries, weight for weight), landmarks (never too high, consistent, the quickest route), the network (its file, its accuracy on fresh maps, the capped search's promise), the learning data's exact labels and split by map, optimality on every map, the shortest route, all 20 presets per map, the desert's oases, grade limit, water, route rules, D\* Lite (legal routes, optimal repairs, roadblocks), the air route (towers, lines of sight, hiding behind a ridge), the C++ core against Python, map rebuilds, the command line, the page head and link previews, the survey's assignment against every pairing, the console look (fonts, map symbols, tags, read-outs), the intro's flag and logo |
 
 ## Findings
 
@@ -2267,8 +2438,10 @@ The air route, over each map's 20 preset trips (medians; `python main.py fly` fo
 
 ## Ideas for next steps
 
-- Weather in sensing and planning: rain and haze cutting the towers' range and the camera's view, wind slowing the
-  drones (the weather is display-only for now, so every measured number stays as it was)
+- Weather in planning: the radar sees the storm's rain, but the planners' risk, the camera and the drones still don't
+  (haze cutting the camera's view, wind slowing the drones)
+- An ordered-statistic CFAR or a clutter map for the radar, for rain with a narrow spread of speeds and for two
+  movers a few speed bins apart
 - Wind-aware air routes: plan the flights with the wind's cost and the drone's limits, so a storm's headwind is
   avoided rather than fought
 - Flyable air routes: smooth the voxel route into a trajectory within the drone's tilt and thrust, so it follows the
