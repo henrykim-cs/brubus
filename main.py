@@ -24,6 +24,7 @@
     python main.py route --map desert --preset 19 --landmarks   # add A* guided by 8 landmarks to the race
     python main.py speeds learn         # Bruce learns his terrain speeds from his driving, plain and exploring (PyTorch)
     python main.py speeds eval          # plan with what he learned on maps he never drove, scored in the true world
+    python main.py nav show --map island --preset 20   # flying without GPS: 40 flights of one route, drawn
     python main.py vision build         # stage 4: camera frames from stage 1's maps, every pixel labelled
     python main.py vision check         # checksums, splits, and frames rendered again bit for bit
     python main.py vision train         # two baselines and the network that sees the ground (PyTorch)
@@ -551,6 +552,21 @@ def radar(args) -> None:
                   f"{1 / every:,.0f} looks a second on all {os.cpu_count()} cores")
 
 
+def nav(args) -> None:
+    """Flying without GPS: forty flights of one route, drawn."""
+    import numpy as np
+    from robotnav import nav as NV
+
+    docs = Path(__file__).with_name("docs")
+    runs = NV.plot_tracks(args.map, args.preset, docs / "nav-tracks.png", flights=args.flights)
+    for mode, rs in runs.items():
+        down = np.array([r.error for r in rs if r.end == "landed"])
+        print(f"{NV.MODE_NAMES[mode]:<14} {len(down)} of {len(rs)} land, {np.median(down):.2f} m from the pad (median), "
+              f"{np.percentile(down, 95):.2f} m (95th percentile), {np.mean(down <= 2):.0%} of them within 2 m; "
+              f"{sum(r.end == 'touched' for r in rs)} touch something, {sum(r.end == 'left' for r in rs)} leave the map")
+    print(f"wrote {docs / 'nav-tracks.png'}")
+
+
 def vision(args) -> None:
     """Stage 4: Bruce knows his map's heights but not its ground, and sees the ground with his camera."""
     from robotnav.learn import vision as V
@@ -877,6 +893,13 @@ def main() -> None:
                          "or the speed of a look")
     ra.add_argument("--looks", type=int, default=8000, help="looks a point (validate) or looks timed (bench)")
     ra.set_defaults(func=radar)
+
+    nv = sub.add_parser("nav", help="flying without GPS: finding the way by the shape of the ground")
+    nv.add_argument("action", choices=["show"], help="draw many flights of one route, on the inertial unit alone and with every sensor")
+    nv.add_argument("--map", choices=["grassland", "desert", "island"], default="island")
+    nv.add_argument("--preset", type=int, default=20, help="one of the 20 preset paths")
+    nv.add_argument("--flights", type=int, default=40)
+    nv.set_defaults(func=nav)
 
     eb = sub.add_parser("explore-bench", help="sensor drives on every preset: time lost, D* Lite vs A* from scratch")
     eb.add_argument("--ranges", type=float, nargs="+", default=[5.0, 10.0, 20.0], help="sensor ranges in metres")
