@@ -692,7 +692,7 @@ body.ops-on .hud { display: none; }
       <button class="look-btn" id="look-btn" aria-pressed="false"
               title="Cinematic look: each map's own colours under a natural sky, a low golden sun and a filmic tone curve. Press L.">Cinematic</button>
       <button class="look-btn weather-btn" id="weather-btn" aria-label="Weather: Breeze"
-              title="Weather: Calm, Breeze, Windy or Storm. The drones fly through the wind; Storm brings rain and a low sky. Press W.">Breeze</button>
+              title="Weather: Calm, Breeze, Windy or Storm. The drones fly through the wind; Storm brings rain and a low sky. Press W. (G turns the drones' rotor tip lights off and on.)">Breeze</button>
       <output class="wind-read" id="wind-read" aria-live="off"></output>
     </div>
     <div class="gauges">
@@ -821,6 +821,7 @@ body.ops-on .hud { display: none; }
 <script>/*__TRACKER__*/</script>
 <script id="radar-core">/*__RADAR__*/</script>
 <script>/*__DYNAMICS__*/</script>
+<script>/*__TIPLIGHTS__*/</script>
 <script>
 const SCENE = /*__SCENE__*/null;
 const CORE_B64 = "__CORE_WASM__";   // the C++ core as WebAssembly, in base64 (robotnav/assets/robotnav_core.wasm)
@@ -4207,6 +4208,10 @@ void groundOverlay(inout vec3 col) {
   // A tiltrotor (robotnav/dynamics.js flies it): a slim fuselage with one blue eye in the nose (it faces +z), a straight
   // wing, a V-tail and twin skids, and on each wingtip a nacelle that tilts from straight up toward straight ahead,
   // carrying a 1.2 m rotor whose blade tips trace a faint ring. Matte dark grey, like the rover.
+  // Green lights at the rotors' blade tips (robotnav/tiplights.js): stopped, a dot at each tip; turning, a ring of light
+  // round each rotor with a soft glow, and a green wash on the ground under a drone that flies low. G takes them off
+  // and puts them back. Display only.
+  const tipLights = TIPLIGHTS.make(THREE, scene, { camera, height: () => renderer.domElement.clientHeight || innerHeight });
   function buildAirDrone(callsign = "UAV-01") {
     const g = new THREE.Group(), body = new THREE.Group(), rotors = [], nacelles = [];
     const skin = std("#1c1e21", { roughness: 0.55, metalness: 0.3 }), trim = std("#0b0b0c", { roughness: 0.35, metalness: 0.6 });
@@ -4243,7 +4248,9 @@ void groundOverlay(inout vec3 col) {
     body.traverse(o => { if (o.isMesh && o.material !== eye.material && !rotors.includes(o) && !(o.geometry && o.geometry.type === "TorusGeometry")) o.castShadow = true; });
     g.add(body); g.visible = false; scene.add(g);
     const tag = symbolTag("uav", callsign); tag.sprite.visible = false; scene.add(tag.sprite);
-    return { group: g, body, rotors, nacelles, glow, tag };
+    const model = { group: g, body, rotors, nacelles, glow, tag };
+    tipLights.addDrone(model, DYNAMICS.DRONE.R, DYNAMICS.DRONE.rotors.map(r => r[2]));
+    return model;
   }
   air.drone = buildAirDrone();
 
@@ -4295,6 +4302,10 @@ void groundOverlay(inout vec3 col) {
   addEventListener("keydown", ev => {
     if ((ev.key === "w" || ev.key === "W") && !ev.metaKey && !ev.ctrlKey && !ev.altKey
         && !(ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement || ev.target instanceof HTMLTextAreaElement)) weatherBtn.click();
+  });
+  addEventListener("keydown", ev => {               // G: the drones' rotor tip lights off and on
+    if ((ev.key === "g" || ev.key === "G") && !ev.metaKey && !ev.ctrlKey && !ev.altKey
+        && !(ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement || ev.target instanceof HTMLTextAreaElement)) tipLights.setOn(!tipLights.on);
   });
 
   // Rain: streaks round the camera, each falling at 9 m/s and carried by the wind, so they slant with it. All the
@@ -4380,6 +4391,7 @@ void main() { gl_FragColor = vec4(uCol, uA); }`,
       if (r.userData.tips) r.userData.tips.material.opacity = 0.5 * k;      // the blade tips' ring, brighter the faster they turn
     });
     if (m.nacelles) { m.nacelles[0].rotation.x = S.nacR; m.nacelles[1].rotation.x = S.nacL; }
+    tipLights.pose(m, S.W, R.Whover, groundH(S.p[0], S.p[2]), weather.key);
   }
   const sightMat = new THREE.MeshBasicMaterial({ color: lin("#ff2b1a"), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
   const sockGeo = (() => {                         // a tapering sleeve along +z from its mouth, in five bands
@@ -4574,6 +4586,7 @@ void main() {
       d.group.position.set(x, y, z); d.group.rotation.set(0, Math.atan2(T.x, T.z), 0);
       d.rotors.forEach(r => { r.material.opacity = 0.25; if (r.userData.tips) r.userData.tips.material.opacity = 0; });
       d.nacelles.forEach(nc => { nc.rotation.x = 0; });
+      tipLights.pose(d, null, DYNAMICS.DRONE.Whover, y - DYNAMICS.DRONE.skid, weather.key);
       air.dynOf = null;
     } else {
       const S = air.dyn, fl = airFlight(current), jump = snap || air.dynOf !== current;
