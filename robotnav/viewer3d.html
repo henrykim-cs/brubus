@@ -6770,7 +6770,7 @@ void main() {
     g.fillStyle = "#9a9fa5"; g.font = `${9 * dpr}px ui-monospace, monospace`; g.textAlign = "right";
     for (const m of [0, 8, 16, 24]) g.fillText(`${m}`, pl - 3 * dpr, yOf(m / RDR.dr) + 3 * dpr);
     g.textAlign = "center";
-    for (const v of [-15, -10, -5, 0, 5, 10, 15]) g.fillText(`${v}`, xOf(v / RDR.dv + NC / 2), Hh - 3 * dpr);
+    for (const v of [-15, -10, -5, 0, 5, 10]) g.fillText(`${v}`, xOf(v / RDR.dv + NC / 2), Hh - 3 * dpr);   // (the unit stands where 15 would)
     g.textAlign = "left"; g.fillText("m", 2 * dpr, 10 * dpr); g.textAlign = "right"; g.fillText("m/s", W - 3 * dpr, Hh - 3 * dpr);
     // the top-down display: the tower in the middle, north up, 24 m out; this look's detections
     const P = Math.round(150 * dpr);
@@ -6791,7 +6791,7 @@ void main() {
     // read-outs
     const set = (f, val) => { const el = OE.right.querySelector(`[data-f="${f}"]`); if (el) el.textContent = val; };
     set("rd-look", `${opsUTC(res.t)} ${RD_FACING[pane]}`);
-    set("rd-floor", `${(10 * Math.log10(fl / RDR.noise)).toFixed(1)} dB`);
+    set("rd-floor", `${(Math.round(100 * Math.log10(fl / RDR.noise)) / 10 || 0).toFixed(1)} dB`);   // (|| 0: no "-0.0")
     set("rd-n", `${res.dets.length} (${res.dets.filter((_, j) => res.srcs[j] < 0).length} false)`);
     set("rd-ms", `${(radar.ms.reduce((a, b) => a + b, 0) / Math.max(1, radar.ms.length)).toFixed(1)} ms${radar.worker ? "" : " (this thread)"}`);
     list.innerHTML = res.dets.length ? res.dets.map((d, j) => `<li class="${res.srcs[j] < 0 ? "fa" : ""}"><b>${d.snr.toFixed(1)} dB</b> · ${d.range.toFixed(1)} m · ${d.speed >= 0 ? "+" : ""}${d.speed.toFixed(2)} m/s · ${String(Math.round(headingOf(Math.sin(d.bearing), Math.cos(d.bearing))) % 360).padStart(3, "0")}°</li>`).join("")
