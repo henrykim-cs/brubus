@@ -1920,7 +1920,7 @@ screen spins at its own rotor's speed, its blur and its blade-tip ring brighter 
 In air mode a flight starts on the ground: the rotors spin up, it climbs out of ground effect, flies the route on the
 route's own clock, then descends, flares, settles on its skids at the ground's slope (20° at most) and spins down.
 
-![The tiltrotor in a storm over the island, seen from three-quarters: the wing, both nacelles with their rotor discs and the skids, rolled hard into the wind in the rain (cinematic look)](docs/dynamics-storm.png)
+![The tiltrotor in a storm off the island, seen from the front: the wing, both nacelles with the green rings their rotor tip lights draw, and the skids, rolled hard into the wind in the rain (cinematic look)](docs/dynamics-storm.png)
 
 ### The wind
 
