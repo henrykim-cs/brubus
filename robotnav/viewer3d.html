@@ -4211,7 +4211,8 @@ void groundOverlay(inout vec3 col) {
   // Green lights at the rotors' blade tips (robotnav/tiplights.js): stopped, a dot at each tip; turning, a ring of light
   // round each rotor with a soft glow, and a green wash on the ground under a drone that flies low. G takes them off
   // and puts them back. Display only.
-  const tipLights = TIPLIGHTS.make(THREE, scene, { camera, height: () => renderer.domElement.clientHeight || innerHeight });
+  const tipLights = TIPLIGHTS.make(THREE, scene, { camera, height: () => renderer.domElement.clientHeight || innerHeight,
+    ground: groundH, half: () => [(C - 1) / 2, (R - 1) / 2] });
   function buildAirDrone(callsign = "UAV-01") {
     const g = new THREE.Group(), body = new THREE.Group(), rotors = [], nacelles = [];
     const skin = std("#1c1e21", { roughness: 0.55, metalness: 0.3 }), trim = std("#0b0b0c", { roughness: 0.35, metalness: 0.6 });

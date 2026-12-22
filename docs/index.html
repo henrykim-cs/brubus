@@ -3270,7 +3270,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = DYNAMICS;
 // nothing per lit material. Each rotor's lights hang from its nacelle (the rotor disc's parent), so they tilt with
 // the nacelle and lean with the drone.
 //
-//   const tl = TIPLIGHTS.make(THREE, scene, view)   view = { camera, height() }: the camera, and the view's height in pixels
+//   const tl = TIPLIGHTS.make(THREE, scene, view)   view = { camera, height(), ground(x, z), half() }: the camera, the view's
+//                                        height in pixels, the ground's height, and half the map's width and depth (m)
 //   tl.addDrone(model, radius, spins)    model = { group, rotors: [disc], ... }: each disc's parent is its nacelle
 //   tl.pose(model, W, Wref, groundY, weatherKey)   once a frame: W, the rotors' speeds; Wref, the speed of a full ring
 //   tl.setOn(on)                         take the lights off every drone (and the ground), or put them back
@@ -3281,6 +3282,7 @@ const TIPLIGHTS = (() => {
   const CORE = "#E6FFE6", EDGE = "#97CB97", GLOW = "#60FF40";   // the ring's core and edge, and its glow's hue at full brightness
   const SEGS = 40, SIDES = 6, TUBE = 0.005;        // each half of the ring in 40 pieces; the tube 6 sides round, 5 mm thick
   const HALO = 0.1, WASH = 2.2, WASH_TOP = 6;       // the halo's half-width (m); the ground wash's radius, and how high it reaches (m)
+  const LIFT = 0.05, CELLS = 2 * Math.ceil(WASH * 1.3) + 1;   // the wash lies 5 cm over the ground, on this many 1 m cells a side
   const FULL = 0.7;                                 // the ring closes at 70% of the reference speed
   const TIP0 = -0.225;                              // where the blade tips sit on the rotor's disc (the middle of each blade)
   const STORM = 1.6;                                // a storm's spray and dark make the glow stronger
@@ -3336,15 +3338,26 @@ const TIPLIGHTS = (() => {
     g.setIndex(idx);
     return g;
   }
-  function discGeometry(THREE, r) {                 // a flat disc facing +y, for the ground
-    const n = 32, pos = [0, 0, 0], uv = [0.5, 0.5], idx = [];
-    for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2, c = Math.cos(a), s = Math.sin(a); pos.push(r * c, 0, -r * s); uv.push((c + 1) / 2, (s + 1) / 2); }
-    for (let i = 1; i <= n; i++) idx.push(0, i, i + 1);
+  function patchGeometry(THREE) {                   // the ground wash: a patch of 1 m cells, split along the same diagonal as the terrain's
+    const n = CELLS + 1, idx = [];
+    for (let j = 0; j < CELLS; j++) for (let i = 0; i < CELLS; i++) { const a = j * n + i, b = a + n; idx.push(a, b, a + 1, b + 1, a + 1, b); }
     const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
-    g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uv), 2));
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * n * 3), 3));
+    g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(n * n * 2), 2));
     g.setIndex(idx);
     return g;
+  }
+  // Lays the patch on the ground round (x, z). Its corners are the terrain's own grid points (the map runs from -hx to
+  // hx and -hz to hz in steps of 1 m), so it follows every slope and crease and no hill cuts it off; corners past the
+  // map's edge come back to the edge. The glow's texture is r wide round (x, z).
+  function layPatch(g, x, z, r, ground, hx, hz) {
+    const pos = g.attributes.position, uv = g.attributes.uv, x0 = Math.floor(x + hx - r) - hx, z0 = Math.floor(z + hz - r) - hz;
+    for (let j = 0, k = 0; j <= CELLS; j++) for (let i = 0; i <= CELLS; i++, k++) {
+      const vx = Math.max(-hx, Math.min(hx, x0 + i)), vz = Math.max(-hz, Math.min(hz, z0 + j));
+      pos.array[3 * k] = vx; pos.array[3 * k + 1] = ground(vx, vz) + LIFT; pos.array[3 * k + 2] = vz;
+      uv.array[2 * k] = ((vx - x) / r + 1) / 2; uv.array[2 * k + 1] = ((vz - z) / r + 1) / 2;
+    }
+    pos.needsUpdate = uv.needsUpdate = true;
   }
   function canvasTexture(THREE, size, stops) {      // a radial gradient, drawn once (none under Node, where there is no canvas)
     if (typeof document === "undefined") return null;
@@ -3358,7 +3371,9 @@ const TIPLIGHTS = (() => {
   const systems = [];                               // every set made, to look at from the browser's console
   function make(THREE, scene, view) {
     const color = hex => { const c = toLin(hex); return new THREE.Color(c[0], c[1], c[2]); };
-    const glowTex = canvasTexture(THREE, 64, [[0, 1], [0.3, 0.6], [1, 0]]);   // a tip dot, and the ground wash
+    const glowTex = canvasTexture(THREE, 64, [[0, 1], [0.3, 0.6], [1, 0]]);   // a tip dot
+    const washTex = canvasTexture(THREE, 64, [[0, 1], [0.3, 0.6], [0.95, 0]]);   // the ground wash: nothing at its rim, and so nothing past it
+    if (washTex) { washTex.generateMipmaps = false; washTex.minFilter = THREE.LinearFilter; }
     const haloTex = new Map();                      // brightest at the ring, fading to nothing HALO inside and outside it
     const haloTexOf = R => {
       if (!haloTex.has(R)) {
@@ -3372,7 +3387,6 @@ const TIPLIGHTS = (() => {
     const geo = new Map();                          // shared by radius and spin direction
     const ringOf = (R, dir) => { const k = `${R}/${dir}`; if (!geo.has(k)) geo.set(k, ringGeometry(THREE, R, dir)); return geo.get(k); };
     const haloOf = R => { const k = `halo/${R}`; if (!geo.has(k)) geo.set(k, haloGeometry(THREE, R)); return geo.get(k); };
-    const washGeo = discGeometry(THREE, WASH);
     const drones = [];
     const sys = { on: true, drones, CORE, EDGE, GLOW, FULL, WASH_TOP, TUBE, SEGS };
     systems.push(sys);
@@ -3396,7 +3410,7 @@ const TIPLIGHTS = (() => {
         if (disc.userData.tips) disc.userData.tips.visible = !sys.on;   // the faint plain ring the rotor had: back when the lights are off
         return { disc, rig, halo, spin, tube, thin, dots, R, dir, strength: 0, arc: 0 };
       });
-      const wash = new THREE.Mesh(washGeo, glowMat(glowTex));
+      const wash = new THREE.Mesh(patchGeometry(THREE), glowMat(washTex));
       wash.renderOrder = 2; wash.frustumCulled = false; wash.visible = false;
       wash.onBeforeRender = () => {                 // its drone put away between poses: dark now, and not drawn again until posed
         if (!m.group.visible || !m.group.parent) { wash.material.opacity = 0; wash.visible = false; }
@@ -3443,8 +3457,8 @@ const TIPLIGHTS = (() => {
       d.washStrength = ws;
       d.wash.visible = sys.on && m.group.visible && ws > 0.002;
       if (d.wash.visible) {
-        d.wash.position.set(p.x, groundY + 0.05, p.z);
-        d.wash.scale.setScalar(0.8 + 0.5 * clamp01(h / WASH_TOP));
+        const [hx, hz] = view && view.half ? view.half() : [1e4, 1e4];
+        layPatch(d.wash.geometry, p.x, p.z, WASH * (0.8 + 0.5 * clamp01(h / WASH_TOP)), view && view.ground ? view.ground : () => groundY, hx, hz);
         d.wash.material.opacity = Math.min(1, 0.45 * ws * gain);
       }
     };
@@ -6856,7 +6870,8 @@ void groundOverlay(inout vec3 col) {
   // Green lights at the rotors' blade tips (robotnav/tiplights.js): stopped, a dot at each tip; turning, a ring of light
   // round each rotor with a soft glow, and a green wash on the ground under a drone that flies low. G takes them off
   // and puts them back. Display only.
-  const tipLights = TIPLIGHTS.make(THREE, scene, { camera, height: () => renderer.domElement.clientHeight || innerHeight });
+  const tipLights = TIPLIGHTS.make(THREE, scene, { camera, height: () => renderer.domElement.clientHeight || innerHeight,
+    ground: groundH, half: () => [(C - 1) / 2, (R - 1) / 2] });
   function buildAirDrone(callsign = "UAV-01") {
     const g = new THREE.Group(), body = new THREE.Group(), rotors = [], nacelles = [];
     const skin = std("#1c1e21", { roughness: 0.55, metalness: 0.3 }), trim = std("#0b0b0c", { roughness: 0.35, metalness: 0.6 });

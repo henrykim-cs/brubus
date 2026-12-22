@@ -1,6 +1,7 @@
 // The drones' rotor tip lights (robotnav/tiplights.js), run under Node, so tests/test_tiplights.py can hold them to
 // numbers: each ring's axis and radius against its rotor's for several nacelle angles, the ring's strength with the
-// rotors stopped and spinning up, the ground wash against height, and the switch that takes the lights off.
+// rotors stopped and spinning up, the ground wash against height and on a hillside, and the switch that takes the
+// lights off.
 //   node tools/tiplights_check.js cases.json > results.json
 // cases.json: { rotor: { R, spins, hub: [x, y, z], disc: { y, rx } }, cases: [{ kind, ... }] }
 //
@@ -51,6 +52,18 @@ class BufferGeometry {
 class Material { constructor(p) { Object.assign(this, { opacity: 1, transparent: false }, p); } }
 class Mesh extends Object3D { constructor(geometry, material) { super(); this.geometry = geometry; this.material = material; } }
 class Color { constructor(r, g, b) { this.r = r; this.g = g; this.b = b; } }
+// ---------------------------------------------------------------- a rough hillside, as the page's groundH reads a map
+const MAP_R = 24, MAP_C = 20;                      // rows and columns of 1 m cells, heights at their corners
+const hAt = (r, c) => { let v = Math.imul(r * 73856093 ^ c * 19349663, 0x9E3779B1) >>> 0; v = Math.imul(v ^ v >>> 15, 0x85EBCA6B) >>> 0; return 0.35 * c + 0.2 * r + 1.6 * (v / 4294967296); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function groundH(x, z) {
+  const c = clamp(x + (MAP_C - 1) / 2, 0, MAP_C - 1.0001), r = clamp(z + (MAP_R - 1) / 2, 0, MAP_R - 1.0001);
+  const c0 = Math.floor(c), r0 = Math.floor(r), fc = c - c0, fr = r - r0;
+  const a = hAt(r0, c0), d = hAt(r0, c0 + 1), b = hAt(r0 + 1, c0), cc = hAt(r0 + 1, c0 + 1);
+  return fc + fr <= 1 ? a + (d - a) * fc + (b - a) * fr : cc + (b - cc) * (1 - fc) + (d - cc) * (1 - fr);
+}
+const HILL = { height: () => 800, ground: groundH, half: () => [(MAP_C - 1) / 2, (MAP_R - 1) / 2] };
+
 const THREE = {
   Group: class extends Object3D {}, Mesh, LineSegments: class extends Mesh {}, Points: class extends Mesh {},
   BufferGeometry, BufferAttribute, Color, MeshBasicMaterial: Material, LineBasicMaterial: Material, PointsMaterial: Material,
@@ -100,7 +113,7 @@ function ringInWorld(r) {                          // the ring as drawn: its cen
 }
 
 const results = spec.cases.map(cs => {
-  const scene = new THREE.Group(), tl = TIPLIGHTS.make(THREE, scene, null), m = drone(tl, scene);
+  const scene = new THREE.Group(), tl = TIPLIGHTS.make(THREE, scene, cs.kind === "slope" ? HILL : null), m = drone(tl, scene);
   if (cs.kind === "axes") {                         // each ring against its rotor, the drone leaning and the nacelles tilted
     m.group.position.set(...cs.at); m.group.rotation.set(...cs.lean);
     m.nacelles[0].rotation.x = cs.nac[0]; m.nacelles[1].rotation.x = cs.nac[1];
@@ -129,6 +142,34 @@ const results = spec.cases.map(cs => {
       m.group.position.set(0, h, 0);
       tl.pose(m, [cs.Wref, cs.Wref], cs.Wref, 0, cs.weather || "calm");
       return { h, visible: m.lights.wash.visible, opacity: m.lights.wash.visible ? m.lights.wash.material.opacity : 0 };
+    });
+  }
+  if (cs.kind === "slope") {                        // the wash on a rough hillside: how far each of its triangles is from the ground
+    const [hx, hz] = HILL.half();
+    return cs.at.map(([x, z, h]) => {
+      m.group.position.set(x, groundH(x, z) + h, z);
+      tl.pose(m, [cs.Wref, cs.Wref], cs.Wref, groundH(x, z), "calm");
+      const g = m.lights.wash.geometry, p = g.attributes.position.array, uv = g.attributes.uv.array, w = m.lights.wash.world();
+      let lo = Infinity, hi = -Infinity, uvErr = 0, off = 0, area = 0;
+      const n = Math.round(Math.sqrt(p.length / 3)), e = n - 1;                // the patch's side, in corners
+      const r = (p[3 * e] - p[0]) / (2 * (uv[2 * e] - uv[0]));                  // the glow's radius, from how fast its texture runs
+      for (let t = 0; t < g.index.length; t += 3) {
+        const [A, B, D] = [0, 1, 2].map(k => { const i = g.index[t + k]; return apply(w, [p[3 * i], p[3 * i + 1], p[3 * i + 2]]).concat(uv[2 * i], uv[2 * i + 1]); });
+        const twice = Math.abs((B[0] - A[0]) * (D[2] - A[2]) - (D[0] - A[0]) * (B[2] - A[2]));
+        area += twice / 2;
+        for (const P of [A, B, D]) off = Math.max(off, Math.abs(P[0]) - hx, Math.abs(P[2]) - hz);
+        if (twice < 1e-9) continue;                   // past the map's edge: folded away
+        for (const [a, b] of [[0.02, 0.02], [0.96, 0.02], [0.02, 0.96], [0.3, 0.3], [0.1, 0.6], [0.6, 0.1], [0.49, 0.49]]) {
+          const q = A.map((v, k) => v + a * (B[k] - v) + b * (D[k] - v)), up = q[1] - groundH(q[0], q[2]);
+          lo = Math.min(lo, up); hi = Math.max(hi, up);
+          uvErr = Math.max(uvErr, Math.abs(q[3] - ((q[0] - x) / r + 1) / 2), Math.abs(q[4] - ((q[2] - z) / r + 1) / 2));
+        }
+      }
+      const xs = [], zs = [];
+      for (let i = 0; i < p.length; i += 3) { xs.push(p[i]); zs.push(p[i + 2]); }
+      const covers = Math.min(...xs) <= Math.max(-hx, x - r) + 1e-6 && Math.max(...xs) >= Math.min(hx, x + r) - 1e-6
+                  && Math.min(...zs) <= Math.max(-hz, z - r) + 1e-6 && Math.max(...zs) >= Math.min(hz, z + r) - 1e-6;
+      return { visible: m.lights.wash.visible, lo, hi, uvErr, off, r, covers, area };
     });
   }
   if (cs.kind === "hidden") {                       // the drone put away after a low pose: its wash goes too

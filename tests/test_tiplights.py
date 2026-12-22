@@ -1,6 +1,6 @@
 """The drones' rotor tip lights (robotnav/tiplights.js), run under Node (tools/tiplights_check.js) on the page's own
 drone: each ring sits on its rotor whatever the nacelles and the drone do, it is dark with the rotors stopped and
-closes as they spin up, the ground wash fades out with height, and the switch takes everything off and puts it back."""
+closes as they spin up, the ground wash lies on the hills and fades out with height, and the switch takes everything off and puts it back."""
 import json
 import math
 import re
@@ -80,9 +80,14 @@ def test_the_ring_is_dark_with_the_rotors_stopped_and_closes_as_they_spin_up(tmp
 
 @needs_node
 def test_the_ground_wash_fades_with_height_and_a_storm_glows_more(tmp_path):
-    washes, weathers, hidden = run(tmp_path, [dict(kind="wash", h=[0.4, 1, 2, 3, 4, 5, 5.9, 6, 7, 20], Wref=WHOVER),
-                                              dict(kind="weather", weathers=["calm", "breeze", "windy", "storm"], Wref=WHOVER),
-                                              dict(kind="hidden", Wref=WHOVER)])
+    at = [[0, 0, 0.4], [3.27, -4.81, 1.0], [-6.5, 7.5, 2.9], [5.02, 2.49, 5.5], [-9.4, 0.3, 0.6], [8.9, 11.2, 2.0]]
+    washes, weathers, hidden, slope = run(tmp_path, [dict(kind="wash", h=[0.4, 1, 2, 3, 4, 5, 5.9, 6, 7, 20], Wref=WHOVER),
+                                                     dict(kind="weather", weathers=["calm", "breeze", "windy", "storm"], Wref=WHOVER),
+                                                     dict(kind="hidden", Wref=WHOVER), dict(kind="slope", at=at, Wref=WHOVER)])
+    for s in slope:                                                    # on a rough hillside it lies on the ground everywhere
+        assert s["visible"] and s["covers"] and s["off"] <= 1e-6        # all of the glow, and none of it past the map's edge
+        assert s["lo"] == pytest.approx(0.05, abs=1e-3) and s["hi"] == pytest.approx(0.05, abs=1e-3)
+        assert s["uvErr"] < 1e-5 and 1.7 < s["r"] < 2.9
     assert hidden == dict(shown=True, after=False, opacity=0)          # a drone put away takes its wash with it
     assert washes[0]["visible"] and washes[0]["opacity"] > 0
     for a, b in zip(washes, washes[1:]):
@@ -112,6 +117,7 @@ def test_the_page_carries_the_lights_and_their_key(tmp_path):
     assert "const TIPLIGHTS = (() =>" in page and "/*__TIPLIGHTS__*/" not in page
     assert page.index("three.min.js") < page.index("const TIPLIGHTS = (() =>")       # after three.js, before the page
     assert "tipLights.addDrone(model, DYNAMICS.DRONE.R, DYNAMICS.DRONE.rotors.map(r => r[2]));" in page
+    assert "ground: groundH, half: () => [(C - 1) / 2, (R - 1) / 2] });" in page   # the wash lies on the page's own ground
     assert "tipLights.pose(m, S.W, R.Whover, groundH(S.p[0], S.p[2]), weather.key);" in page            # flying
     assert "tipLights.pose(d, null, DYNAMICS.DRONE.Whover, y - DYNAMICS.DRONE.skid, weather.key);" in page   # parked
     assert '(ev.key === "g" || ev.key === "G")' in page and "tipLights.setOn(!tipLights.on)" in page
