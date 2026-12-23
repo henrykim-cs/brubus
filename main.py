@@ -25,6 +25,7 @@
     python main.py speeds learn         # Bruce learns his terrain speeds from his driving, plain and exploring (PyTorch)
     python main.py speeds eval          # plan with what he learned on maps he never drove, scored in the true world
     python main.py nav show --map island --preset 20   # flying without GPS: 40 flights of one route, drawn
+    python main.py nav bench            # how long a flight without GPS takes to work out, on each engine
     python main.py vision build         # stage 4: camera frames from stage 1's maps, every pixel labelled
     python main.py vision check         # checksums, splits, and frames rendered again bit for bit
     python main.py vision train         # two baselines and the network that sees the ground (PyTorch)
@@ -553,18 +554,57 @@ def radar(args) -> None:
 
 
 def nav(args) -> None:
-    """Flying without GPS: forty flights of one route, drawn."""
+    """Flying without GPS: forty flights of one route, drawn; how long a flight takes to work out."""
     import numpy as np
     from robotnav import nav as NV
 
+    if args.action == "bench":
+        nav_bench()
+        return
     docs = Path(__file__).with_name("docs")
-    runs = NV.plot_tracks(args.map, args.preset, docs / "nav-tracks.png", flights=args.flights)
+    runs = NV.plot_tracks(args.map, args.preset, docs / "nav-tracks.png", count=args.flights)
     for mode, rs in runs.items():
         down = np.array([r.error for r in rs if r.end == "landed"])
         print(f"{NV.MODE_NAMES[mode]:<14} {len(down)} of {len(rs)} land, {np.median(down):.2f} m from the pad (median), "
               f"{np.percentile(down, 95):.2f} m (95th percentile), {np.mean(down <= 2):.0%} of them within 2 m; "
               f"{sum(r.end == 'touched' for r in rs)} touch something, {sum(r.end == 'left' for r in rs)} leave the map")
     print(f"wrote {docs / 'nav-tracks.png'}")
+
+
+def nav_bench() -> None:
+    """The time to work out 40 s of flight, on each engine, and whether they agree."""
+    import shutil
+    import subprocess
+    import time
+    import numpy as np
+    from robotnav import cpp
+    from robotnav import nav as NV
+
+    _, g, _, _, plan, total = NV.preset_plan("island", 20)
+    key = NV.look_seed(1, 0)
+    for mode in ("all", "all-kf"):
+        t0 = time.perf_counter()
+        ref = NV.navigate(g, plan, total, key, mode)
+        dt = time.perf_counter() - t0
+        per40 = 40.0 / ref.seconds
+        print(f"{NV.MODE_NAMES[mode]}, for 40 s of flight:")
+        print(f"  Python (NumPy) reference   {dt * per40 * 1e3:7.1f} ms")
+        if not cpp.available():
+            print(f"  (the C++ core is not built. {cpp.HOW_TO_BUILD})")
+            continue
+        fly = lambda n, threads: NV.flights(g, [(plan, total)], [0] * n, [NV.look_seed(1, k) for k in range(n)], [mode] * n,
+                                            engine="cpp", threads=threads)
+        same = all(np.array_equal(getattr(ref, f), getattr(fly(1, 1)[0], f)) for f in ("true", "est", "cov", "r95", "state"))
+        for n, threads, words in ((20, 1, "C++, one core"), (400, 0, f"C++, all {os.cpu_count()} cores")):
+            t0 = time.perf_counter()
+            runs = fly(n, threads)
+            dt = time.perf_counter() - t0
+            print(f"  {words:<26} {dt * 40.0 / sum(r.seconds for r in runs) * 1e3:7.1f} ms a flight")
+        print(f"  C++ gives the reference's flight {'to the last bit' if same else 'DIFFERENTLY'}")
+    if shutil.which("node"):
+        out = subprocess.run(["node", str(ROOT / "cpp" / "wasm" / "test.mjs")], capture_output=True, text=True).stdout
+        print("WebAssembly, under Node:")
+        print("\n".join("  " + ln.strip() for ln in out.splitlines() if "without GPS" in ln))
 
 
 def vision(args) -> None:
@@ -895,7 +935,9 @@ def main() -> None:
     ra.set_defaults(func=radar)
 
     nv = sub.add_parser("nav", help="flying without GPS: finding the way by the shape of the ground")
-    nv.add_argument("action", choices=["show"], help="draw many flights of one route, on the inertial unit alone and with every sensor")
+    nv.add_argument("action", choices=["show", "bench"],
+                    help="draw many flights of one route, on the inertial unit alone and with every sensor; "
+                         "or time a flight on each engine")
     nv.add_argument("--map", choices=["grassland", "desert", "island"], default="island")
     nv.add_argument("--preset", type=int, default=20, help="one of the 20 preset paths")
     nv.add_argument("--flights", type=int, default=40)
