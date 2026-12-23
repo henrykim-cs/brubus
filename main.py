@@ -567,7 +567,7 @@ def nav(args) -> None:
         from robotnav import cpp, nav_study
         if not cpp.available():
             raise SystemExit(f"The study needs the C++ core. {cpp.HOW_TO_BUILD}")
-        card = nav_study.run(args.part or ("choose", "validation", "sensitivity", "test"))
+        card = nav_study.run(args.part or ("choose", "validation", "sensitivity", "test", "lost"))
         print(f"wrote {nav_study.CARD}")
         if "test" in card:                            # (the picture is of the test maps)
             nav_study.plot(card, docs / "nav-study.png")
@@ -951,7 +951,7 @@ def main() -> None:
                          "the study (settings chosen on the validation maps, the test maps flown once); or time a flight on each engine")
     nv.add_argument("--map", choices=["grassland", "desert", "island"], default="island")
     nv.add_argument("--preset", type=int, default=20, help="one of the 20 preset paths")
-    nv.add_argument("--part", action="append", choices=["choose", "validation", "sensitivity", "test"],
+    nv.add_argument("--part", action="append", choices=["choose", "validation", "sensitivity", "test", "lost"],
                     help="only this part of the study (can be given again for more)")
     nv.add_argument("--flights", type=int, default=40)
     nv.set_defaults(func=nav)

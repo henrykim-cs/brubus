@@ -32,6 +32,7 @@ LOST_AT = 10.0                     # a patrol whose RMS error in its last minute
 FALSE_ALARMS = 1 / 500             # flights the alarm may disturb for nothing
 TOUCHING = 0.01                    # flights that may touch something
 INSIDE = 0.95
+WRONG = 4.0                        # it says it has found itself and is off by more than this (m)
 
 
 class Course:
@@ -73,6 +74,21 @@ class Course:
         return [dict(self.ending(r, plans[i][1]), mission=i, inside=float((r.off <= r.r95)[:r.route + 1].mean()),
                      mse=float((r.off[:r.route + 1] ** 2).mean()), alarms=list(r.alarms), steps=r.route + 1,
                      mcrb=float((r.bound[:r.route + 1] ** 2).mean()) if bound else None) for i, r in zip(which, runs)]
+
+    def lost(self, keys=KEYS, **settings) -> dict:
+        """Waking up lost on every mission, `keys` times: when it had found itself, how wrong it then was, how it ended."""
+        which = [i for i in range(len(self.ends)) for _ in range(keys)]
+        runs = nav.wakes(self.g, self.air, [self.ends[i] for i in which], [look_seed(self.key, 200000 + k) for k in range(len(which))],
+                         engine="cpp", **settings)
+        n, ok = len(runs), [r for r in runs if r.found >= 0]
+        after = np.array([r.found for r in ok]) * NAV["dt"]
+        off = np.array([r.off[r.found] for r in ok])
+        down = np.array([r.error for r in runs if r.end == "landed"])
+        rise = np.array([np.argmax(r.true[:, 2] >= r.true[:r.found + 1, 2].max() - 1.0) for r in ok]) * NAV["dt"]
+        return dict(flights=n, found=len(ok) / n, median=float(np.median(after)), p90=float(np.percentile(after, 90)), rise=float(np.median(rise)),
+                    wrong=int((off > WRONG).sum()), start=float(np.median([r.off[0] for r in runs])),
+                    landed=len(down) / n, touched=sum(r.end == "touched" for r in runs) / n, left=sum(r.end == "left" for r in runs) / n,
+                    error=float(np.median(down)), error_p95=float(np.percentile(down, 95)))
 
     def ending(self, r, total) -> dict:
         """How the flight ends by navigate's rules, read off a run that was not stopped."""
@@ -272,6 +288,19 @@ def evaluate(maps, settings: dict, progress=print) -> dict:
     return out
 
 
+def lost(settings: dict, progress=print) -> dict:
+    """Waking up lost, on the validation maps (where its rules were chosen) and on the test maps."""
+    s = {k: v for k, v in settings.items()}
+    out = {}
+    for name, maps in (("validation", VALIDATION_MAPS), ("test", TEST_MAPS)):
+        out[name] = {c.theme: c.lost(**s) for c in courses(maps)}
+        for k, r in out[name].items():
+            progress(f"  {name} {k:<10} {r['flights']} flights, {r['start']:.0f} m wrong at the start (median): found {r['found']:.1%}, after {r['median']:.1f} s "
+                     f"(90%: {r['p90']:.1f} s; {r['rise']:.1f} s of it rising), {r['wrong']} over {WRONG:.0f} m wrong; land {r['landed']:.1%}, "
+                     f"{r['error']:.2f} ({r['error_p95']:.2f}) m from the pad, touch {r['touched']:.1%}, leave {r['left']:.1%}")
+    return out
+
+
 def sensitivity(settings: dict, progress=print) -> dict:
     """How the answer moves with the map's error, the inertial unit's grade and the particles (validation maps)."""
     s = dict(settings)
@@ -296,7 +325,7 @@ def sensitivity(settings: dict, progress=print) -> dict:
     return out
 
 
-def run(parts=("choose", "validation", "sensitivity", "test"), progress=print) -> dict:
+def run(parts=("choose", "validation", "sensitivity", "test", "lost"), progress=print) -> dict:
     """The study, or parts of it, into robotnav/assets/nav.card.json."""
     card = json.loads(CARD.read_text()) if CARD.exists() else {}
     for part in parts:
@@ -305,6 +334,8 @@ def run(parts=("choose", "validation", "sensitivity", "test"), progress=print) -
         if part == "choose":
             card["choice"] = choose(progress)
             card["settings"] = card["choice"].pop("settings")
+        elif part == "lost":
+            card[part] = lost(card["settings"], progress)
         elif part == "sensitivity":
             card[part] = sensitivity(card["settings"], progress)
         else:
