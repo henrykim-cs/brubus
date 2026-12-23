@@ -1,0 +1,48 @@
+nav grassland path 3 voxels 73 6cb6bc02e035411d plan 72d0f5f3874b56b3
+nav grassland path 3 inertial end 1 steps 255 alarms 0 clouds 0 error 4011b0ee4e89d38a run 35af31ce9df965ec
+nav grassland path 3 camera end 1 steps 255 alarms 0 clouds 0 error 3fef3b91c2629527 run 351b738b3d647e35
+nav grassland path 3 laser end 1 steps 255 alarms 0 clouds 7 error 3fe2409bc995ee16 run 835d45a580f061e8
+nav grassland path 3 all end 1 steps 255 alarms 0 clouds 10 error 3fc30a0983cce012 run 245e5b027cd8eb77
+nav grassland path 3 laser-kf end 1 steps 255 alarms 0 clouds 0 error 3fc5ca02e7420534 run 987f59ab6d2ee6f5
+nav grassland path 3 all-kf end 1 steps 255 alarms 0 clouds 0 error 3fc4211e6b280a70 run 3d15d71eaf246c70
+nav grassland path 3 all off end 1 steps 255 alarms 1 clouds 83 error 402b6d0242d38c6a run cfc1b2607cd4fc6a
+nav grassland path 20 voxels 110 1f965242b05c2e3f plan f0eb858a7cba26ea
+nav grassland path 20 inertial end 1 steps 345 alarms 0 clouds 0 error 402e9eb37ac170c4 run 90d7bea192882cfc
+nav grassland path 20 camera end 1 steps 345 alarms 0 clouds 0 error 3fea8264029c5142 run 8c1dc02266af591e
+nav grassland path 20 laser end 1 steps 345 alarms 0 clouds 14 error 3fe789dafafc8bb0 run 4d7e62ddc89daf9a
+nav grassland path 20 all end 1 steps 345 alarms 0 clouds 16 error 3fd0acead7b193f3 run 6961692fea868434
+nav grassland path 20 laser-kf end 1 steps 345 alarms 0 clouds 0 error 400075193ce5a4a7 run 9ce0f4a0fe9b82dd
+nav grassland path 20 all-kf end 1 steps 345 alarms 0 clouds 0 error 3fe4fbd1bf5711d8 run 54336417bdc0b167
+nav grassland path 20 all off end 1 steps 345 alarms 1 clouds 29 error 3fd021a0e59d38e6 run be0de58a7f13e7ed
+nav desert path 3 voxels 52 0b385d166ac39d2d plan cfaf098491b3d451
+nav desert path 3 inertial end 1 steps 282 alarms 0 clouds 0 error 4016845ee8c62fc3 run 3a6ead9da17537f2
+nav desert path 3 camera end 2 steps 216 alarms 0 clouds 0 error 3fefd36202312ef7 run f415a5620b06aea4
+nav desert path 3 laser end 1 steps 282 alarms 0 clouds 5 error 40063c25cc34f04f run 6add9787d2d398a7
+nav desert path 3 all end 1 steps 282 alarms 0 clouds 11 error 3fc881be971d25f6 run 4ae54e1b4961ffdf
+nav desert path 3 laser-kf end 1 steps 282 alarms 0 clouds 0 error 4016d1c6867463cc run dc3bb6c9ab1b1253
+nav desert path 3 all-kf end 1 steps 282 alarms 0 clouds 0 error 3fd67136d846ad59 run 0b6b255e01deea96
+nav desert path 3 all off end 1 steps 282 alarms 1 clouds 24 error 4033c2819ce119a0 run 39ae264f08f19610
+nav desert path 20 voxels 58 640826442135f14f plan 83a7003dc803b16d
+nav desert path 20 inertial end 1 steps 206 alarms 0 clouds 0 error 40122ad3019e42a2 run a3c014bb221357ee
+nav desert path 20 camera end 1 steps 206 alarms 0 clouds 0 error 3fe34ce1d83a1efe run 838618c965d7df1b
+nav desert path 20 laser end 1 steps 206 alarms 0 clouds 5 error 3fd253cb20b7dcb5 run 5403cf75e5589030
+nav desert path 20 all end 1 steps 206 alarms 0 clouds 7 error 3fd0cb9dd0f572cf run b18e4dac9017b2bb
+nav desert path 20 laser-kf end 1 steps 206 alarms 0 clouds 0 error 3ff33184c08c6c53 run cbeda86598e58e0e
+nav desert path 20 all-kf end 1 steps 206 alarms 0 clouds 0 error 3fd472910735a8d3 run 6a324c31cfbe98a2
+nav desert path 20 all off end 1 steps 206 alarms 1 clouds 25 error 404080036623b985 run 14c6269a83992c0f
+nav island path 3 voxels 80 6514ca6dbc0b2dba plan 7770104108e7cd81
+nav island path 3 inertial end 1 steps 220 alarms 0 clouds 0 error 40086280dd4a1bac run 22206c8f9656b285
+nav island path 3 camera end 1 steps 220 alarms 0 clouds 0 error 4003166f976860a9 run 39506444d2bf1619
+nav island path 3 laser end 2 steps 180 alarms 0 clouds 7 error 3ffc5a067e39a1d2 run 55ad5e7879823047
+nav island path 3 all end 1 steps 220 alarms 0 clouds 9 error 3fb4b084493f9cd3 run c9b290b79433ee64
+nav island path 3 laser-kf end 2 steps 182 alarms 0 clouds 0 error 400268937be11b1c run 44cb5211ea81e0a8
+nav island path 3 all-kf end 1 steps 220 alarms 0 clouds 0 error 3fd5f643ca7e7454 run 4d07dee7fed04d55
+nav island path 3 all off end 1 steps 220 alarms 1 clouds 25 error 3fe01f24c5b9ed04 run cdb49bfe646b4a92
+nav island path 20 voxels 155 ddaa2e731115cdb5 plan 4196b09f8cf2b184
+nav island path 20 inertial end 2 steps 330 alarms 0 clouds 0 error 403553a6da4fcd71 run 832929f941bd473e
+nav island path 20 camera end 1 steps 416 alarms 0 clouds 0 error 3fee87b2d7dc9e71 run 551c78ae90f5756b
+nav island path 20 laser end 1 steps 416 alarms 0 clouds 16 error 3fef93fe936fd018 run 3a662b5c07fc1a79
+nav island path 20 all end 1 steps 416 alarms 0 clouds 18 error 3fba9612cd15b661 run 9444026003dc7412
+nav island path 20 laser-kf end 2 steps 298 alarms 0 clouds 0 error 40393d3b429b0a7d run 9741d982f0704fbe
+nav island path 20 all-kf end 1 steps 416 alarms 0 clouds 0 error 3fc2be9109c7f690 run aa4273d0dd9e4da2
+nav island path 20 all off end 1 steps 416 alarms 1 clouds 32 error 3fd2e33de5bc1a8d run b495e19d1430e73b
