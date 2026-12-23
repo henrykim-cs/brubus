@@ -557,7 +557,7 @@ PYBIND11_MODULE(robotnav_cpp, mod) {
            [params_of, run_dict](const nav::Ground& g, const std::vector<std::pair<Grid2D, double>>& plans, const std::vector<int>& which,
                                  const std::vector<std::uint64_t>& keys, const std::vector<int>& modes,
                                  const std::vector<std::array<double, 2>>& off, bool stop, bool land, int dots, const py::dict& settings,
-                                 int threads) {
+                                 int threads, bool bound) {
                std::vector<nav::Plan> ps;
                for (const auto& [at, total] : plans) ps.push_back({flat<double>(at, static_cast<int>(at.shape(0)), 3, "plan"), total});
                std::vector<nav::Job> jobs;
@@ -570,12 +570,16 @@ PYBIND11_MODULE(robotnav_cpp, mod) {
                    runs = nav::batch(g, jobs, threads);
                }
                py::list out;
-               for (const nav::Run& r : runs) out.append(run_dict(r));
+               for (std::size_t i = 0; i < runs.size(); ++i) {
+                   py::dict d = run_dict(runs[i]);
+                   if (bound) d["bound"] = grid(nav::bound(g, runs[i], nav::MODES[jobs[i].mode], p), {static_cast<py::ssize_t>(runs[i].steps)});
+                   out.append(d);
+               }
                return out;
            },
            py::arg("ground"), py::arg("plans"), py::arg("which"), py::arg("keys"), py::arg("modes"), py::arg("off"),
            py::arg("stop") = true, py::arg("land") = true, py::arg("dots") = 0, py::arg("settings") = py::dict(),
-           py::arg("threads") = 0, "Many flights on the thread pool: flight i flies plans[which[i]] with keys[i] and modes[i].");
+           py::arg("threads") = 0, py::arg("bound") = false, "Many flights on the thread pool: flight i flies plans[which[i]] with keys[i] and modes[i].");
     nv.def("wide_berth", &nav::wide_berth, py::arg("airspace"), py::arg("pads"), py::arg("margin"), py::arg("pad"));
     nv.def("digest", &nav::digest_text, py::arg("map"));
 }

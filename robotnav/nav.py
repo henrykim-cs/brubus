@@ -56,12 +56,14 @@ NAV = dict(
     cam=0.15, cam_scale=0.03,      # camera: noise of the speed over the ground (m/s, each axis), scale error
     map=0.25, map_len=4.0,         # the map on board: its error (m), and the distance over which it changes (m)
     # the filters
-    particles=3000,
+    particles=1000,
     map_assumed=0.35,              # the size of the map's error the filters assume (m)
     jitter=0.02,                   # noise added to every step of a particle (m)
     outlier=0.01, reach=10.0,      # a reading is anything within `reach` metres with this probability
     spread=0.2,                    # Liu and West's h: how far resampled copies are spread
-    alarm=1.5, window=20,          # the alarm: the mean squared surprise of this many readings
+    alarm=1.6, window=20,          # the alarm: the mean squared surprise of this many readings
+    cap=9.0,                       # each counted as this at most, so that no single reading can raise it (a treetop
+                                   # met a little off the cloud's trees would)
     restart=15.0,                  # after it, the cloud starts again this wide (m)
     restart_v=0.5, restart_a=0.02,  # with its velocity and acceleration errors this much less certain
     ok=3.0, lost=10.0,             # r95 under `ok` metres: OK; over `lost`: LOST; between: DEGRADED
@@ -247,7 +249,7 @@ def trips(ground: Ground, air: Airspace, key: int, margin: float, n: int = 0, se
           shortest: float = 45.0, engine=None) -> list:
     """Random flights between open cells at least `shortest` metres apart, each planned with the wider berth: `n` of
     them on their own, or, given `seconds`, as many as fill that time, each starting where the last one ended.
-    Returns [(plan's voxels, the route's seconds)]."""
+    Returns [((start, goal), the plan's voxels, the route's seconds)]."""
     berth, find = (wide_berth, fly) if engine is None else (engine.wide_berth, engine.fly)   # (robotnav.cpp: faster)
     rng = splitmix64(key)
     open_ = np.flatnonzero(ground.cover.ravel() == 0)
@@ -256,15 +258,15 @@ def trips(ground: Ground, air: Airspace, key: int, margin: float, n: int = 0, se
     while (total < seconds) if seconds else (len(out) < n):
         b = cell()
         if math.dist(a, b) < shortest:
-            if not seconds:
-                a = cell()
+            if not (seconds and out):                 # (a patrol's first cell may have nothing that far from it; from
+                a = cell()                            # any later one there is at least the way back)
             continue
         fl = find(berth(air, [a, b], margin) if margin else air, a, b)
         if not fl.found:
-            if not seconds:
+            if not (seconds and out):
                 a = cell()
             continue
-        out.append((fl.voxels, fl.time))
+        out.append(((a, b), fl.voxels, fl.time))
         total += fl.time
         a = b if seconds else cell()
     return out
@@ -273,8 +275,8 @@ def trips(ground: Ground, air: Airspace, key: int, margin: float, n: int = 0, se
 def patrol(ground: Ground, air: Airspace, key: int, margin: float, seconds: float = 600.0, engine=None):
     """Trips flown one after the other without landing, as one plan of `seconds`."""
     legs = trips(ground, air, key, margin, seconds=seconds, engine=engine)
-    vox = list(legs[0][0])
-    for v, _ in legs[1:]:
+    vox = list(legs[0][1])
+    for _, v, _ in legs[1:]:
         vox += v[1:]
     plan, _ = plan_of(air, vox)
     n = int(round(seconds / NAV["dt"]))
@@ -430,7 +432,7 @@ class ParticleFilter:
         if share > 0.5:
             self.P = _down(P, PH, S)
         if crowns <= 0.5:
-            self.sur.append(surprise)
+            self.sur.append(min(surprise, p["cap"]))
             if len(self.sur) > p["window"]:
                 self.sur.pop(0)
         return R_GROUND if share > 0.5 else R_CROWN if crowns > 0.5 else R_OTHER
@@ -617,6 +619,7 @@ class Run:
     route: int                     # steps of the route itself (the hover and the descent come after)
     dots: np.ndarray               # (n, dots, 3) some of the particles, to draw: x, y, weight over the average weight
     cloud: np.ndarray              # (n,) goes up when the particles are drawn anew (the dots are then other ones)
+    bound: np.ndarray | None = None   # (n,) the least error (m) the sensors allow (nav.hpp's bound), if asked for
 
     @property
     def off(self) -> np.ndarray:
@@ -749,8 +752,9 @@ ENGINE = "auto"                    # "python", "cpp", or "auto": the C++ core if
 
 
 def flights(ground: Ground, plans, which, keys, modes, off=None, stop: bool = True, land: bool = True, dots: int = 0,
-            engine: str | None = None, threads: int = 0, **settings) -> list[Run]:
-    """Many flights: flight i flies plans[which[i]] (each plan as plan_of gives it) with keys[i] and modes[i]."""
+            engine: str | None = None, threads: int = 0, bound: bool = False, **settings) -> list[Run]:
+    """Many flights: flight i flies plans[which[i]] (each plan as plan_of gives it) with keys[i] and modes[i].
+    bound: also work out each flight's Cramer-Rao bound (Run.bound; the C++ core only)."""
     from . import cpp
     engine = ENGINE if engine is None else engine
     off = [(0.0, 0.0)] * len(keys) if off is None else off
@@ -762,7 +766,7 @@ def flights(ground: Ground, plans, which, keys, modes, off=None, stop: bool = Tr
     res = nv.batch(nv.Ground(ground.surf, ground.top, np.asarray(ground.cover, dtype=np.int32)),
                    [(np.asarray(a, float), float(s)) for a, s in plans], [int(j) for j in which], [int(k) for k in keys],
                    [names.index(m) for m in modes], [(float(a), float(b)) for a, b in off], stop=stop, land=land,
-                   dots=dots, settings=flat_settings(settings), threads=threads)
+                   dots=dots, settings=flat_settings(settings), threads=threads, bound=bound)
     out = []
     for r in res:
         r["end"] = ENDS[r["end"]]

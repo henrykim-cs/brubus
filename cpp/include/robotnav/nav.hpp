@@ -23,9 +23,9 @@ namespace nav {
 #define ROBOTNAV_NAV_PARAMS(X)                                                                                  \
     X(dt, 0.1) X(start, 0.3) X(ins_v, 0.05) X(ins_a, 0.02) X(ins_walk, 0.01) X(alt, 0.3) X(alt_tau, 60.0)       \
     X(laser, 0.1) X(spacing, 1.0) X(canopy, 0.85) X(crown_lo, 2.0) X(crown_hi, 6.0) X(rock_lo, 0.0)             \
-    X(rock_hi, 1.2) X(cam, 0.15) X(cam_scale, 0.03) X(map, 0.25) X(map_len, 4.0) X(particles, 3000.0)           \
-    X(map_assumed, 0.35) X(jitter, 0.02) X(outlier, 0.01) X(reach, 10.0) X(spread, 0.2) X(alarm, 1.5)           \
-    X(window, 20.0) X(restart, 15.0) X(restart_v, 0.5) X(restart_a, 0.02) X(ok, 3.0) X(lost, 10.0) X(gate, 4.0) \
+    X(rock_hi, 1.2) X(cam, 0.15) X(cam_scale, 0.03) X(map, 0.25) X(map_len, 4.0) X(particles, 1000.0)           \
+    X(map_assumed, 0.35) X(jitter, 0.02) X(outlier, 0.01) X(reach, 10.0) X(spread, 0.2) X(alarm, 1.6)           \
+    X(window, 20.0) X(cap, 9.0) X(restart, 15.0) X(restart_v, 0.5) X(restart_a, 0.02) X(ok, 3.0) X(lost, 10.0) X(gate, 4.0) \
     X(gain, 1.0) X(corr, 3.0) X(corr_rate, 3.0) X(hold, 0.6) X(sink, 0.8) X(sink_min, 3.0) X(margin, 2.0)       \
     X(pad, 2.5)
 
@@ -95,6 +95,12 @@ struct Job {
     Params p;
     Options o;
 };
+// The Cramer-Rao bound on a flight's position error (m, both axes together) at each step: the Kalman covariance worked
+// out along the true path, with the ground's true slopes and the errors as they are simulated (p.map, not what the
+// filters assume; no jitter). It counts the slope
+// of the ground only: over mapped trees and rocks the crowns give the place away too, and a filter can do better than this.
+std::vector<double> bound(const Ground& g, const Run& run, const Mode& mode, const Params& p = {});
+
 std::vector<Run> batch(const Ground& g, const std::vector<Job>& jobs, int threads);
 
 // this file's own fast copies of radar.hpp's arithmetic, for the test that they are the same

@@ -121,7 +121,7 @@ def test_over_nothing_but_water_the_uncertainty_never_shrinks():
         assert np.isfinite(a).all()
     second = r.r95[::10]
     peak = np.maximum.accumulate(second)
-    assert (second >= 0.93 * peak).all()                                # 3,000 particles place r95 to a few per cent
+    assert (second >= 0.93 * peak).all()                                # 1,000 particles place r95 to a few per cent
     assert second[-1] > 50
 
 
@@ -225,3 +225,17 @@ def test_changed_settings_reach_the_core():
     assert a.end == b.end and a.error == b.error and a.alarms == b.alarms
     for f in ("true", "vel", "est", "cov", "r95", "state", "reading", "ground", "onboard", "dots", "cloud"):
         assert np.array_equal(getattr(a, f), getattr(b, f)), f
+
+
+@needs_cpp
+@pytest.mark.parametrize("theme", THEMES)
+def test_no_filter_beats_the_bound_where_only_the_ground_tells(theme):
+    """Without trees and rocks the ground's slopes are all there is to go by, and then no filter does better than the
+    Cramer-Rao bound. If one does, the bound assumes other errors than the ones simulated."""
+    g = nav.ground_of(course(theme)[0])
+    which = [i for i in range(20) for _ in range(20)]
+    for mode in ("inertial", "all"):
+        runs = nav.flights(g, [route(theme, i) for i in range(20)], which, [nav.look_seed(14, k) for k in range(400)],
+                           [mode] * 400, stop=False, bound=True, canopy=0.0)
+        rms, bound = (math.sqrt(np.mean([(getattr(r, f)[:r.route + 1] ** 2).mean() for r in runs])) for f in ("off", "bound"))
+        assert 0.93 < rms / bound < 1.4, (mode, rms, bound)

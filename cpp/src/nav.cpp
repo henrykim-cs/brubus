@@ -331,7 +331,7 @@ public:
         }
         if (share > 0.5) P.down(PH, S);
         if (crowns <= 0.5) {
-            sur.push_back(surprise);
+            sur.push_back(std::min(surprise, p.cap));
             if (sur.size() > static_cast<std::size_t>(p.window)) sur.erase(sur.begin());
         }
         return share > 0.5 ? R_GROUND : crowns > 0.5 ? R_CROWN : R_OTHER;
@@ -850,6 +850,51 @@ Run navigate(const Ground& g, const Plan& plan, std::uint64_t key, const Mode& m
     run.error = std::sqrt((x - pad[0]) * (x - pad[0]) + (y - pad[1]) * (y - pad[1]));
     run.route = std::min(n_plan - 1, run.steps - 1);
     return run;
+}
+
+std::vector<double> bound(const Ground& g, const Run& run, const Mode& mode, const Params& given) {
+    Params p = given;
+    p.map_assumed = p.map;                           // the errors as they are
+    const double dt = p.dt;
+    Cov<9> P;
+    P[0][0] = P[1][1] = p.start * p.start;
+    linear_cov(P, 2, p);
+    std::vector<double> out;
+    auto take = [&](const double* H, double R) {     // one scalar measurement with row H and noise R
+        double PH[9], S = R;
+        for (int i = 0; i < 9; ++i) {
+            PH[i] = 0.0;
+            for (int j = 0; j < 9; ++j) PH[i] += P[i][j] * H[j];
+        }
+        for (int i = 0; i < 9; ++i) S += H[i] * PH[i];
+        P.down(PH, S);
+    };
+    for (int i = 0; i < run.steps; ++i) {
+        const double *at = &run.truth[3 * i], *v = &run.vel[3 * i];
+        if (run.reading[i] != R_NONE) {              // every reading counts as if it had met the ground
+            const double e = 0.5;
+            double H[9] = {};
+            H[0] = -(height_at(g.surf, g.rows, g.cols, at[0] + e, at[1]) - height_at(g.surf, g.rows, g.cols, at[0] - e, at[1])) / (2.0 * e);
+            H[1] = -(height_at(g.surf, g.rows, g.cols, at[0], at[1] + e) - height_at(g.surf, g.rows, g.cols, at[0], at[1] - e)) / (2.0 * e);
+            H[2 + HE] = -1.0;
+            H[2 + ME] = g.cover[g.cell(at[0], at[1])] == WATER ? 0.0 : 1.0;      // (the map has no error on water)
+            take(H, p.laser * p.laser);
+        }
+        out.push_back(std::sqrt(P[0][0] + P[1][1]));
+        if (mode.camera && g.cover[g.cell(at[0], at[1])] != WATER)
+            for (int a = 0; a < 2; ++a) {
+                double H[9] = {};
+                H[2 + VX + a] = -1.0;
+                H[2 + SC] = v[a];
+                take(H, p.cam * p.cam);
+            }
+        for (int a = 0; a < 2; ++a) {
+            for (int j = 0; j < 9; ++j) P[a][j] = P[a][j] - dt * P[2 + a][j];
+            for (int j = 0; j < 9; ++j) P[j][a] = P[j][a] - dt * P[j][2 + a];
+        }
+        time_update(P, 2, p, rexp(-(std::fabs(v[0]) + std::fabs(v[1])) * dt / p.map_len));
+    }
+    return out;
 }
 
 std::vector<Run> batch(const Ground& g, const std::vector<Job>& jobs, int threads) {
