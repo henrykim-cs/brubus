@@ -164,6 +164,13 @@ def fly(air: Airspace, start, goal, stealth: bool = True, heuristic: bool = True
                   nodes=f.nodes, runtime_ms=f.runtime_ms, distance=f.distance, top=f.top)
 
 
+def wide_berth(air: Airspace, pads, margin: float, pad: float | None = None) -> Airspace:
+    """robotnav.nav.wide_berth, in C++."""
+    nv = core().nav
+    return Airspace(air.t, nv.wide_berth(air._air, [_flat(air.t, c) for c in pads], float(margin),
+                                         nv.defaults()["pad"] if pad is None else float(pad)))
+
+
 # ---------------------------------------------------------------- sensing: the field, risk-weighted plans, Monte Carlo
 def make_field(cmap, air: Airspace):
     """Every place as the towers see it (robotnav_cpp.Field), for a C++ map and its airspace."""

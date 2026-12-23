@@ -1,15 +1,21 @@
 """Flying without GPS (robotnav/nav.py): the drift, the filters, the alarm and the wider berth."""
 import math
+import shutil
+import subprocess
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from robotnav import airspace as A
-from robotnav import nav
+from robotnav import cpp, nav
+from robotnav.mapfile import read_map
 from robotnav.terrain import NONE, TREE, WATER, preset_routes, solvable_map
 from robotnav.tracking import VALIDATION_MAPS
 
+ROOT = Path(__file__).resolve().parents[1]
+needs_cpp = pytest.mark.skipif(not cpp.available(), reason=cpp.HOW_TO_BUILD)
 THEMES = [m[0] for m in VALIDATION_MAPS]
 
 
@@ -43,10 +49,21 @@ def course(theme):
 
 
 @lru_cache(maxsize=None)
+def cpp_air(theme):
+    return cpp.make_airspace(course(theme)[0])
+
+
+def plan_berth(theme, pads, margin):
+    """The route with a wider berth, on the C++ core if it is built (the tests hold the two equal)."""
+    e, air = (cpp, cpp_air(theme)) if cpp.available() else (nav, course(theme)[1])
+    return (cpp.fly if e is cpp else A.fly)(e.wide_berth(air, pads, margin), *pads)
+
+
+@lru_cache(maxsize=None)
 def route(theme, k, margin=2):
     t, air, presets = course(theme)
     p = presets[k]
-    fl = A.fly(nav.wide_berth(air, [p["start"], p["goal"]], margin), p["start"], p["goal"])
+    fl = plan_berth(theme, [p["start"], p["goal"]], margin)
     return nav.plan_of(air, fl.voxels)
 
 
@@ -54,10 +71,9 @@ def route(theme, k, margin=2):
 def test_the_inertial_drift_is_the_formula():
     g = flat_ground(220, 260)
     plan, total = straight(30)
-    d = []
-    for k in range(400):
-        r = nav.navigate(g, plan, total, nav.look_seed(5, k), "inertial", land=False, stop=False)
-        d.append((r.est - r.true)[[100, 200, 300], :2])
+    n = 400
+    runs = nav.flights(g, [(plan, total)], [0] * n, [nav.look_seed(5, k) for k in range(n)], ["inertial"] * n, land=False, stop=False)
+    d = [(r.est - r.true)[[100, 200, 300], :2] for r in runs]
     rms = np.sqrt((np.array(d) ** 2).mean(axis=(0, 2)))                 # both axes, 800 draws each
     for t, got in zip((10.0, 20.0, 30.0), rms):
         want = math.sqrt(0.3 ** 2 + (0.05 * t) ** 2 + (0.01 * t * t) ** 2 + 0.01 ** 2 * t ** 3 / 3)
@@ -76,11 +92,9 @@ def test_on_a_plain_slope_the_particles_give_the_kalman_filters_answer():
     exact = dict(map=0.0, map_assumed=0.0, outlier=0.0, alarm=1e9)
     out = {}
     for mode in ("laser", "laser-kf"):
-        off, cov = [], []
-        for k in range(100):
-            r = nav.navigate(g, plan, total, nav.look_seed(6, k), mode, land=False, stop=False, **exact)
-            off.append(r.off[50:])
-            cov.append(r.cov[50:])
+        runs = nav.flights(g, [(plan, total)], [0] * 100, [nav.look_seed(6, k) for k in range(100)], [mode] * 100,
+                           land=False, stop=False, **exact)
+        off, cov = [r.off[50:] for r in runs], [r.cov[50:] for r in runs]
         out[mode] = math.sqrt(float((np.array(off) ** 2).mean())), np.array(cov).mean(axis=(0, 1))
     (e, c), (e0, c0) = out["laser"], out["laser-kf"]
     assert e == pytest.approx(e0, rel=0.05)
@@ -92,20 +106,17 @@ def test_on_a_plain_slope_the_particles_give_the_kalman_filters_answer():
 @pytest.mark.parametrize("theme", THEMES)
 def test_the_truth_is_inside_r95_about_as_often_as_it_says(theme):
     g = nav.ground_of(course(theme)[0])
-    inside = []
-    for i in range(20):
-        plan, total = route(theme, i)
-        for k in range(2):
-            r = nav.navigate(g, plan, total, nav.look_seed(7 + k, i), "all", stop=False)
-            n = r.route + 1
-            inside.append((r.off[:n] <= r.r95[:n]).mean())
+    which = [i for i in range(20) for _ in range(10)]
+    runs = nav.flights(g, [route(theme, i) for i in range(20)], which, [nav.look_seed(7, k) for k in range(200)],
+                       ["all"] * 200, stop=False)
+    inside = [(r.off <= r.r95)[:r.route + 1].mean() for r in runs]
     assert 0.93 <= np.mean(inside) <= 0.99
 
 
 def test_over_nothing_but_water_the_uncertainty_never_shrinks():
     g = flat_ground(100, 100, cover=WATER)
     plan, total = there_and_back(300)
-    r = nav.navigate(g, plan, total, 8, "laser", land=False, stop=False)
+    [r] = nav.flights(g, [(plan, total)], [0], [8], ["laser"], land=False, stop=False)
     for a in (r.true, r.est, r.cov, r.r95):
         assert np.isfinite(a).all()
     second = r.r95[::10]
@@ -132,14 +143,11 @@ def test_the_alarm_catches_a_drone_that_is_not_where_it_is_sure_it_is():
     false = caught = n = 0
     for theme in THEMES:
         g = nav.ground_of(course(theme)[0])
-        for i in range(20):
-            plan, total = route(theme, i)
-            key = nav.look_seed(10, i)
-            false += bool(nav.navigate(g, plan, total, key, "all", stop=False).alarms)
-            a = 2 * math.pi * i / 20
-            caught += bool(nav.navigate(g, plan, total, key, "all", stop=False,
-                                        start_off=(10 * math.cos(a), 10 * math.sin(a))).alarms)
-            n += 1
+        plans, which, keys = [route(theme, i) for i in range(20)], [k % 20 for k in range(200)], [nav.look_seed(10, k) for k in range(200)]
+        off = [(10 * math.cos(2 * math.pi * k / 200), 10 * math.sin(2 * math.pi * k / 200)) for k in range(200)]
+        false += sum(bool(r.alarms) for r in nav.flights(g, plans, which, keys, ["all"] * 200, stop=False))
+        caught += sum(bool(r.alarms) for r in nav.flights(g, plans, which, keys, ["all"] * 200, off=off, stop=False))
+        n += 200
     assert false <= 0.01 * n
     assert caught >= 0.8 * n
 
@@ -153,7 +161,7 @@ def test_a_wide_berth_keeps_its_distance(theme):
     for p in presets[::5]:
         pads = [p["start"], p["goal"]]
         for margin in (1, 2, 3):
-            fl = A.fly(nav.wide_berth(air, pads, margin), *pads)
+            fl = plan_berth(theme, pads, margin)
             assert fl.found
             for v in fl.voxels:
                 k, rem = divmod(v, R * C)
@@ -164,7 +172,10 @@ def test_a_wide_berth_keeps_its_distance(theme):
                     for dc in range(-3, 4):
                         if math.hypot(dr, dc) <= margin:
                             assert not blocked[k, r + dr + 3, c + dc + 3]
-        assert A.fly(nav.wide_berth(air, pads, 0), *pads).voxels == A.fly(air, *pads).voxels
+        assert np.array_equal(nav.wide_berth(air, pads, 0).free, air.free)      # no margin: today's airspace, so today's route
+    pads = [presets[0]["start"], presets[0]["goal"]]
+    assert A.fly(nav.wide_berth(air, pads, 0), *pads).voxels == A.fly(air, *pads).voxels
+    assert A.fly(nav.wide_berth(air, pads, 2), *pads).voxels == plan_berth(theme, pads, 2).voxels
 
 
 # ---------------------------------------------------------------- the same flight every time
@@ -179,3 +190,38 @@ def test_the_same_key_gives_the_same_flight_and_sensors_do_not_disturb_each_othe
     # the first step is before any sensor has said anything: every setting starts the same distance off
     starts = {m: tuple(nav.navigate(g, plan, total, 11, m).true[0]) for m in nav.MODES}
     assert len(set(starts.values())) == 1
+
+
+# ---------------------------------------------------------------- three engines, one flight
+@needs_cpp
+def test_the_core_has_the_references_settings():
+    assert cpp.core().nav.defaults() == nav.flat_settings(nav.NAV)
+
+
+def test_the_reference_gives_the_kept_digest():
+    """cpp/tests/nav.digest: six ways of flying two paths of each map, and one with the alarm, to the last bit. The
+    native build prints it under ctest."""
+    want = (ROOT / "cpp" / "tests" / "nav.digest").read_text()
+    got = ""
+    for theme in THEMES:
+        t, presets = read_map(ROOT / "maps" / f"{theme}.map")
+        got += nav.digest_text(t, presets, theme, 3)
+    assert got == want
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
+def test_the_webassembly_build_flies_the_same_flights():
+    out = subprocess.run(["node", str(ROOT / "cpp" / "wasm" / "test.mjs")], capture_output=True, text=True)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "ok   the flights without GPS on the three maps are cpp/tests/nav.digest" in out.stdout
+
+
+@needs_cpp
+def test_changed_settings_reach_the_core():
+    g = nav.ground_of(course("desert")[0])
+    kw = dict(particles=700, map=0.5, map_assumed=0.6, crown=(1.0, 3.0), jitter=0.05)
+    a, b = (nav.flights(g, [route("desert", 4)], [0], [13], ["laser"], off=[(1.0, -2.0)], dots=20, engine=e, **kw)[0]
+            for e in ("python", "cpp"))
+    assert a.end == b.end and a.error == b.error and a.alarms == b.alarms
+    for f in ("true", "vel", "est", "cov", "r95", "state", "reading", "ground", "onboard", "dots", "cloud"):
+        assert np.array_equal(getattr(a, f), getattr(b, f)), f

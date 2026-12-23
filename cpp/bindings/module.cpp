@@ -13,6 +13,7 @@
 #include "robotnav/landmarks.hpp"
 #include "robotnav/learned.hpp"
 #include "robotnav/mapio.hpp"
+#include "robotnav/nav.hpp"
 #include "robotnav/planners.hpp"
 #include "robotnav/radar.hpp"
 #include "robotnav/replan.hpp"
@@ -508,4 +509,73 @@ PYBIND11_MODULE(robotnav_cpp, mod) {
     rd.def("sincos_turns", [](double t) { double s, c; radar::sincos_turns(t, s, c); return py::make_tuple(s, c); });
     rd.def("uniform", &radar::uniform);
     rd.def("look_seed", &radar::look_seed);
+
+    auto nv = mod.def_submodule("nav", "Flying without GPS: a flight, from its plan to where it comes down.");
+    py::class_<nav::Ground>(nv, "Ground")
+        .def(py::init([](Grid2D surf, Grid2D top, Ints2D cover) {
+                 nav::Ground g;
+                 g.rows = static_cast<int>(surf.shape(0));
+                 g.cols = static_cast<int>(surf.shape(1));
+                 g.surf = flat<double>(surf, g.rows, g.cols, "surf");
+                 g.top = flat<double>(top, g.rows, g.cols, "top");
+                 g.cover = flat<int>(cover, g.rows, g.cols, "cover");
+                 return g;
+             }),
+             py::arg("surf"), py::arg("top"), py::arg("cover"));
+    auto params_of = [](const py::dict& d) {         // settings by name; the rest keep their defaults
+        nav::Params p;
+        for (const auto& [k, v] : d) {
+            const std::string name = py::cast<std::string>(k);
+            bool known = false;
+#define X(field, value) if (name == #field) { p.field = py::cast<double>(v); known = true; }
+            ROBOTNAV_NAV_PARAMS(X)
+#undef X
+            if (!known) throw std::invalid_argument("no such setting: " + name);
+        }
+        return p;
+    };
+    auto run_dict = [](const nav::Run& r) {
+        const py::ssize_t n = r.steps;
+        py::dict o;
+        o["end"] = r.end; o["seconds"] = r.seconds; o["error"] = r.error; o["route"] = r.route; o["alarms"] = r.alarms;
+        o["true"] = grid(r.truth, {n, 3}); o["vel"] = grid(r.vel, {n, 3}); o["est"] = grid(r.est, {n, 3});
+        o["cov"] = grid(r.cov, {n, 3}); o["r95"] = grid(r.r95, {n}); o["ground"] = grid(r.ground, {n});
+        o["state"] = grid(r.state, {n}); o["reading"] = grid(r.reading, {n}); o["cloud"] = grid(r.cloud, {n});
+        o["onboard"] = grid(r.onboard, {static_cast<py::ssize_t>(r.onboard.size())});
+        o["dots"] = grid(r.dot, {n, r.dots, 3});
+        return o;
+    };
+    nv.def("defaults", [] {
+        const nav::Params p;
+        py::dict d;
+#define X(field, value) d[#field] = p.field;
+        ROBOTNAV_NAV_PARAMS(X)
+#undef X
+        return d;
+    });
+    nv.def("batch",
+           [params_of, run_dict](const nav::Ground& g, const std::vector<std::pair<Grid2D, double>>& plans, const std::vector<int>& which,
+                                 const std::vector<std::uint64_t>& keys, const std::vector<int>& modes,
+                                 const std::vector<std::array<double, 2>>& off, bool stop, bool land, int dots, const py::dict& settings,
+                                 int threads) {
+               std::vector<nav::Plan> ps;
+               for (const auto& [at, total] : plans) ps.push_back({flat<double>(at, static_cast<int>(at.shape(0)), 3, "plan"), total});
+               std::vector<nav::Job> jobs;
+               const nav::Params p = params_of(settings);
+               for (std::size_t i = 0; i < keys.size(); ++i)
+                   jobs.push_back({&ps.at(which.at(i)), keys[i], modes.at(i), p, {off.at(i)[0], off.at(i)[1], stop, land, dots}});
+               std::vector<nav::Run> runs;
+               {
+                   py::gil_scoped_release nogil;
+                   runs = nav::batch(g, jobs, threads);
+               }
+               py::list out;
+               for (const nav::Run& r : runs) out.append(run_dict(r));
+               return out;
+           },
+           py::arg("ground"), py::arg("plans"), py::arg("which"), py::arg("keys"), py::arg("modes"), py::arg("off"),
+           py::arg("stop") = true, py::arg("land") = true, py::arg("dots") = 0, py::arg("settings") = py::dict(),
+           py::arg("threads") = 0, "Many flights on the thread pool: flight i flies plans[which[i]] with keys[i] and modes[i].");
+    nv.def("wide_berth", &nav::wide_berth, py::arg("airspace"), py::arg("pads"), py::arg("margin"), py::arg("pad"));
+    nv.def("digest", &nav::digest_text, py::arg("map"));
 }

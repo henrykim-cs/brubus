@@ -244,10 +244,11 @@ def wide_berth(air: Airspace, pads, margin: float, pad: float = NAV["pad"]) -> A
 
 
 def trips(ground: Ground, air: Airspace, key: int, margin: float, n: int = 0, seconds: float = 0.0,
-          shortest: float = 45.0, planner=fly) -> list:
+          shortest: float = 45.0, engine=None) -> list:
     """Random flights between open cells at least `shortest` metres apart, each planned with the wider berth: `n` of
     them on their own, or, given `seconds`, as many as fill that time, each starting where the last one ended.
     Returns [(plan's voxels, the route's seconds)]."""
+    berth, find = (wide_berth, fly) if engine is None else (engine.wide_berth, engine.fly)   # (robotnav.cpp: faster)
     rng = splitmix64(key)
     open_ = np.flatnonzero(ground.cover.ravel() == 0)
     cell = lambda: divmod(int(open_[int(rng() * len(open_))]), ground.cols)
@@ -258,7 +259,7 @@ def trips(ground: Ground, air: Airspace, key: int, margin: float, n: int = 0, se
             if not seconds:
                 a = cell()
             continue
-        fl = planner(wide_berth(air, [a, b], margin) if margin else air, a, b)
+        fl = find(berth(air, [a, b], margin) if margin else air, a, b)
         if not fl.found:
             if not seconds:
                 a = cell()
@@ -269,9 +270,9 @@ def trips(ground: Ground, air: Airspace, key: int, margin: float, n: int = 0, se
     return out
 
 
-def patrol(ground: Ground, air: Airspace, key: int, margin: float, seconds: float = 600.0, planner=fly):
+def patrol(ground: Ground, air: Airspace, key: int, margin: float, seconds: float = 600.0, engine=None):
     """Trips flown one after the other without landing, as one plan of `seconds`."""
-    legs = trips(ground, air, key, margin, seconds=seconds, planner=planner)
+    legs = trips(ground, air, key, margin, seconds=seconds, engine=engine)
     vox = list(legs[0][0])
     for v, _ in legs[1:]:
         vox += v[1:]
@@ -531,7 +532,7 @@ class KalmanFilter:
         self.P[0, 0] = self.P[1, 1] = sigma * sigma
         self.P[2:, 2:] = linear_cov(p)
         self.alarmed = False
-        self.restarts = 0
+        self.picks = self.restarts = 0
         self.settle()
 
     def _take(self, PH, S, nu):
@@ -614,6 +615,8 @@ class Run:
     alarms: list                   # seconds at which the alarm went
     onboard: np.ndarray            # the map it carried
     route: int                     # steps of the route itself (the hover and the descent come after)
+    dots: np.ndarray               # (n, dots, 3) some of the particles, to draw: x, y, weight over the average weight
+    cloud: np.ndarray              # (n,) goes up when the particles are drawn anew (the dots are then other ones)
 
     @property
     def off(self) -> np.ndarray:
@@ -628,10 +631,11 @@ def _limit(ax, ay, most):
 
 
 def navigate(ground: Ground, plan: np.ndarray, total: float, key: int, mode: str = "all", start_off=(0.0, 0.0),
-             stop: bool = True, land: bool = True, onboard=None, **settings) -> Run:
+             stop: bool = True, land: bool = True, onboard=None, dots: int = 0, **settings) -> Run:
     """Fly a plan without GPS. plan: (x, y, height) every dt up to `total` seconds, then the landing (unless land is
     False). start_off: metres the drone is off at the start without knowing. stop=False flies on through whatever it
-    touches (for tests of the filter alone). settings: NAV's, by name."""
+    touches (for tests of the filter alone). dots: how many of the particles to keep at each step, for drawing.
+    settings: NAV's, by name."""
     p = {**NAV, **settings}
     m = MODES[mode]
     dt = p["dt"]
@@ -662,7 +666,10 @@ def navigate(ground: Ground, plan: np.ndarray, total: float, key: int, mode: str
     flt.settle()
     cx = cy = cz = 0.0                                # the autopilot's correction
     T, V, E, CV, R95, ST, RD, GR = [], [], [], [], [], [], [], []
-    alarms = []
+    alarms, DT, CL = [], [], []
+    if not m["pf"]:
+        dots = 0
+    every = flt.n // dots if dots else 1
     flown, end, reading, measured = 0.0, "landed", R_NONE, 0.0
     h_drop = h
     for i in range(n + 1):
@@ -672,6 +679,10 @@ def navigate(ground: Ground, plan: np.ndarray, total: float, key: int, mode: str
         st = LOST if (flt.alarmed or r95 > p["lost"]) else DEGRADED if r95 > p["ok"] else OK
         T.append((x, y, h)); E.append((flt.mx, flt.my, own - eh_hat)); CV.append((flt.cxx, flt.cxy, flt.cyy))
         R95.append(r95); ST.append(st); RD.append(reading); GR.append(measured)
+        CL.append(flt.picks + flt.restarts)
+        if dots:
+            q = slice(0, dots * every, every)
+            DT.append(np.stack([flt.x[q], flt.y[q], flt.w[q] * flt.n], axis=1))
         t = i * dt
         if stop:
             if not ground.inside(x, y):
@@ -729,7 +740,66 @@ def navigate(ground: Ground, plan: np.ndarray, total: float, key: int, mode: str
         flt.settle()
     err = math.sqrt((x - f(pad[0])) * (x - f(pad[0])) + (y - f(pad[1])) * (y - f(pad[1])))
     return Run(end, (len(T) - 1) * dt, err, np.array(T), np.array(V), np.array(E), np.array(CV), np.array(R95),
-               np.array(ST), np.array(RD), np.array(GR), alarms, onboard, min(n_plan - 1, len(T) - 1))
+               np.array(ST), np.array(RD), np.array(GR), alarms, onboard, min(n_plan - 1, len(T) - 1),
+               np.array(DT).reshape(len(T), dots, 3), np.array(CL))
+
+
+# ---------------------------------------------------------------- many flights, on whichever engine there is
+ENGINE = "auto"                    # "python", "cpp", or "auto": the C++ core if it is built (the flights are the same)
+
+
+def flights(ground: Ground, plans, which, keys, modes, off=None, stop: bool = True, land: bool = True, dots: int = 0,
+            engine: str | None = None, threads: int = 0, **settings) -> list[Run]:
+    """Many flights: flight i flies plans[which[i]] (each plan as plan_of gives it) with keys[i] and modes[i]."""
+    from . import cpp
+    engine = ENGINE if engine is None else engine
+    off = [(0.0, 0.0)] * len(keys) if off is None else off
+    if engine == "python" or (engine == "auto" and not cpp.available()):
+        return [navigate(ground, *plans[j], k, m, start_off=o, stop=stop, land=land, dots=dots, **settings)
+                for j, k, m, o in zip(which, keys, modes, off)]
+    nv = cpp.core().nav
+    names = list(MODES)
+    res = nv.batch(nv.Ground(ground.surf, ground.top, np.asarray(ground.cover, dtype=np.int32)),
+                   [(np.asarray(a, float), float(s)) for a, s in plans], [int(j) for j in which], [int(k) for k in keys],
+                   [names.index(m) for m in modes], [(float(a), float(b)) for a, b in off], stop=stop, land=land,
+                   dots=dots, settings=flat_settings(settings), threads=threads)
+    out = []
+    for r in res:
+        r["end"] = ENDS[r["end"]]
+        r["onboard"] = r["onboard"].reshape(ground.rows, ground.cols)
+        out.append(Run(**r))
+    return out
+
+
+def flat_settings(settings: dict) -> dict:
+    """Settings as the C++ core names them: every one a number."""
+    out = {}
+    for k, v in settings.items():
+        if k in ("crown", "rock"):
+            out[k + "_lo"], out[k + "_hi"] = (float(q) for q in v)
+        else:
+            out[k] = float(v)
+    return out
+
+
+def digest_text(t: Terrain, presets, theme: str, seed: int) -> str:
+    """robotnav nav-digest on one map, from the reference: the same flights and lines, to the last bit."""
+    from .airspace import make_airspace
+    from .radar import _bits, _fnv
+    air, g = make_airspace(t), ground_of(t)
+    out = []
+    for k in (2, 19):
+        a, b = presets[k]["start"], presets[k]["goal"]
+        fl = fly(wide_berth(air, [a, b], NAV["margin"]), a, b)
+        plan, total = plan_of(air, fl.voxels)
+        out.append(f"nav {theme} path {k + 1} voxels {len(fl.voxels)} {_fnv(np.array(fl.voxels))} plan {_fnv(plan)}")
+        for name, mode, kw in [(m, m, {}) for m in MODES] + [("all off", "all", dict(start_off=(6.0, -8.0), stop=False))]:
+            r = navigate(g, plan, total, look_seed(seed, k), mode, dots=30, **kw)
+            h = _fnv(r.true, r.vel, r.est, r.cov, r.r95, r.state, r.reading, r.ground, r.cloud, np.array(r.alarms),
+                     r.onboard, r.dots)
+            out.append(f"nav {theme} path {k + 1} {name} end {ENDS.index(r.end)} steps {len(r.true)} alarms {len(r.alarms)} "
+                       f"clouds {r.cloud[-1]} error {_bits(r.error)} run {h}")
+    return "\n".join(out) + "\n"
 
 
 # ---------------------------------------------------------------- flights of one route, drawn
@@ -747,8 +817,8 @@ def preset_plan(theme: str, number: int, seed: int = 3, margin: float | None = N
     return t, ground_of(t), a, b, plan, total
 
 
-def plot_tracks(theme: str, number: int, path, flights: int = 40, seed: int = 1) -> dict:
-    """`flights` flights of one route, on the inertial unit alone and with every sensor: where each one really goes
+def plot_tracks(theme: str, number: int, path, count: int = 40, seed: int = 1) -> dict:
+    """`count` flights of one route, on the inertial unit alone and with every sensor: where each one really goes
     and where it comes down. Returns each side's runs."""
     from .radar import BG, BLUE, DIM, INK, _ax, _style
     plt = _style()
@@ -759,9 +829,9 @@ def plot_tracks(theme: str, number: int, path, flights: int = 40, seed: int = 1)
     out = {}
     tint = {"inertial": "#ff9d5c", "all": "#ffd34d"}
     for ax, mode in zip(axes, ("inertial", "all")):
-        runs = out[mode] = [navigate(g, plan, total, look_seed(seed, k), mode) for k in range(flights)]
+        runs = out[mode] = flights(g, [(plan, total)], [0] * count, [look_seed(seed, k) for k in range(count)], [mode] * count)
         down = [r for r in runs if r.end == "landed"]
-        _ax(ax, f"{MODE_NAMES[mode]}: {len(down)} of {flights} come down, "
+        _ax(ax, f"{MODE_NAMES[mode]}: {len(down)} of {count} come down, "
                 f"{sum(r.error <= 2 for r in down)} of them within 2 m of the pad")
         ax.grid(False)
         ax.imshow(shade, cmap="gray", vmin=-0.4, vmax=1.7, extent=(-0.5, g.cols - 0.5, g.rows - 0.5, -0.5))
@@ -786,7 +856,7 @@ def plot_tracks(theme: str, number: int, path, flights: int = 40, seed: int = 1)
         leg = ax.legend(loc="lower left", facecolor=BG, edgecolor="#2a323b", fontsize=8.5, framealpha=0.85)
         for q in leg.get_texts():
             q.set_color(INK)
-    fig.text(0.01, 0.01, f"{flights} flights of one route without GPS (the {theme}'s path {number}), each with its own "
+    fig.text(0.01, 0.01, f"{count} flights of one route without GPS (the {theme}'s path {number}), each with its own "
              "sensor errors, the same ones on both sides.", color=DIM, fontsize=9)
     fig.tight_layout(rect=(0, 0.035, 1, 1))
     fig.savefig(path, facecolor=BG)
