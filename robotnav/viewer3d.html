@@ -93,6 +93,19 @@ h1 { font-family: var(--f-display); font-weight: 700; font-size: 24px; line-heig
 .ai-note { margin: 0; font-size: 11px; line-height: 1.45; color: var(--muted); }
 .ai-note b { color: var(--ink); font-weight: 600; }
 @media (max-width: 760px) { #ai .ai-note, #ai .ai-why { display: none; } }   /* on a phone the panel keeps to the essentials */
+/* flying without GPS: the setting on the Air board, and the Navigation panel */
+.nav-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 10px 16px 0; font-size: 11px; color: var(--muted); }
+.nav-row .chip { padding: 5px 8px; font-size: 12px; } .nav-row .chip:disabled { opacity: 0.45; cursor: default; }
+.nav-row .chip[aria-pressed="true"]:not([data-nav=""]) { border-color: var(--nav); background: var(--nav); color: #1a0d24; }
+#nav { --nav: #cf8cff; } .nav-row { --nav: #cf8cff; }
+#nav .sense-title { color: var(--nav); } .nav-dot { background: var(--nav); box-shadow: 0 0 0 3px rgba(207, 140, 255, 0.22); }
+.nav-state { font-family: var(--f-data); font-weight: 600; font-size: 11.5px; padding: 3px 8px; border: 1px solid var(--edge); border-radius: 4px; color: var(--ink); }
+.nav-state.warn { color: var(--caution); border-color: var(--caution); } .nav-state.bad { color: #ff8a83; border-color: #ff8a83; }
+.nav-sim { font-size: 10.5px; color: var(--muted); font-style: italic; }
+#board #nav { margin: 10px 0 0; padding: 10px 16px 8px; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+#nav-strip { display: block; width: 100%; height: 74px; border-radius: 3px; background: rgba(0, 0, 0, 0.28); }
+#nav .sense-msg { min-height: 1.5em; } #nav .sense-msg.end { color: var(--ink); font-weight: 600; font-size: 13px; }
+@media (max-width: 760px) { #nav-strip { height: 48px; } #nav .ai-note { display: none; } }
 .eyes-dot { background: #74d39a; box-shadow: 0 0 0 3px rgba(116, 211, 154, 0.22); }
 .eyes-frames { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .eyes-frames figure { margin: 0; display: grid; gap: 3px; min-width: 0; }
@@ -555,6 +568,11 @@ body.ops-on .hud { display: none; }
       <tbody id="rows"></tbody>
     </table>
     <p class="board-save" id="board-save" role="status" hidden></p>
+    <div class="nav-row" id="nav-row" role="group" aria-label="GPS" hidden>GPS
+      <button class="chip" data-nav="" aria-pressed="true">On</button><button class="chip" data-nav="inertial" aria-pressed="false" title="GPS drops out as the drone leaves the pad: it adds up what its inertial unit feels">Lost: inertial only</button><button class="chip" data-nav="laser" aria-pressed="false" title="A laser measures the ground below, and the drone looks for where on its map that ground is">+ laser and map</button><button class="chip" data-nav="all" aria-pressed="false" title="A camera pointing down measures its speed over the ground as well">+ camera</button>
+      <button class="chip" id="nav-next" title="The same trip with other sensor errors" hidden>Another flight</button>
+      <span id="nav-why" hidden></span>
+    </div>
     <div class="toggles" id="board-toggles">
       <button class="chip watch-btn" id="t-watch" title="Replay two planners searching, side by side, one cell per tick each">▶ Watch the search</button>
       <button class="chip" id="t-short" aria-pressed="true">Shortest route</button>
@@ -614,6 +632,19 @@ body.ops-on .hud { display: none; }
       </div>
       <p class="sense-msg" id="ai-msg" role="status" aria-live="polite"></p>
       <p class="ai-note" id="ai-study"></p>
+    </section>
+    <section class="board sense" id="nav" aria-label="Navigation without GPS" hidden>
+      <div class="sense-head">
+        <span class="sense-title"><span class="sense-dot nav-dot" aria-hidden="true"></span>Navigation · GPS lost</span>
+        <span class="nav-state" id="nav-state">—</span>
+      </div>
+      <div class="sense-stats">
+        <div class="g" title="The radius it is 95% sure to be within (r95)"><span>Knows its position to</span><output id="nav-r95">—</output></div>
+        <div class="g"><span>Really off by</span><output id="nav-off">—</output> <span class="nav-sim">only the simulation knows this</span></div>
+      </div>
+      <canvas id="nav-strip" role="img" aria-label="The last 60 metres of ground: as the laser measured it, over the map's heights where the drone thinks it flew" hidden></canvas>
+      <p class="ai-note" id="nav-key" hidden>Last 60 m of ground: <b>dots</b>, as the laser measured it (hollow: a treetop); <b>line</b>, its map where it thinks it flew. A steady gap between them is the error of its own height.</p>
+      <p class="sense-msg" id="nav-msg" role="status" aria-live="polite"></p>
     </section>
     <section class="board sense" id="eyes" aria-label="Camera: what Bruce sees" hidden>
       <div class="sense-head">
@@ -820,6 +851,7 @@ body.ops-on .hud { display: none; }
 <script id="eyes-core" type="text/plain">/*__EYES__*/</script>
 <script>/*__TRACKER__*/</script>
 <script id="radar-core">/*__RADAR__*/</script>
+<script id="nav-core">/*__NAV__*/</script>
 <script>/*__DYNAMICS__*/</script>
 <script>/*__TIPLIGHTS__*/</script>
 <script>
@@ -3787,7 +3819,7 @@ void groundOverlay(inout vec3 col) {
     const cx0 = (Math.min(...pts.map(p => p[0])) + Math.max(...pts.map(p => p[0]))) / 2;
     const cy0 = (Math.min(...pts.map(p => p[1])) + Math.max(...pts.map(p => p[1]))) / 2;
     const blocks = [[-1e4, -1e4, m, 1e4], [W - m, -1e4, 1e4, 1e4], [-1e4, -1e4, 1e4, m], [-1e4, H - m, 1e4, 1e4]];   // screen edges
-    for (const id of ["title-board", "board", "drone", "paths", "tele", "planbar", "tour-cap", "sense", "ai", "eyes", "ops-top", "ops-left", "ops-right", "ops-bottom"]) {   // every panel on show
+    for (const id of ["title-board", "board", "drone", "paths", "tele", "planbar", "tour-cap", "sense", "ai", "nav", "eyes", "ops-top", "ops-left", "ops-right", "ops-bottom"]) {   // every panel on show
       const el = $(id), r = el.getBoundingClientRect();                                     // (a phone's path list is a
       if (!el.hidden && r.width && !(id === "paths" && narrow())) blocks.push([r.left - m, r.top - m, r.right + m, r.bottom + m]);   // brief overlay)
     }
@@ -4364,7 +4396,12 @@ void main() { gl_FragColor = vec4(uCol, uA); }`,
   }
   const floorAt = (x, z) => Math.max(groundH(x, z), waterAt(x, z));   // what a drone lands on, or skims over
   air.clock = 0; air.dyn = DYNAMICS.drone(); air.dynOf = null;
+  const nav = { mode: "", k: 0, trip: "", worker: null, eng: null, engMap: null, wMap: null, out: new Map(), dead: false, uiT: 1, shown: "" };   // flying without GPS (below)
   function airFlight(rt) {                          // take-off, the route, landing: built once per route
+    if (nav.mode) return navFlight(rt);
+    return planFlight(rt);
+  }
+  function planFlight(rt) {                         // ... as planned (and, with GPS, as flown)
     if (rt.flight) return rt.flight;
     const a = rt.pts[0], b = rt.pts[rt.pts.length - 1], t0 = rt.curve.getTangentAt(0, new THREE.Vector3()), t1 = rt.curve.getTangentAt(1, new THREE.Vector3());
     rt.flight = DYNAMICS.flight(routeSampler(rt), rt.tAt[rt.tAt.length - 1],
@@ -4521,7 +4558,7 @@ void main() {
     return Object.assign(rt, { cost: secs, objective: f.cost, idx, cells: idx.map(i => [(i / C) | 0, i % C]), pts, stepT, seenS,
                                stats: { distance_m: dist, climb_m: climb, rough_m: 0, top_m: topH } });
   }
-  const planPair = (s, g) => (air.on ? [airRoute(s, g, true), airRoute(s, g, false)] : ai.on ? aiRoutes(s, g)
+  const planPair = (s, g) => (air.on ? [airPlan(s, g, true), airPlan(s, g, false)] : ai.on ? aiRoutes(s, g)
     : eyes.on ? eyesRoutes(s, g) : runPlanners(s, g));
   function buildCurtain() {                         // thin lines from the route down to the ground: how high it flies
     if (air.curtain) { scene.remove(air.curtain); air.curtain.geometry.dispose(); air.curtain.material.dispose(); air.curtain = null; }
@@ -4560,6 +4597,7 @@ void main() {
     $("key-rover-icon").classList.toggle("air", on); $("key-tower").hidden = !on;
     document.querySelector("#board .note").textContent = on ? NOTE_AIR : NOTE_GROUND;
     document.querySelector("#board-table thead th:nth-child(4)").textContent = on ? "Seen s" : "Climb m";
+    navUI();
     if (!parked) {
       const ranked = installPair(START, GOAL, planPair(START, GOAL));
       playing = true; syncPlay();
@@ -4605,8 +4643,10 @@ void main() {
       const tA = current.tAt, last = tA.length - 1;
       let k = 0, hi = last;
       while (k < hi) { const mid = (k + hi + 1) >> 1; if (tA[mid] <= simT) k = mid; else hi = mid - 1; }
-      watchers = whoSees(current.voxels[k]);
+      const nf = navFlown();                        // (without GPS it isn't where the plan has it)
+      watchers = nf ? navWhoSees(nf.believes(air.clock, navB)) : whoSees(current.voxels[k]);
     }
+    if (nav.mode && !landed) P.set(x, y, z);        // (nor on the map, in the gauges and in the wind)
     air.seenNow = watchers.length > 0;
     air.list.forEach((tw, n) => {
       const on = watchers.includes(n), hx = toX(tw.c), hz = toZ(tw.r);
@@ -4624,6 +4664,235 @@ void main() {
       if (on !== tw.watching) { tw.watching = on; tw.tag.set(on ? "TRACKING" : "", on ? "hostile" : ""); }
     });
     d.tag.sprite.position.set(x, y + 0.85, z);
+  }
+  // ---------------------------------------------------------------- flying without GPS (README, "Flying without GPS")
+  // GPS drops out as the drone leaves the pad. The C++ core works the whole flight out in a worker when the setting, the
+  // path or the route is picked (robotnav/nav.js), so what follows only plays it back: the drone flies its true path,
+  // and in one colour round it is what it believes: a ghost where it thinks it is, a ring it is 95% sure to be inside,
+  // the particles as dots of light on the ground, and its laser. With GPS on nothing here runs.
+  const NAV_INK = "#cf8cff", NAV_REACH = 60;
+  const navB = {}, navD = [0, 0, 0];
+  const navCan = () => !nav.dead && !!CORE_B64 && typeof WebAssembly === "object" && typeof BigInt === "function";
+  const navFlown = () => (nav.mode && flying(current) && current.nav ? current.nav.fl : null);
+  const navWaiting = () => !!nav.mode && flying(current) && !(current.nav && current.nav.fl);
+  function airPlan(start, goal, stealth) {          // a route; without GPS, one that keeps a wider berth
+    if (!nav.mode) return airRoute(start, goal, stealth);
+    const real = airspace;
+    let rt;
+    try {
+      airspace = Object.assign({}, real, { free: NAVJS.wideBerth(real.free, AIRC.levels, R, C, [start, goal], SCENE.nav.margin, SCENE.nav.pad) });
+      rt = airRoute(start, goal, stealth);
+    } finally { airspace = real; }
+    return rt.found ? rt : airRoute(start, goal, stealth);   // (no way through with that much room: the usual route)
+  }
+  function navFlight(rt) {                          // the flight as flown; until the core has it, the plan's (and the clock waits)
+    const base = planFlight(rt), a = rt.cells[0], b = rt.cells[rt.cells.length - 1], trip = `${MAP.key}/${a}/${b}`;
+    if (nav.trip !== trip) { if (nav.trip) nav.k = 0; nav.trip = trip; navUI(); }   // another trip starts from its first flight
+    const id = `${trip}/${rt.key}/${nav.mode}/${nav.k}`;
+    if (rt.nav && rt.nav.id === id) return rt.nav.fl || base;
+    const total = rt.tAt[rt.tAt.length - 1];
+    rt.nav = { id, fl: null, plan: NAVJS.planOf(base.sample, total, R, C), base };
+    rt.flightRef = DYNAMICS.makeRef(base.sample);
+    navAsk(rt, { id, plan: rt.nav.plan, total, key: NAVJS.flightKey(`${trip}/${rt.key}`, nav.k), mode: nav.mode, dots: NAVJS.DOTS });
+    return rt.nav.fl || base;
+  }
+  function navAsk(rt, req) {
+    nav.out.clear(); nav.out.set(req.id, { rt, req });   // (only the latest is wanted)
+    if (!nav.worker && !nav.eng && !nav.engWait) {
+      try {
+        const w = new Worker(URL.createObjectURL(new Blob([$("radar-core").textContent, "\n", $("nav-core").textContent], { type: "text/javascript" })));
+        w.onmessage = ev => { if (ev.data.type === "run") navGot(ev.data.run); else if (ev.data.type === "error") navNoWorker(); };
+        w.onerror = ev => { if (ev.preventDefault) ev.preventDefault(); navNoWorker(); };
+        w.postMessage({ type: "init", wasm: radarBytes() });
+        nav.worker = w; nav.wMap = null;
+      } catch (e) { navNoWorker(); }
+    }
+    if (nav.worker) {
+      if (nav.wMap !== MAP.key) { nav.worker.postMessage({ type: "map", map: radarMapData() }); nav.wMap = MAP.key; }
+      nav.worker.postMessage({ type: "fly", req });
+    } else if (nav.eng) navRun(req);
+  }
+  function navRun(req) {                            // a flight on this thread's core
+    if (nav.engMap !== MAP.key) { nav.eng.load(radarMapData()); nav.engMap = MAP.key; }
+    navGot(nav.eng.fly(req, R * C));
+  }
+  function navNoWorker() {                          // the worker failed: the core on this thread; without that, GPS stays on
+    if (nav.worker) { nav.worker.terminate(); nav.worker = null; }
+    if (nav.eng || nav.engWait) return;
+    nav.engWait = true;
+    const wasi = { clock_time_get: () => 0, fd_close: () => 0, fd_seek: () => 0, fd_write: () => 0 };
+    WebAssembly.instantiate(radarBytes(), { wasi_snapshot_preview1: wasi }).then(({ instance }) => {
+      instance.exports._initialize(); nav.eng = NAVJS.engine(instance.exports); nav.engWait = false;
+      [...nav.out.values()].forEach(o => navRun(o.req));
+    }).catch(() => { nav.dead = true; nav.engWait = false; nav.out.clear(); setNav(""); navUI(); });
+  }
+  function navGot(run) {                            // a flight is back: fly it, unless another has been picked since
+    const o = nav.out.get(run.id);
+    if (!o) return;
+    nav.out.delete(run.id);
+    const rt = o.rt;
+    if (!rt.nav || rt.nav.id !== run.id) return;
+    rt.nav.fl = NAVJS.flight(run, rt.nav.plan, rt.nav.base, R, C, DYNAMICS.DRONE.skid - 0.06, SCENE.nav.hold);
+    rt.flightRef = DYNAMICS.makeRef(rt.nav.fl.sample);
+    const i = rt.nav.fl.cell, inSea = OBS[i] === 3 && !(MAP.ponds || []).some(p => p.cells.includes(i));
+    rt.nav.line = NAVJS.endLine(rt.nav.fl, OBS[i], inSea);
+    if (rt === current) snap = true;
+  }
+  function setNav(mode) {                           // "" (GPS on), "inertial", "laser" or "all"
+    if (mode === nav.mode || (mode && !navCan())) return;
+    const same = !!mode === !!nav.mode;             // (the same routes: only the flight is another one)
+    nav.mode = mode; navUI();
+    if (!mode) nav.out.clear();
+    if (!air.on) return;
+    if (plan.mode) exitPlan();
+    if (parked) { renderPathsList(); return; }
+    if (same) restartLap(false);
+    else {
+      const key = current && current.key, ranked = installPair(START, GOAL, planPair(START, GOAL));
+      select((ranked.find(r => r.key === key && r.found) || bestPlanner(ranked)).name, false);   // the route that was picked, planned again
+      drawMapLayer();
+    }
+    playing = true; syncPlay();
+  }
+  function navWhoSees(b) {                          // the towers with a clear line to where the drone really is
+    const r = b.z + (R - 1) / 2, c = b.x + (C - 1) / 2, out = [];
+    if (r < 0 || c < 0 || r > R - 1 || c > C - 1) return out;
+    air.list.forEach((tw, n) => {
+      const dr = r - tw.r, dc = c - tw.c, dy = b.y - tw.eye;
+      if (dr * dr + dc * dc + dy * dy <= AIRC.sight * AIRC.sight && lineOfSight(airspace.top, tw.r, tw.c, tw.eye, r, c, b.y)) out.push(n);
+    });
+    return out;
+  }
+  const NVE = { row: $("nav-row"), chips: [...document.querySelectorAll("[data-nav]")], next: $("nav-next"), why: $("nav-why"), panel: $("nav"),
+                state: $("nav-state"), r95: $("nav-r95"), off: $("nav-off"), strip: $("nav-strip"), key: $("nav-key"), msg: $("nav-msg") };
+  if (!narrow()) $("board").insertBefore(NVE.panel, $("board-toggles"));   // (on a phone the board is folded: there it stays in the middle)
+  const NOTE_NAV = "In violet: where the drone thinks it is, and the ring it is 95% sure to be inside. Without GPS both routes keep 2 m clear of everything but the pads. Times and seconds seen are the plan's; Seen and Hidden follow where it really is.";
+  function navUI() {
+    const can = navCan();
+    NVE.row.hidden = !air.on;
+    NVE.chips.forEach(b => { b.setAttribute("aria-pressed", String(b.dataset.nav === nav.mode)); b.disabled = !can && !!b.dataset.nav; });
+    NVE.next.hidden = !nav.mode;
+    NVE.why.hidden = can;
+    NVE.why.textContent = can ? "" : "Flying without GPS needs WebAssembly, which this browser doesn't have or has turned off.";
+    if (air.on) document.querySelector("#board .note").textContent = nav.mode ? NOTE_NAV : NOTE_AIR;
+  }
+  NVE.chips.forEach(b => b.addEventListener("click", () => setNav(b.dataset.nav)));
+  NVE.next.onclick = () => { nav.k++; if (!parked && air.on) { restartLap(false); playing = true; syncPlay(); } };
+
+  // what it believes, drawn round the drone: built once, moved every frame
+  const navArt = (() => {
+    const g = new THREE.Group(), col = lin(NAV_INK), flat = o => new THREE.MeshBasicMaterial(Object.assign({ color: col, transparent: true, depthWrite: false, toneMapped: false, fog: false }, o));
+    g.visible = false; scene.add(g);
+    const ghostMat = flat({ opacity: 0.42 }), ghost = air.drone.group.clone(true), drop = [];
+    ghost.traverse(o => { if (o.isMesh && o.castShadow) { o.material = ghostMat; o.castShadow = o.receiveShadow = false; o.renderOrder = 6; } else if (o.isMesh || o.isSprite || o.isLine || o.isPoints) drop.push(o); });
+    drop.forEach(o => o.parent && o.parent.remove(o));
+    ghost.visible = true; g.add(ghost);
+    const tag = labelSprite("where it thinks it is", "rgba(26, 13, 36, 0.82)", NAV_INK, 512, "rgba(207, 140, 255, 0.6)");
+    tag.center.set(0.5, 2.2); tag.scale.multiplyScalar(0.95); g.add(tag);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 6, 1, true), flat({ opacity: 0.75 })); beam.renderOrder = 6; g.add(beam);
+    const SEG = 128, ringG = new THREE.BufferGeometry(), idx = [];
+    ringG.setAttribute("position", new THREE.BufferAttribute(new Float32Array((SEG + 1) * 6), 3));
+    for (let i = 0; i < SEG; i++) { const b = i * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
+    ringG.setIndex(idx);
+    const lie = { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 };
+    const ring = new THREE.Mesh(ringG, flat(Object.assign({ opacity: 0.9 }, lie))); ring.frustumCulled = false; ring.renderOrder = 3; g.add(ring);
+    // the dots: painted on a small canvas and laid over the map's own triangles, so no hill cuts into one
+    const cv = document.createElement("canvas"); cv.width = cv.height = 256;
+    const tex = new THREE.CanvasTexture(cv); tex.flipY = false; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
+    const spot = document.createElement("canvas"); spot.width = spot.height = 32;
+    { const c = spot.getContext("2d"), gr = c.createRadialGradient(16, 16, 0, 16, 16, 16);
+      for (const [at, a] of [[0, 1], [0.3, 0.6], [1, 0]]) gr.addColorStop(at, `rgba(255,255,255,${a})`);
+      c.fillStyle = gr; c.fillRect(0, 0, 32, 32); }
+    const land = new THREE.Mesh(new THREE.BufferGeometry(), flat(Object.assign({ map: tex, opacity: 0.95 }, lie))); land.frustumCulled = false; land.renderOrder = 2.8; g.add(land);
+    return { g, ghost, tag, beam, ring, SEG, cv, cx: cv.getContext("2d"), tex, spot, land, map: null };
+  })();
+  function navLand() {                              // the map's ground (and water) as one sheet, 5 cm up: the dots' canvas
+    const A = navArt;
+    if (A.map === MAP) return;
+    A.map = MAP; A.land.geometry.dispose();
+    const pos = new Float32Array(R * C * 3), uv = new Float32Array(R * C * 2), idx = new Uint32Array((R - 1) * (C - 1) * 6);
+    let n = 0;
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+      const i = r * C + c, w = WL[i];
+      pos[3 * i] = uv[2 * i] = toX(c); pos[3 * i + 1] = (w === w ? Math.max(H[i], w) : H[i]) + 0.05; pos[3 * i + 2] = uv[2 * i + 1] = toZ(r);
+      if (r < R - 1 && c < C - 1) for (const k of [i, i + C, i + 1, i + C + 1, i + 1, i + C]) idx[n++] = k;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+    A.land.geometry = g;
+  }
+  function navTick(dt) {                            // per frame: what it believes, where the drone is drawn
+    const A = navArt, here = !!(nav.mode && flying(current)) && !ops.on && !plan.mode && !replay.on, fl = here ? navFlown() : null;
+    const on = !!fl && air.clock >= 0, show = here && !tour;
+    A.g.visible = on;
+    if (NVE.panel.hidden === show) { NVE.panel.hidden = !show; nav.uiT = 1; }
+    if (on) {
+      const b = fl.believes(air.clock, navB), d = air.drone, p = d.group.position, gx = p.x + b.dx, gz = p.z + b.dz;
+      const far = camera.position.distanceTo(p), thin = Math.max(0.05, far * 0.0022);
+      A.ghost.position.set(gx, p.y + b.dy, gz); A.ghost.quaternion.copy(d.group.quaternion);
+      A.tag.position.set(gx, p.y + b.dy - 0.5, gz);
+      const lay = (x, z) => floorAt(x, z) + 0.07, hx = (C - 1) / 2, hz = (R - 1) / 2, a = A.ring.geometry.attributes.position;
+      for (let i = 0; i <= A.SEG; i++) {
+        const w = i / A.SEG * Math.PI * 2, ca = Math.cos(w), sa = Math.sin(w);
+        for (let j = 0; j < 2; j++) {
+          const rr = Math.max(0, b.r95 + (j ? thin : -thin)), x = clamp(gx + ca * rr, -hx, hx), z = clamp(gz + sa * rr, -hz, hz);
+          a.setXYZ(i * 2 + j, x, lay(x, z), z);
+        }
+      }
+      a.needsUpdate = true;
+      const lit = fl.run.mode !== "inertial" && air.clock < fl.until, foot = floorAt(p.x, p.z);
+      A.beam.visible = lit && p.y > foot + 0.2;
+      if (A.beam.visible) { A.beam.position.set(p.x, (p.y + foot) / 2, p.z); A.beam.scale.set(thin * 0.3, p.y - foot, thin * 0.3); }
+      const D = fl.run.dots;
+      A.land.visible = D > 0;
+      if (D) {
+        navLand();
+        const rad = Math.max(0.16, far * 0.0045), N = A.cv.width, cx = A.cx;
+        let half = 1;
+        for (let i = 0; i < D; i++) { fl.dot(b, i, navD); half = Math.max(half, Math.abs(navD[0] - b.dx), Math.abs(navD[1] - b.dz)); }
+        half = (half + rad) * N / (N - 4);
+        const k = N / (2 * half), s = rad * k;
+        cx.clearRect(0, 0, N, N);
+        for (let i = 0; i < D; i++) {
+          fl.dot(b, i, navD);
+          cx.globalAlpha = clamp(0.5 * navD[2], 0.06, 0.9);
+          cx.drawImage(A.spot, N / 2 + (navD[0] - b.dx) * k - s, N / 2 + (navD[1] - b.dz) * k - s, 2 * s, 2 * s);
+        }
+        A.tex.repeat.set(1 / (2 * half), 1 / (2 * half)); A.tex.offset.set(0.5 - gx / (2 * half), 0.5 - gz / (2 * half)); A.tex.needsUpdate = true;
+        const r0 = clamp(Math.floor(gz - half + hz), 0, R - 1), r1 = clamp(Math.ceil(gz + half + hz), 0, R - 1);
+        A.land.geometry.setDrawRange(r0 * (C - 1) * 6, Math.max(0, r1 - r0) * (C - 1) * 6);   // (only the rows it reaches)
+      }
+    }
+    if (show && (nav.uiT += dt) > 0.1) { nav.uiT = 0; navPanel(fl); }
+  }
+  function navPanel(fl) {                           // the Navigation panel: what it knows, and how it ends
+    const put = (e, s) => { if (e.textContent !== s) e.textContent = s; }, m = v => `${v.toFixed(v < 9.95 ? 1 : 0)} m`;
+    const lost = fl && air.clock >= 0, b = lost ? fl.believes(air.clock, navB) : null, over = lost && air.clock >= fl.end, laser = nav.mode !== "inertial";
+    put(NVE.state, b ? NAVJS.STATES[b.state] : "GPS");
+    NVE.state.className = "nav-state" + (b && b.state ? (b.state === 1 ? " warn" : " bad") : "");
+    put(NVE.r95, b ? `± ${m(b.r95)}` : "—"); put(NVE.off, b ? m(b.off) : "—");
+    NVE.strip.hidden = NVE.key.hidden = !laser;
+    NVE.msg.classList.toggle("end", !!over);
+    put(NVE.msg, over ? current.nav.line : !fl ? "Working the flight out…" : !lost ? "GPS drops out at the top of the climb."
+      : nav.mode === "inertial" ? "It adds up the speeds its inertial unit feels, and their errors with them."
+      : nav.mode === "laser" ? "It looks for where on its map the ground below fits." : "The map tells it where it is; the camera how fast it moves.");
+    if (laser) navStrip(lost ? fl.strip(air.clock, NAV_REACH) : []);
+  }
+  function navStrip(pts) {                          // the ground as measured, over its map's heights where it thinks it flew
+    const cv = NVE.strip, k = Math.min(2, devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight, g = cv.getContext("2d");
+    if (!w) return;
+    if (cv.width !== Math.round(w * k) || cv.height !== Math.round(h * k)) { cv.width = Math.round(w * k); cv.height = Math.round(h * k); }
+    g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, h);
+    if (pts.length < 2) return;
+    let lo = Infinity, hi = -Infinity;
+    for (const p of pts) { lo = Math.min(lo, p.map, p.seen === null ? Infinity : p.seen); hi = Math.max(hi, p.map, p.seen === null ? -Infinity : p.seen); }
+    const mid = (lo + hi) / 2, half = Math.max(1.5, (hi - lo) / 2), X = s => w - 6 + s / NAV_REACH * (w - 12), Y = v => h / 2 - (v - mid) / half * (h / 2 - 8);
+    g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(p.s), Y(p.map)) : g.moveTo(X(p.s), Y(p.map))));
+    g.lineWidth = 1.6; g.strokeStyle = "#c9ced3"; g.stroke();
+    g.fillStyle = g.strokeStyle = NAV_INK; g.lineWidth = 1;
+    for (const p of pts) if (p.seen !== null) { g.beginPath(); g.arc(X(p.s), Y(p.seen), 2, 0, Math.PI * 2); if (p.crown) g.stroke(); else g.fill(); }
+    g.font = `500 10px ${FONT_NUM}`; g.fillStyle = "#8f969d"; g.textAlign = "left"; g.textBaseline = "top";
+    g.fillText(`${hi.toFixed(0)} m`, 4, 3); g.textBaseline = "bottom"; g.fillText(`${lo.toFixed(0)} m`, 4, h - 2);
   }
   const airBtn = document.createElement("button");   // placed beside the map buttons once they exist (switching maps)
 
@@ -5795,11 +6064,13 @@ void main() {
   // In the air the same 20 trips are flown: each path is its stealth flight (and the direct one, for comparison).
   // Flights are worked out in the background, a few per frame, only as the list or the added paths need them, so
   // switching to the air never stalls; added paths get their lines as their flights arrive.
-  const airPaths = { map: null, flights: [], timer: 0, busy: false };
-  const airPathFlights = i => (airPaths.map === MAP ? airPaths.flights[i] : null);
+  // (Without GPS they keep a wider berth, so they are other flights.)
+  const airPaths = { map: null, lost: false, flights: [], timer: 0, busy: false };
+  const airPathsFit = () => airPaths.map === MAP && airPaths.lost === !!nav.mode;
+  const airPathFlights = i => (airPathsFit() ? airPaths.flights[i] : null);
   function airPathsKick() {
     if (!air.on || !MAP || airPaths.busy) return;
-    if (airPaths.map !== MAP) { clearTimeout(airPaths.timer); airPaths.timer = 0; airPaths.map = MAP; airPaths.flights = MAP.presets.map(() => null); }
+    if (!airPathsFit()) { clearTimeout(airPaths.timer); airPaths.timer = 0; airPaths.map = MAP; airPaths.lost = !!nav.mode; airPaths.flights = MAP.presets.map(() => null); }
     if (!airPaths.timer && airPathsWanted().length) airPaths.timer = setTimeout(airPathsPump, 0);
   }
   function airPathsWanted() {                       // the added paths first, then the whole list while it's open
@@ -5809,7 +6080,7 @@ void main() {
   }
   function airPathsPump() {
     airPaths.timer = 0;
-    if (!air.on || airPaths.map !== MAP) return;
+    if (!air.on || !airPathsFit()) return;
     const want = airPathsWanted();
     if (!want.length) return;
     airReady();
@@ -5818,7 +6089,7 @@ void main() {
     let k = 0, added = false;
     while (k < want.length && (k === 0 || performance.now() - t0 < 10)) {
       const i = want[k++], pr = MAP.presets[i];
-      airPaths.flights[i] = { stealth: airRoute(pr.start, pr.goal, true), direct: airRoute(pr.start, pr.goal, false) };
+      airPaths.flights[i] = { stealth: airPlan(pr.start, pr.goal, true), direct: airPlan(pr.start, pr.goal, false) };
       added = added || extraOn.has(i);
     }
     if (added) { buildExtras(); drawMapLayer(); }
@@ -6186,6 +6457,7 @@ void main() {
     if (!pathsPanel.hidden) showPaths(false);
     if (ai.on) setAi(false, true);
     if (eyes.on) setEyes(false, true);
+    setNav("");                                     // (its air stop flies with GPS)
     const at = TOUR_MAPS.indexOf(fromMap);
     tour = { k: at >= 0 ? at : 0, t: 0, step: 0 };
     tourBtn.setAttribute("aria-pressed", "true"); tourBtn.textContent = "■ Stop tour";
@@ -8018,6 +8290,10 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       if (w === "noguess") out.noguess = true;
       if (w === "cinematic") out.cinematic = true;
       if (w === "radar") out.radar = true;
+      if (w === "nogps") out.nogps = true;
+      if (w === "inertial" || w === "laser") out.nav = w;
+      const fm = /^f(\d{1,4})$/.exec(w);
+      if (fm && +fm[1] > 0) out.flight = +fm[1] - 1;
       if (w === "calm" || w === "breeze" || w === "windy" || w === "storm") out.weather = w;
       if (w === "fill") out.fill = true;
       if (w === "nofill") out.nofill = true;
@@ -8034,7 +8310,10 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     const d = drivenPreset(), parts = [MAP.key];
     if (d >= 0) parts.push(`p${d + 1}`);
     if (ops.on) parts.push("ops");
-    else if (air.on) parts.push("air");
+    else if (air.on) {
+      parts.push("air");
+      if (nav.mode) { parts.push("nogps"); if (nav.mode !== "all") parts.push(nav.mode); if (nav.k) parts.push(`f${nav.k + 1}`); }
+    }
     else if (ai.on) { parts.push("ai"); if (ai.trips !== AIS.nets[AIS.nets.length - 1].trips) parts.push(`t${ai.trips}`); }
     else if (eyes.on) {
       parts.push("camera"); if (eyes.eye !== "net") parts.push(EYE_HASH[eyes.eye]);
@@ -8309,7 +8588,8 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     const finishing = driving && !current.growing && (flown ? air.clock >= total : simT >= total);
     if (playing && driving) {
       if (flown) {
-        air.clock += dt * playback; simT = clamp(air.clock, 0, total);
+        if (!navWaiting()) air.clock += dt * playback;   // (without GPS the flight is worked out first, on the pad)
+        simT = clamp(air.clock, 0, flown.until === undefined ? total : flown.until);
         if (air.clock >= total + flown.post && (finishT += dt) > 1.5) restartLap(true);   // landed: a moment, then again
       } else if (!finishing) simT = Math.min(total, simT + dt * playback);
       else if ((finishT += dt) > (current.key === DSTAR.key || current.drive ? 7 : 3.2)) restartLap(true);   // time to read how the drive went
@@ -8332,7 +8612,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       ops.paused = paused; radar.holding = hold;
       if (ops.sensor === "radar") radarDraw();
     }
-    else if (air.on) airTick(dt, t, v, P, T, playing ? playback : 1);
+    else if (air.on) { airTick(dt, t, v, P, T, playing ? playback : 1); if (nav.mode) gy = groundH(P.x, P.z); }
     else {
     const gear = bruceDrive(bruceRouteRef(current), simT, snap, dt, playing ? playback : 1);
     current.curve.getPointAt(Math.min(1, (s + 5) / current.len), lookP); lookP.sub(P);
@@ -8353,6 +8633,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     weatherTick(dt, t);
     if (world.tufts && world.tufts.visible)          // grass tiles wholly beyond the tufts' 34 m reach are skipped
       for (const m of world.tufts.children) m.visible = m.geometry.boundingSphere.distanceToPoint(camera.position) < 34;
+    navTick(dt);
     drapeRing(P.x, P.z, 1 + 0.03 * Math.sin(t * 3));
     ringMat.opacity = 0.7 + 0.25 * Math.sin(t * 3);
     if (current.tube) {                             // the route ahead of the rover (the planner shows all of it);
@@ -8490,7 +8771,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
   // changes, the planner bar opens. The picture glides to the new framing (easeView).
   if (window.ResizeObserver) {
     const refit = new ResizeObserver(() => { if (MAP && mode === "course") viewFit = computeOverviewFit(); });
-    for (const id of ["title-board", "board", "drone", "paths", "tele", "planbar", "tour-cap", "sense", "ai", "eyes", "ops-top", "ops-left", "ops-right", "ops-bottom"]) refit.observe($(id));
+    for (const id of ["title-board", "board", "drone", "paths", "tele", "planbar", "tour-cap", "sense", "ai", "nav", "eyes", "ops-top", "ops-left", "ops-right", "ops-bottom"]) refit.observe($(id));
   }
   if (matchMedia("(max-width: 760px)").matches) $("board").open = false;
   resize();
@@ -8504,7 +8785,10 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     loadMap(link.map !== undefined ? link.map : 0, link.path === undefined && !link.view);
     if (link.path >= 0 && link.path < MAP.presets.length) drivePreset(link.path, !!link.view && MODES[link.view].follow);
     if (link.sensor && !parked) { const rt = routes.find(r => r.key === DSTAR.key && r.found); if (rt) select(rt.name, false); }
-    if (link.air) setAir(true, !!link.view);
+    if (link.air) {
+      if (link.nogps && navCan()) { nav.mode = link.nav || "all"; nav.k = link.flight || 0; }
+      setAir(true, !!link.view);
+    }
     if (link.ai && AIS) {
       if (link.trips === 0 || AIS.nets.some(n => n.trips === link.trips)) ai.trips = link.trips;
       setAi(true, !!link.view);
