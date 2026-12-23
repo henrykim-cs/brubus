@@ -11,6 +11,7 @@
 
 #include "robotnav/airspace.hpp"
 #include "robotnav/digest.hpp"
+#include "robotnav/nav.hpp"
 #include "robotnav/planners.hpp"
 #include "robotnav/radar.hpp"
 #include "robotnav/sensing.hpp"
@@ -183,5 +184,50 @@ RN_EXPORT(rn_radar_alpha) double rn_radar_alpha() { return radar::params().alpha
 // The radar's digest of the loaded map (cpp/tests/radar.digest's lines for it); rn_text_length its length.
 RN_EXPORT(rn_radar_digest) const char* rn_radar_digest() {
     W->text = radar::digest_text(W->map);
+    return W->text.c_str();
+}
+
+// ---------------------------------------------------------------- flying without GPS (robotnav/nav.hpp)
+namespace {
+struct NavState {
+    nav::Ground ground;                              // the loaded map's, made by rn_nav_map
+    nav::Run run;                                    // the last flight
+    std::vector<double> table;                       // it, NAV_FIELDS numbers a step
+};
+NavState* NS_ = nullptr;
+constexpr int NAV_FIELDS = 17;
+}  // namespace
+
+RN_EXPORT(rn_nav_map) void rn_nav_map() {
+    delete NS_;
+    NS_ = new NavState;
+    NS_->ground = nav::ground_of(W->map);
+}
+// One flight of a plan (n rows of x, y, height, every 0.1 s, and the route's seconds) with key (two 32-bit halves) and
+// what it carries (nav::MODES' order). dots: how many particles to keep a step. How many steps; the rest from below.
+RN_EXPORT(rn_nav_fly) int rn_nav_fly(const double* plan, int n, double total, unsigned key_lo, unsigned key_hi, int mode, int dots) {
+    nav::Options o;
+    o.dots = dots;
+    const std::uint64_t key = (static_cast<std::uint64_t>(key_hi) << 32) | key_lo;
+    NS_->run = nav::navigate(NS_->ground, nav::Plan{{plan, plan + 3 * n}, total}, key, nav::MODES[mode], {}, o);
+    const nav::Run& r = NS_->run;
+    NS_->table.clear();
+    for (int i = 0; i < r.steps; ++i)
+        for (double v : {r.truth[3 * i], r.truth[3 * i + 1], r.truth[3 * i + 2], r.vel[3 * i], r.vel[3 * i + 1], r.vel[3 * i + 2],
+                         r.est[3 * i], r.est[3 * i + 1], r.est[3 * i + 2], r.cov[3 * i], r.cov[3 * i + 1], r.cov[3 * i + 2],
+                         r.r95[i], double(r.state[i]), double(r.reading[i]), r.ground[i], double(r.cloud[i])})
+            NS_->table.push_back(v);
+    return r.steps;
+}
+// Each step: true x, y, height; velocity x, y, up; estimated x, y, height; var x, cov xy, var y; r95; state; what the
+// laser's reading was taken for; the ground as measured; the cloud's number. NAV_FIELDS each.
+RN_EXPORT(rn_nav_table) const double* rn_nav_table() { return NS_->table.data(); }
+RN_EXPORT(rn_nav_dots) const double* rn_nav_dots() { return NS_->run.dot.data(); }   // [step][dot] x, y, weight
+RN_EXPORT(rn_nav_onboard) const double* rn_nav_onboard() { return NS_->run.onboard.data(); }
+RN_EXPORT(rn_nav_end) int rn_nav_end() { return NS_->run.end; }
+RN_EXPORT(rn_nav_error) double rn_nav_error() { return NS_->run.error; }
+RN_EXPORT(rn_nav_route) int rn_nav_route() { return NS_->run.route; }
+RN_EXPORT(rn_nav_digest) const char* rn_nav_digest() {   // cpp/tests/nav.digest's lines for the loaded map
+    W->text = nav::digest_text(W->map);
     return W->text.c_str();
 }

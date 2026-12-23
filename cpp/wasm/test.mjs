@@ -1,6 +1,6 @@
 // The WebAssembly build of the C++ core, checked under Node: it must print the very digest the native builds print
 // (cpp/tests/golden.digest: every result on every preset trip of the three maps, bit for bit), and the towers' radar
-// the very looks (cpp/tests/radar.digest); its Monte Carlo trials must not depend on how they are batched.
+// the very looks (cpp/tests/radar.digest), and the flights without GPS the very flights (cpp/tests/nav.digest); its Monte Carlo trials must not depend on how they are batched.
 //   node cpp/wasm/test.mjs [robotnav_core.wasm]
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -54,7 +54,7 @@ function load(text) {
 
 let failures = 0;
 const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) failures++; };
-let digest = "", radarDigest = "", lookMs = [];
+let digest = "", radarDigest = "", navDigest = "", lookMs = [], navMs = [];
 for (const theme of ["grassland", "desert", "island"]) {
     const map = load(readFileSync(join(root, "maps", `${theme}.map`), "utf8"));
     const at = x.rn_digest();
@@ -79,6 +79,18 @@ for (const theme of ["grassland", "desert", "island"]) {
         lookMs.push((performance.now() - t0) / 50);
     }
     x.rn_free(mv);
+    const nat = x.rn_nav_digest();
+    navDigest += Buffer.from(x.memory.buffer, nat, x.rn_text_length()).toString("latin1");
+    // a flight's time: 40 s across the middle of the map with every sensor, and the page's 300 dots
+    x.rn_nav_map();
+    const plan = [];
+    for (let i = 0; i <= 362; i++) { const a = i * 0.1 * 5 / 25; plan.push(map.C / 2 + 25 * Math.cos(a), map.R / 2 + 25 * Math.sin(a), 40); }
+    const pl = put(Float64Array, plan);
+    for (let k = 0; k < 6; k++) {
+        const t0 = performance.now(), n = x.rn_nav_fly(pl, 363, 36.2, k, 7, 3, 300);
+        if (k && n > 300) navMs.push((performance.now() - t0) * 400 / n);
+    }
+    x.rn_free(pl);
 }
 const golden = readFileSync(join(root, "cpp", "tests", "golden.digest"), "latin1").replace(/\r\n/g, "\n");
 check(digest === golden, `the digest of the three maps is cpp/tests/golden.digest, byte for byte (${digest.split("\n").length - 1} lines)`);
@@ -92,6 +104,13 @@ if (radarDigest !== radarGolden) {
     const a = radarDigest.split("\n"), b = radarGolden.split("\n"), k = a.findIndex((l, j) => l !== b[j]);
     console.log(`first difference, line ${k + 1}:\n  wasm   ${a[k]}\n  golden ${b[k]}`);
 }
+const navGolden = readFileSync(join(root, "cpp", "tests", "nav.digest"), "latin1").replace(/\r\n/g, "\n");
+check(navDigest === navGolden, `the flights without GPS on the three maps are cpp/tests/nav.digest, byte for byte (${navDigest.split("\n").length - 1} lines)`);
+if (navDigest !== navGolden) {
+    const a = navDigest.split("\n"), b = navGolden.split("\n"), k = a.findIndex((l, j) => l !== b[j]);
+    console.log(`first difference, line ${k + 1}:\n  wasm   ${a[k]}\n  golden ${b[k]}`);
+}
 const avg = (q) => q.reduce((a, b) => a + b, 0) / q.length;
 console.log(`     a radar look with its maps: ${avg(lookMs.filter((_, k) => k % 2 === 0)).toFixed(2)} ms calm, ${avg(lookMs.filter((_, k) => k % 2)).toFixed(2)} ms in the Storm`);
+console.log(`     40 s of flight without GPS, every sensor: ${avg(navMs).toFixed(0)} ms`);
 process.exit(failures ? 1 : 0);
