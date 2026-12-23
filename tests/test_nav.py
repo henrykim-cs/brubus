@@ -488,6 +488,7 @@ def test_the_page_has_the_gps_control_and_the_navigation_panel(tmp_path):
     assert 'id="nav-core"' in html and "const NAVJS" in html and "/*__NAV__*/" not in html
     assert 'if (w === "nogps") out.nogps = true;' in html and 'parts.push("nogps")' in html      # the link words
     assert 'w === "inertial" || w === "laser" || w === "lost"' in html
+    assert 'if (w === "overview") out.view = "course";' in html and 'else if (air.on) parts.push("overview");' in html
     assert '"nav":{"margin":' in html.replace(" ", "")
     lent = html[html.index("function airPlan("):html.index("function navFlight(")]
     assert "finally { airspace = real; }" in lent                   # the narrowed airspace is only lent to the planner

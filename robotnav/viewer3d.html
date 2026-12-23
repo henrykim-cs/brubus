@@ -8343,6 +8343,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       const pm = /^p(\d{1,2})$/.exec(w);
       if (pm) out.path = +pm[1] - 1;
       if (Object.keys(VIEW_WORD).includes(w)) out.view = w;
+      if (w === "overview") out.view = "course";
       if (w === "search" || w === "sensor" || w === "bench" || w === "air" || w === "ops" || w === "demo" || w === "ai" || w === "camera") out[w] = true;
       if (w === "sensoronly") out.sensorOnly = true;
       if (w === "ahead") out.ahead = true;
@@ -8390,7 +8391,10 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     }
     else if (replay.on) parts.push("search");
     else if (sensing()) parts.push("sensor");
-    if (!plan.mode && !ops.on && VIEW_WORD[mode]) parts.push(VIEW_WORD[mode]);
+    if (!plan.mode && !ops.on) {
+      if (VIEW_WORD[mode]) parts.push(VIEW_WORD[mode]);
+      else if (air.on) parts.push("overview");       // (in the air, a link without a camera's word opens behind the drone)
+    }
     if (look.cine) parts.push("cinematic");
     if (ops.on && ops.sensor === "radar") parts.push("radar");
     if (weather.key !== "breeze") parts.push(weather.key);   // (Breeze, the default, adds no word)

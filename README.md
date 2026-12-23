@@ -164,7 +164,7 @@ chosen errors.
 - **Flying without GPS**: [`#island/p20/air/nogps`](https://henrykim-cs.github.io/brubus/#island/p20/air/nogps) flies the
   drone round the island and over the sea with no GPS: in violet, where it thinks it is and how sure it is. Compare
   [`#island/p20/air/nogps/inertial`](https://henrykim-cs.github.io/brubus/#island/p20/air/nogps/inertial), on its inertial
-  unit alone, and [`#grassland/p9/air/nogps/lost/top`](https://henrykim-cs.github.io/brubus/#grassland/p9/air/nogps/lost/top),
+  unit alone, and [`#grassland/p9/air/nogps/lost/overview`](https://henrykim-cs.github.io/brubus/#grassland/p9/air/nogps/lost/overview),
   where it wakes up lost and 2,000 dots close in on it. See [Flying without GPS](#flying-without-gps).
 - **The operator console**: [`#grassland/ops/demo`](https://henrykim-cs.github.io/brubus/#grassland/ops/demo) opens the
   console and runs a short mission by itself: the tank is tasked, three drones are assigned a survey
@@ -451,7 +451,7 @@ that run of heights fits. This is **terrain navigation**. It needs no signal fro
 In the page, press **✈ Air** and choose a **GPS** setting on the stage board:
 [`#island/p20/air/nogps`](https://henrykim-cs.github.io/brubus/#island/p20/air/nogps) crosses the sea with every sensor,
 `/inertial` and `/laser` after it take sensors away, and
-[`/lost`](https://henrykim-cs.github.io/brubus/#grassland/p9/air/nogps/lost/top) wakes the drone up not knowing where it is.
+[`/lost`](https://henrykim-cs.github.io/brubus/#grassland/p9/air/nogps/lost/overview) wakes the drone up not knowing where it is.
 The drone is drawn where it really is; in violet are a ghost where it thinks it is, the ring it is 95% sure to be
 inside, and dots for the places it still thinks possible. Over the sea the ring widens, because flat water looks the
 same everywhere, and it closes again over the hills. **Another flight** flies the same trip with new sensor errors.
@@ -535,7 +535,7 @@ sure to 3 m for 3 s with no alarm, it plans a route from there and flies it. On 
 | Desert | 99.8% | 17.6 s (24.9 s) | 2.1 s | 1 | 99.2% | 0.33 m |
 | Island | 100.0% | 15.5 s (20.0 s) | 4.5 s | 2 | 99.1% | 0.27 m |
 
-**How the settings were chosen.** The number of guesses, the alarm's level, the map error the filter allows for, the 2 m
+**How the settings were chosen.** The number of guesses, the alarm's level, the map error the filter allows for and the 2 m
 berth were chosen on the validation maps (the viewer's three) by rules fixed beforehand, and so were the lost drone's two
 safeguards, by comparing variants there. The test maps were then flown with those settings.
 `robotnav/assets/nav.card.json` holds the values tried for the first four, how much the results change with other sensor
