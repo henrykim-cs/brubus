@@ -1,4 +1,5 @@
 """Flying without GPS (robotnav/nav.py): the drift, the filters, the alarm and the wider berth."""
+import json
 import math
 import shutil
 import subprocess
@@ -11,7 +12,8 @@ import pytest
 from robotnav import airspace as A
 from robotnav import cpp, nav
 from robotnav.mapfile import read_map
-from robotnav.terrain import NONE, TREE, WATER, preset_routes, solvable_map
+from robotnav.radar import look_seed
+from robotnav.terrain import NONE, SHORTEST_TIE, TREE, WATER, preset_routes, solvable_map
 from robotnav.tracking import VALIDATION_MAPS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -239,3 +241,148 @@ def test_no_filter_beats_the_bound_where_only_the_ground_tells(theme):
                            [mode] * 400, stop=False, bound=True, canopy=0.0)
         rms, bound = (math.sqrt(np.mean([(getattr(r, f)[:r.route + 1] ** 2).mean() for r in runs])) for f in ("off", "bound"))
         assert 0.93 < rms / bound < 1.4, (mode, rms, bound)
+
+
+# ---------------------------------------------------------------- the page
+def flight_key(name: str, number: int) -> int:
+    """robotnav/nav.js's flightKey: the FNV-1a hash of the trip's name, and the number of the flight."""
+    h = 0x811C9DC5
+    for ch in name.encode():
+        h = (h ^ ch) * 0x01000193 & 0xFFFFFFFF
+    return look_seed(h, number)
+
+
+def page_map(t, air):
+    """A map as the page hands it to robotnav/radar.js."""
+    C = t.cols
+    return dict(key=t.meta["theme"], rows=t.rows, cols=C, cell=float(t.cell_size), max_grade=float(t.max_grade),
+                uphill=float(t.uphill_penalty), short_tie=SHORTEST_TIE, heights=[float(v) for v in t.height.ravel()],
+                surface=[int(v) for v in t.surface.ravel()], obstacle=[int(v) for v in t.obstacle.ravel()],
+                costs=[float(c) for c in t.surface_costs], sea=None if t.sea_level is None else float(t.sea_level),
+                ponds=[dict(level=float(p["level"]), cells=[r * C + c for r, c in p["cells"]]) for p in t.ponds],
+                towers=[[int(r), int(c)] for r, c in air.towers])
+
+
+@lru_cache(maxsize=None)
+def in_the_page(theme):
+    """Six trips of a map, each in all three settings, flown and played back as the page does it (tools/nav_check.js)."""
+    import tempfile
+    t, air, presets = course(theme)
+    g = nav.ground_of(t)
+    jobs, berths = [], []
+    for k in (1, 4, 8, 12, 16, 19):
+        plan, total = route(theme, k)
+        for mode in ("inertial", "laser", "all"):
+            jobs.append(dict(plan=[float(v) for v in plan.ravel()], total=total, name=f"{theme}/{k}/stealth", number=k % 3, mode=mode))
+    for k in (1, 12):
+        pads = [[int(v) for v in presets[k][w]] for w in ("start", "goal")]
+        berths.append(dict(free="".join("1" if v else "0" for v in air.free.ravel()), levels=air.free.shape[0], pads=pads,
+                           margin=nav.NAV["margin"], pad=nav.NAV["pad"]))
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "cases.json"
+        f.write_text(json.dumps(dict(map=page_map(t, air), top=[float(v) for v in g.surf.ravel()], flights=jobs, berths=berths, hold=nav.NAV["hold"])))
+        out = subprocess.run(["node", str(ROOT / "tools" / "nav_check.js"), str(f)], capture_output=True, text=True, check=True)
+    return jobs, berths, json.loads(out.stdout)
+
+
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="needs Node to run the page's flights")
+
+
+@needs_node
+@pytest.mark.parametrize("theme", THEMES)
+def test_the_page_flies_the_flights_python_flies(theme):
+    """The same plan and key: the same flight, to the last bit; and the key comes from the trip alone, so every setting
+    meets the same sensor errors."""
+    jobs, _, out = in_the_page(theme)
+    g = nav.ground_of(course(theme)[0])
+    keys = [flight_key(j["name"], j["number"]) for j in jobs]
+    runs = nav.flights(g, [route(theme, k) for k in (1, 4, 8, 12, 16, 19)], [i // 3 for i in range(len(jobs))], keys, [j["mode"] for j in jobs])
+    for j, key, r, p in zip(jobs, keys, runs, out["flights"]):
+        assert p["key"] == [key & 0xFFFFFFFF, key >> 32]
+        assert p["planned"] < 1e-9                                  # the page's plan of the route is the plan
+        assert nav.ENDS[p["end"]] == r.end and p["error"] == r.error
+        T = np.array(p["table"]).reshape(-1, 17)
+        for col, a in ((0, r.true), (3, r.vel), (6, r.est), (9, r.cov)):
+            assert np.array_equal(T[:, col:col + 3], a), (j["name"], j["mode"], col)
+        assert np.array_equal(T[:, 12], r.r95) and np.array_equal(T[:, 13], r.state)
+    assert len(set(keys)) == 6
+
+
+@needs_node
+@pytest.mark.parametrize("theme", THEMES)
+def test_the_page_plays_back_the_flight_that_was_flown(theme):
+    """The ghost stands off the drone by the run's own error, at 30 and at 144 frames a second and after going back;
+    the drone's path goes through the run's true positions; and a drone that lands stands still on the ground that is
+    there, pad or not, while one that touched something or left the map hovers where that happened."""
+    jobs, _, out = in_the_page(theme)
+    ends = set()
+    for j, p in zip(jobs, out["flights"]):
+        w, rest = p["play"], p["play"]["rest"]
+        assert w["asked"] > 1000 and w["ghost"] < 1e-9 and w["same"], (j["name"], j["mode"])
+        assert w["trail"] < 1e-9
+        assert w["dots"] == (0 if j["mode"] == "inertial" else 20)
+        ends.add(p["end"])
+        if w["landed"]:
+            assert rest["on"] and rest["speed"] < 0.05 and rest["from"] < 1.0, (j["name"], j["mode"], rest)
+            assert -0.1 < rest["over"] < 0.6                        # (on a slope its middle stands higher over the ground)
+        else:
+            assert not rest["on"] and rest["speed"] < 1.0 and rest["from"] < 1.5, (j["name"], j["mode"], rest)
+    assert nav.LANDED in ends
+
+
+@needs_node
+def test_the_page_says_how_a_flight_ended():
+    seen = set()
+    for theme in THEMES:
+        jobs, _, out = in_the_page(theme)
+        for p in out["flights"]:
+            e, s, line = p["error"], f"{math.floor((len(p['table']) // 17 - 1) * 0.1 + 0.5)} s", p["play"]["line"]
+            seen.add(nav.ENDS[p["end"]])
+            if p["end"] == nav.LANDED:
+                assert line[0].startswith("Down ") and line[0].endswith(" m from the pad") and abs(float(line[0].split()[1]) - e) <= 0.0501
+                assert [q[len(line[0]):] for q in line] == ["", ", on a rock", ", in a tree", ", in the sea", ", in a pond"]
+            elif p["end"] == nav.TOUCHED:
+                assert line == [f"Touched {w} after {s}" for w in ("the ground", "a rock", "a tree", "the water", "the water")]
+            else:
+                assert line == [f"Left the map after {s}"] * 5
+    assert seen >= {"landed", "touched"}
+
+
+@needs_node
+@pytest.mark.parametrize("theme", THEMES)
+def test_the_pages_wide_berth_is_the_references(theme):
+    _, berths, out = in_the_page(theme)
+    air = course(theme)[1]
+    for b, got in zip(berths, out["berths"]):
+        want = nav.wide_berth(air, b["pads"], b["margin"], b["pad"]).free
+        assert got == "".join("1" if v else "0" for v in want.ravel())
+
+
+@needs_node
+def test_the_strip_of_ground_is_what_was_measured():
+    """The panel's last 60 m of ground: the laser's readings against the map it carries, back along the believed track."""
+    jobs, _, out = in_the_page(THEMES[0])
+    for j, p in zip(jobs, out["flights"]):
+        T = np.array(p["table"]).reshape(-1, 17)
+        strip = p["play"]["strip"]
+        i1 = min(int(p["play"]["until"] / 0.1 + 1e-9), len(T) - 1)
+        rows = T[i1 - len(strip) + 1:i1 + 1]
+        assert strip[-1]["s"] == 0 and strip[0]["s"] >= -60
+        assert [q["seen"] for q in strip] == [r[15] if r[14] else None for r in rows]
+        if j["mode"] == "inertial":
+            assert all(q["seen"] is None for q in strip)
+        else:
+            assert abs(sum(q["seen"] is not None for q in strip) + strip[0]["s"]) <= 2     # a reading for every metre flown
+
+
+def test_the_page_has_the_gps_control_and_the_navigation_panel(tmp_path):
+    from robotnav.scene3d import write_viewer
+    html = write_viewer([solvable_map("grassland", seed=3, size=32)], tmp_path / "v.html").read_text()
+    for el in ('id="nav-row"', 'data-nav="" aria-pressed="true"', 'data-nav="inertial"', 'data-nav="laser"', 'data-nav="all"',
+               'id="nav-next"', 'id="nav-why"', 'id="nav-r95"', 'id="nav-off"', 'id="nav-strip"', 'id="nav-msg"', "only the simulation knows this"):
+        assert el in html, el
+    assert 'id="nav-core"' in html and "const NAVJS" in html and "/*__NAV__*/" not in html
+    assert 'if (w === "nogps") out.nogps = true;' in html and 'parts.push("nogps")' in html      # the link words
+    assert '"nav":{"margin":' in html.replace(" ", "")
+    lent = html[html.index("function airPlan("):html.index("function navFlight(")]
+    assert "finally { airspace = real; }" in lent                   # the narrowed airspace is only lent to the planner
