@@ -9,7 +9,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <memory>
+#include <string>
 
 #include "robotnav/radar.hpp"
 #include "robotnav/thread_pool.hpp"
@@ -28,6 +30,7 @@ constexpr double LN2 = 0.6931471805599453;
 constexpr double SQRT_HALF = 0.7071067811865476;
 constexpr double HALF_PI = 1.5707963267948966;
 constexpr double SQRT_2PI = 2.5066282746310002;
+constexpr double TWO_PI = 6.283185307179586;
 constexpr std::uint64_t GOLDEN = 0x9E3779B97F4A7C15ULL;
 enum Stream { S_START, S_INS, S_WALK, S_ALT, S_LASER, S_CROWN, S_CAM, S_SCALE, S_MAP, S_MOVE, S_PICK, S_SPREAD, S_RESTART, STREAMS };
 enum Linear { VX, VY, AX, AY, HE, ME, SC };          // the linear states each particle carries
@@ -208,6 +211,9 @@ struct Filter {                                      // what the flight reads
     double mean[7] = {};
     bool alarmed = false;
     int picks = 0, restarts = 0;
+    bool lost = false;                               // it has never known where it is: its first guess, moved along by
+    double home_x = 0.0, home_y = 0.0;               // the inertial unit
+    virtual void thin(int, std::uint64_t) {}
     Filter(const Ground& g_, const std::vector<double>& map_, const Params& p_) : g(g_), map(map_), p(p_) {}
     virtual ~Filter() = default;
     virtual void camera(double vx, double vy, double zx, double zy) = 0;
@@ -259,6 +265,10 @@ public:
     void move(int step, double vx, double vy) override {
         const double dt = p.dt;
         const double mvx = (vx - mean[VX]) * dt, mvy = (vy - mean[VY]) * dt;
+        if (lost) {
+            home_x = home_x + mvx;
+            home_y = home_y + mvy;
+        }
         gauss_pairs(k_move, 2 * static_cast<std::uint64_t>(n) * step, n, z1.data(), z2.data());
         for (int a = 0; a < 2; ++a) {
             const int s = VX + a;
@@ -314,6 +324,7 @@ public:
             gd = keep * gd;
             crown = keep * crown;
             like[i] = (gd + crown) + wild;
+            if (lost && !g.inside(x[i], y[i])) like[i] = 0.0;    // (its pad is on the map, and the search stays over it)
             kind[i] = gd > crown + wild ? R_GROUND : crown > wild ? R_CROWN : R_OTHER;
         }
         weigh();
@@ -345,9 +356,11 @@ public:
         average();
         ++restarts;
         gauss_pairs(k_restart, 2 * static_cast<std::uint64_t>(n) * restarts, n, z1.data(), z2.data());
+        // round where it thought it was; a drone that has never known starts again from its first guess
+        const double x0 = lost ? home_x : mx, y0 = lost ? home_y : my, sd = lost ? p.lost_start : p.restart;
         for (int i = 0; i < n; ++i) {
-            x[i] = mx + p.restart * z1[i];
-            y[i] = my + p.restart * z2[i];
+            x[i] = x0 + sd * z1[i];
+            y[i] = y0 + sd * z2[i];
         }
         std::fill(w.begin(), w.end(), 1.0 / n);
         for (int j = 0; j < 7; ++j) std::fill(lin[j].begin(), lin[j].end(), j == ME ? 0.0 : mean[j]);
@@ -365,11 +378,20 @@ public:
         for (int i = 0; i < n; ++i) s += w[i] * w[i];
         average();
         if (1.0 / s < 0.5 * n) {
-            resample();
+            resample(n);
             average();
         }
         radius();
         if (alarmed && r95 < p.ok) alarmed = false;
+    }
+
+    void thin(int m, std::uint64_t key) override {   // go on with m particles, and random numbers of their own
+        resample(m);
+        average();
+        k_move = look_seed(key, S_MOVE + 13);
+        k_pick = look_seed(key, S_PICK + 13);
+        k_spread = look_seed(key, S_SPREAD + 13);
+        k_restart = look_seed(key, S_RESTART + 13);
     }
 
     void dots(int count, std::vector<double>& out) const override {
@@ -484,7 +506,7 @@ private:
     }
     std::vector<std::pair<double, std::int64_t>> ring;
 
-    void resample() {
+    void resample(int m) {                           // m particles from the n there are
         const double h = p.spread, u = uniform(k_pick, picks);
         double last = 0.0;
         for (int i = 0; i < n; ++i) {
@@ -506,27 +528,28 @@ private:
             G[j][1] = (sy * a - sx * b) / det;
         }
         const double l11 = std::sqrt(a), l21 = b / l11, l22 = std::sqrt(std::max(d - l21 * l21, 0.0));
-        gauss_pairs(k_spread, 2 * static_cast<std::uint64_t>(n) * picks, n, z1.data(), z2.data());
-        const double k = std::sqrt(1.0 - h * h) - 1.0, step = last / n;
-        for (int j = 0, i = 0; j < n; ++j) {
+        gauss_pairs(k_spread, 2 * static_cast<std::uint64_t>(n) * picks, m, z1.data(), z2.data());
+        const double k = std::sqrt(1.0 - h * h) - 1.0, step = last / m;
+        for (int j = 0, i = 0; j < m; ++j) {
             const double pos = (j + u) * step;
             while (i < n - 1 && t2[i] <= pos) ++i;
             from[j] = i;
         }
-        for (int j = 0; j < n; ++j) {                // how far each copy moves, then where from
+        for (int j = 0; j < m; ++j) {                // how far each copy moves, then where from
             const double dx = x[from[j]] - mx, dy = y[from[j]] - my;
             t1[j] = k * dx + h * (l11 * z1[j]);
             pred[j] = k * dy + h * (l21 * z1[j] + l22 * z2[j]);
         }
-        for (int j = 0; j < n; ++j) like[j] = x[from[j]] + t1[j];
+        for (int j = 0; j < m; ++j) like[j] = x[from[j]] + t1[j];
         x.swap(like);
-        for (int j = 0; j < n; ++j) like[j] = y[from[j]] + pred[j];
+        for (int j = 0; j < m; ++j) like[j] = y[from[j]] + pred[j];
         y.swap(like);
         for (int s = 0; s < 7; ++s) {
             const double* l = lin[s].data();
-            for (int j = 0; j < n; ++j) like[j] = (l[from[j]] + G[s][0] * t1[j]) + G[s][1] * pred[j];
+            for (int j = 0; j < m; ++j) like[j] = (l[from[j]] + G[s][0] * t1[j]) + G[s][1] * pred[j];
             lin[s].swap(like);
         }
+        n = m;                                       // (the arrays keep their size: every loop runs to n)
         std::fill(w.begin(), w.end(), 1.0 / n);
         ++picks;
     }
@@ -736,29 +759,106 @@ Airspace wide_berth(const Airspace& air, const std::vector<int>& pads, double ma
     return out;
 }
 
+// ---------------------------------------------------------------- waking up lost: what it flies
+int clear_level(const Airspace& air) {
+    const int N = air.R * air.C;
+    for (int k = 0; k < air.L; ++k)
+        if (std::all_of(air.free.begin() + k * N, air.free.begin() + (k + 1) * N, [](char f) { return f != 0; })) return k;
+    return air.L - 1;                                // (none does: the highest there is)
+}
+
+namespace {
+
+Plan search_plan(const Airspace& air, int low, int high, double bx, double by, const Params& p) {
+    const double dt = p.dt, mx = (air.C - 1) / 2.0, my = (air.R - 1) / 2.0, rad = p.circle;
+    const double z0 = air.alt[low], z1 = air.alt[high], rise = (high - low) * move_time(0, 0, 1);
+    const double dx = bx - mx, dy = by - my, far = std::sqrt(dx * dx + dy * dy);
+    const double ux = far > 1e-9 ? dx / far : 1.0, uy = far > 1e-9 ? dy / far : 0.0;
+    const double way = std::fabs(far - rad), side = rad > far ? 1.0 : -1.0;
+    Plan out;
+    const int n = static_cast<int>(std::ceil(p.give_up / dt));
+    out.total = n * dt;
+    for (int i = 0; i <= n; ++i) {
+        const double t = i * dt;
+        if (t < rise) {
+            out.at.insert(out.at.end(), {bx, by, z0 + (z1 - z0) * (t / rise)});
+            continue;
+        }
+        const double s = (t - rise) * AIR.speed;
+        if (s < way) {
+            const double q = far + side * s;
+            out.at.insert(out.at.end(), {mx + q * ux, my + q * uy, z1});
+            continue;
+        }
+        const double turn = (s - way) / (TWO_PI * rad);
+        double sn, cs;
+        sincos_turns(turn - std::floor(turn), sn, cs);
+        out.at.insert(out.at.end(), {mx + rad * (ux * cs - uy * sn), my + rad * (uy * cs + ux * sn), z1});
+    }
+    return out;
+}
+
+// The planner starts from the lowest free voxel over a cell, so it is lent an airspace where the ones below the
+// drone's level are taken.
+Plan route_from(const Airspace& air, int level, double x, double y, int goal, bool stealth, const Params& p, Run& run) {
+    const int m = static_cast<int>(std::floor(p.margin));
+    const int r = static_cast<int>(clip(std::floor(y + 0.5), m, air.R - 1 - m)), c = static_cast<int>(clip(std::floor(x + 0.5), m, air.C - 1 - m));
+    for (int berth = 1; berth >= 0; --berth) {
+        Airspace lent = berth ? wide_berth(air, {goal}, p.margin, p.pad) : air;
+        for (int k = 0; k < level; ++k) lent.free[(k * air.R + r) * air.C + c] = 0;
+        const Flight f = fly(lent, r * air.C + c, goal, stealth);
+        run.voxels = f.voxels;
+        run.nodes = f.nodes;
+        if (f.found) break;
+    }
+    return plan_of(air, run.voxels, p.dt);
+}
+
+}  // namespace
+
 // ---------------------------------------------------------------- a flight
 Run navigate(const Ground& g, const Plan& plan, std::uint64_t key, const Mode& mode, const Params& p, const Options& o,
-             const std::vector<double>* onboard) {
-    const double dt = p.dt, total = plan.total;
+             const std::vector<double>* onboard, const Search* search) {
+    const double dt = p.dt;
     std::uint64_t k_[STREAMS];
     for (int j = 0; j < STREAMS; ++j) k_[j] = look_seed(key, j);
-    const int n_plan = static_cast<int>(plan.at.size() / 3);
-    const double* at = plan.at.data();
-    const double* pad = at + 3 * (n_plan - 1);
+    const double *at = nullptr, *pad = nullptr;
     const double* surf = g.surf.data();
     auto surface = [&](double x, double y) { return height_in(surf, g.rows, g.cols, x, y); };
-    const double down = std::max(p.sink_min, (pad[2] - surface(pad[0], pad[1])) / p.sink);
-    const double drop = total + p.hold;
-    const int n = static_cast<int>(std::ceil((o.land ? drop + down : total) / dt));
+    int n_plan = 0, i0 = 0, n = 0, quiet = 0;
+    double total = 0.0, down = 0.0, drop = 0.0;
+    auto leg = [&](const Plan& q, int from) {        // a plan flown from step `from`: its pad, the landing, the last step
+        at = q.at.data();
+        n_plan = static_cast<int>(q.at.size() / 3);
+        pad = at + 3 * (n_plan - 1);
+        total = q.total;
+        down = std::max(p.sink_min, (pad[2] - surface(pad[0], pad[1])) / p.sink);
+        drop = total + p.hold;
+        i0 = from;
+        n = i0 + static_cast<int>(std::ceil((o.land ? drop + down : total) / dt));
+    };
+    leg(plan, 0);
+    bool searching = search != nullptr;
+    if (searching) {
+        drop = std::numeric_limits<double>::infinity();
+        n = n_plan - 1;
+    }
+    Plan route;                                      // the one it makes when it has found itself
     Run run;
     if (onboard) run.onboard = *onboard;
     else {
         run.onboard = map_error(g, k_[S_MAP], p.map, p.map_len);
         for (std::size_t i = 0; i < run.onboard.size(); ++i) run.onboard[i] = surf[i] + run.onboard[i];
     }
-    const std::vector<double> g0 = gauss(k_[S_START], 0, 2), gi = gauss(k_[S_INS], 0, 4), walk = gauss(k_[S_WALK], 0, 2 * n),
-                              wander = gauss(k_[S_ALT], 0, 2 * (n + 1)), zl = gauss(k_[S_LASER], 0, 2 * (n + 1)),
-                              zc = gauss(k_[S_CAM], 0, 2 * n);
+    const std::vector<double> g0 = gauss(k_[S_START], 0, 2), gi = gauss(k_[S_INS], 0, 4);
+    std::vector<double> walk, wander, zl, zc;
+    auto draws = [&] {                               // the errors step by step (a longer flight draws the same and then more)
+        walk = gauss(k_[S_WALK], 0, 2 * n);
+        wander = gauss(k_[S_ALT], 0, 2 * (n + 1));
+        zl = gauss(k_[S_LASER], 0, 2 * (n + 1));
+        zc = gauss(k_[S_CAM], 0, 2 * n);
+    };
+    draws();
     const double walk_sd = p.ins_walk * std::sqrt(dt), fade = rexp(-dt / p.alt_tau);
     const double scale = p.cam_scale * gauss(k_[S_SCALE], 0, 2)[0];
     double bx = p.ins_v * gi[0], by = p.ins_v * gi[1];
@@ -767,36 +867,64 @@ Run navigate(const Ground& g, const Plan& plan, std::uint64_t key, const Mode& m
 
     double x = at[0] - (p.start * g0[0] + o.off_x), y = at[1] - (p.start * g0[1] + o.off_y), h = at[2] - eh;
     std::unique_ptr<Filter> flt;
-    if (mode.particles) flt = std::make_unique<ParticleFilter>(g, run.onboard, p, key, at[0], at[1], p.start);
+    Params many = p;
+    many.particles = p.lost_particles;
+    if (searching) {
+        x = search->x;
+        y = search->y;
+        flt = std::make_unique<ParticleFilter>(g, run.onboard, many, key, at[0], at[1], p.lost_start);
+        flt->lost = true;
+        flt->home_x = at[0];
+        flt->home_y = at[1];
+        run.early = o.early;
+    } else if (mode.particles) flt = std::make_unique<ParticleFilter>(g, run.onboard, p, key, at[0], at[1], p.start);
     else flt = std::make_unique<KalmanFilter>(g, run.onboard, p, at[0], at[1], p.start);
     flt->settle();
     run.dots = mode.particles ? o.dots : 0;
     double cx = 0.0, cy = 0.0, cz = 0.0, flown = 0.0, measured = 0.0, h_drop = h;
     int reading = R_NONE, end = LANDED;
-    for (int i = 0; i <= n; ++i) {
-        const double own = h + eh, eh_hat = flt->mean[HE], t = i * dt;
+    for (int i = 0;; ++i) {
+        const double own = h + eh, eh_hat = flt->mean[HE];
         run.truth.insert(run.truth.end(), {x, y, h});
         run.est.insert(run.est.end(), {flt->mx, flt->my, own - eh_hat});
         run.cov.insert(run.cov.end(), {flt->cxx, flt->cxy, flt->cyy});
         run.r95.push_back(flt->r95);
-        run.state.push_back(flt->alarmed || flt->r95 > p.lost ? LOST : flt->r95 > p.ok ? DEGRADED : OK);
+        const int state = flt->alarmed || flt->r95 > p.lost ? LOST : flt->r95 > p.ok ? DEGRADED : OK;
+        run.state.push_back(state);
         run.reading.push_back(reading);
         run.ground.push_back(measured);
         run.cloud.push_back(flt->picks + flt->restarts);
-        if (run.dots) flt->dots(run.dots, run.dot);
+        if (searching && run.early) flt->dots(run.early, run.early_dot);
+        else if (!searching && run.dots) flt->dots(run.dots, run.dot);
         ++run.steps;
+        if (searching) {
+            quiet = state == OK ? quiet + 1 : 0;
+            // it has found itself: a route from here, and fewer particles
+            if (quiet > static_cast<int>(std::lround(p.find / dt))) {
+                searching = false;
+                run.found = i;
+                route = route_from(*search->air, search->level, flt->mx, flt->my, search->goal, search->stealth, p, run);
+                leg(route, i);
+                draws();
+                flt->lost = false;
+                flt->thin(static_cast<int>(p.particles), key);
+            }
+        }
+        const double t = (i - i0) * dt;
         if (o.stop) {
             if (!g.inside(x, y)) end = LEFT;
-            else if (t >= 2.0 && t < drop && h < g.top[g.cell(x, y)]) end = TOUCHED;
+            else if (i * dt >= 2.0 && t < drop && h < g.top[g.cell(x, y)]) end = TOUCHED;
         }
         if (i == n || end != LANDED) {
             run.vel.insert(run.vel.end(), {0.0, 0.0, 0.0});
+            if (searching && end == LANDED) end = FLYING;   // (it never found itself, and is still up there)
             break;
         }
         // the autopilot: the plan's velocity, and its estimate steered onto the plan
-        const double *a = at + 3 * std::min(i, n_plan - 1), *b = at + 3 * std::min(i + 1, n_plan - 1);
+        const double *a = at + 3 * std::min(i - i0, n_plan - 1), *b = at + 3 * std::min(i - i0 + 1, n_plan - 1);
         double wx = p.gain * (a[0] - flt->mx), wy = p.gain * (a[1] - flt->my);
         limit(wx, wy, p.corr);
+        if (searching && state == LOST) wx = wy = 0.0;   // (no use steering by a guess: it flies the pattern from where it is)
         double dx = wx - cx, dy = wy - cy;
         limit(dx, dy, p.corr_rate * dt);
         cx = cx + dx;
@@ -812,7 +940,7 @@ Run navigate(const Ground& g, const Plan& plan, std::uint64_t key, const Mode& m
         flt->move(i, ix, iy);
         x = x + vx * dt;
         y = y + vy * dt;
-        if (o.land && t + dt > drop) {               // coming down, onto the ground that is really there
+        if (o.land && !searching && t + dt > drop) {               // coming down, onto the ground that is really there
             if (t <= drop) h_drop = h;
             const double q = std::min((t + dt - drop) / down, 1.0);
             double h1 = surface(x, y);
@@ -827,7 +955,7 @@ Run navigate(const Ground& g, const Plan& plan, std::uint64_t key, const Mode& m
         // the laser: one reading per metre flown along the route
         reading = R_NONE;
         flown = flown + std::sqrt(vx * vx + vy * vy) * dt;
-        if (t + dt > total) flown = 0.0;
+        if (!searching && t + dt > total) flown = 0.0;
         if (flown >= p.spacing) {
             flown = flown - p.spacing;
             if (mode.laser) {
@@ -840,7 +968,7 @@ Run navigate(const Ground& g, const Plan& plan, std::uint64_t key, const Mode& m
                 const double z = ((h - surface(x, y)) - shorter) + p.laser * zl[2 * i];
                 reading = flt->laser(h + eh, z);
                 measured = (h + eh) - z;
-                if (flt->check()) run.alarms.push_back(t + dt);
+                if (flt->check()) run.alarms.push_back(i * dt + dt);
             }
         }
         flt->settle();
@@ -848,8 +976,22 @@ Run navigate(const Ground& g, const Plan& plan, std::uint64_t key, const Mode& m
     run.end = end;
     run.seconds = (run.steps - 1) * dt;
     run.error = std::sqrt((x - pad[0]) * (x - pad[0]) + (y - pad[1]) * (y - pad[1]));
-    run.route = std::min(n_plan - 1, run.steps - 1);
+    run.route = std::min(i0 + n_plan - 1, run.steps - 1);
     return run;
+}
+
+Run wake(const Ground& g, const Airspace& air, int start, int goal, bool stealth, std::uint64_t key, const Params& p, const Options& o) {
+    double ex = 0.0, ey = 0.0;                       // drawn again until both are under the cut
+    for (int j = 0;; ++j) {
+        const std::vector<double> z = gauss(look_seed(key, S_START), 2 * j, 2);
+        ex = p.lost_start * z[0];
+        ey = p.lost_start * z[1];
+        if (std::fabs(ex) <= p.lost_cut && std::fabs(ey) <= p.lost_cut) break;
+    }
+    const int low = air.voxel(start) / (air.R * air.C), high = std::max(low, clear_level(air));
+    const double x = start % air.C, y = start / air.C;
+    const Search s{&air, goal, high, x, y, stealth};
+    return navigate(g, search_plan(air, low, high, x + ex, y + ey, p), key, MODES[3], p, o, nullptr, &s);
 }
 
 std::vector<double> bound(const Ground& g, const Run& run, const Mode& mode, const Params& given) {
@@ -909,6 +1051,15 @@ std::vector<Run> batch(const Ground& g, const std::vector<Job>& jobs, int thread
     return out;
 }
 
+std::vector<Run> wake_batch(const Ground& g, const Airspace& air, const std::vector<Lost>& jobs, const Params& p, const Options& o, int threads) {
+    std::vector<Run> out(jobs.size());
+    ThreadPool pool(threads < 1 ? ThreadPool::hardware() : threads);
+    for (std::size_t i = 0; i < jobs.size(); ++i)
+        pool.run([&, i] { out[i] = wake(g, air, jobs[i].start, jobs[i].goal, jobs[i].stealth, jobs[i].key, p, o); });
+    pool.wait();
+    return out;
+}
+
 // ---------------------------------------------------------------- the digest
 namespace {
 
@@ -964,6 +1115,20 @@ std::string digest_text(const Map& m) {
                           r.cloud.back(), static_cast<unsigned long long>(e), static_cast<unsigned long long>(h.h));
             out += line;
         }
+        // and waking up lost
+        Options o;
+        o.dots = 30;
+        o.early = 200;
+        const Run r = wake(g, air, pr.start, pr.goal, true, look_seed(static_cast<std::uint64_t>(m.seed), k), p, o);
+        Fnv h;
+        h.all(r.truth).all(r.vel).all(r.est).all(r.cov).all(r.r95).all(r.state).all(r.reading).all(r.ground).all(r.cloud);
+        h.all(r.alarms).all(r.onboard).all(r.early_dot).all(r.dot);
+        std::uint64_t e;
+        std::memcpy(&e, &r.error, 8);
+        std::snprintf(line, sizeof line, "nav %s path %d lost end %d steps %d found %d voxels %zu %016llx error %016llx run %016llx\n", m.theme.c_str(),
+                      k + 1, r.end, r.steps, r.found, r.voxels.size(), static_cast<unsigned long long>(Fnv().all(r.voxels).h),
+                      static_cast<unsigned long long>(e), static_cast<unsigned long long>(h.h));
+        out += line;
     }
     return out;
 }

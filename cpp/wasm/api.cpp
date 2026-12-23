@@ -189,13 +189,23 @@ RN_EXPORT(rn_radar_digest) const char* rn_radar_digest() {
 
 // ---------------------------------------------------------------- flying without GPS (robotnav/nav.hpp)
 namespace {
+constexpr int NAV_FIELDS = 17;
 struct NavState {
     nav::Ground ground;                              // the loaded map's, made by rn_nav_map
     nav::Run run;                                    // the last flight
     std::vector<double> table;                       // it, NAV_FIELDS numbers a step
+    int keep() {                                     // a flight into the table; its steps
+        const nav::Run& r = run;
+        table.clear();
+        for (int i = 0; i < r.steps; ++i)
+            for (double v : {r.truth[3 * i], r.truth[3 * i + 1], r.truth[3 * i + 2], r.vel[3 * i], r.vel[3 * i + 1], r.vel[3 * i + 2],
+                             r.est[3 * i], r.est[3 * i + 1], r.est[3 * i + 2], r.cov[3 * i], r.cov[3 * i + 1], r.cov[3 * i + 2],
+                             r.r95[i], double(r.state[i]), double(r.reading[i]), r.ground[i], double(r.cloud[i])})
+                table.push_back(v);
+        return r.steps;
+    }
 };
 NavState* NS_ = nullptr;
-constexpr int NAV_FIELDS = 17;
 }  // namespace
 
 RN_EXPORT(rn_nav_map) void rn_nav_map() {
@@ -210,15 +220,24 @@ RN_EXPORT(rn_nav_fly) int rn_nav_fly(const double* plan, int n, double total, un
     o.dots = dots;
     const std::uint64_t key = (static_cast<std::uint64_t>(key_hi) << 32) | key_lo;
     NS_->run = nav::navigate(NS_->ground, nav::Plan{{plan, plan + 3 * n}, total}, key, nav::MODES[mode], {}, o);
-    const nav::Run& r = NS_->run;
-    NS_->table.clear();
-    for (int i = 0; i < r.steps; ++i)
-        for (double v : {r.truth[3 * i], r.truth[3 * i + 1], r.truth[3 * i + 2], r.vel[3 * i], r.vel[3 * i + 1], r.vel[3 * i + 2],
-                         r.est[3 * i], r.est[3 * i + 1], r.est[3 * i + 2], r.cov[3 * i], r.cov[3 * i + 1], r.cov[3 * i + 2],
-                         r.r95[i], double(r.state[i]), double(r.reading[i]), r.ground[i], double(r.cloud[i])})
-            NS_->table.push_back(v);
-    return r.steps;
+    return NS_->keep();
 }
+// Waking up lost, from the pad at one cell to the pad at another, with the towers as the map has them. early: particles
+// to keep a step until it has found itself, dots after it.
+RN_EXPORT(rn_nav_wake) int rn_nav_wake(int start, int goal, int stealth, unsigned key_lo, unsigned key_hi, int early, int dots) {
+    nav::Options o;
+    o.early = early;
+    o.dots = dots;
+    if (!W->air) W->air = std::make_unique<Airspace>(W->towers.empty() ? make_airspace(W->map) : make_airspace(W->map, W->towers));
+    const std::uint64_t key = (static_cast<std::uint64_t>(key_hi) << 32) | key_lo;
+    NS_->run = nav::wake(NS_->ground, *W->air, start, goal, stealth != 0, key, {}, o);
+    return NS_->keep();
+}
+RN_EXPORT(rn_nav_found) int rn_nav_found() { return NS_->run.found; }        // the step at which it knew where it was, or -1
+RN_EXPORT(rn_nav_early) const double* rn_nav_early() { return NS_->run.early_dot.data(); }   // [step][particle] x, y, weight
+RN_EXPORT(rn_nav_voxels) const int* rn_nav_voxels() { return NS_->run.voxels.data(); }       // the route it planned then
+RN_EXPORT(rn_nav_nodes) int rn_nav_nodes() { return static_cast<int>(NS_->run.nodes); }   // voxels that search looked at
+RN_EXPORT(rn_nav_voxel_count) int rn_nav_voxel_count() { return static_cast<int>(NS_->run.voxels.size()); }
 // Each step: true x, y, height; velocity x, y, up; estimated x, y, height; var x, cov xy, var y; r95; state; what the
 // laser's reading was taken for; the ground as measured; the cloud's number. NAV_FIELDS each.
 RN_EXPORT(rn_nav_table) const double* rn_nav_table() { return NS_->table.data(); }

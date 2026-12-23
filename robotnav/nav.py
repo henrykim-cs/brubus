@@ -39,7 +39,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from .airspace import Airspace, fly, ground_top, move_time, water_levels
+from .airspace import AIR, Airspace, fly, ground_top, move_time, water_levels
 from .radar import _EXPC, LN2, f, gauss_pairs, look_seed, rexp, sincos_turns, splitmix64, uniforms
 from .terrain import ROCK, TREE, WATER, Terrain
 
@@ -72,6 +72,10 @@ NAV = dict(
     gain=1.0, corr=3.0, corr_rate=3.0,   # correction per metre off (1/s), at most (m/s), and how fast it changes (m/s^2)
     hold=0.6, sink=0.8, sink_min=3.0,    # the landing: a hover (s), then down at this speed (m/s) for at least this long
     margin=2, pad=2.5,             # the wider berth (m), and how near the pads it does not apply (m)
+    # waking up lost (wake)
+    lost_start=15.0, lost_cut=30.0,      # how wrong its idea of where it starts is (m, each axis), and at most (m)
+    lost_particles=10000, circle=15.0,   # the particles while it searches; the circle it flies round the map's middle (m)
+    find=3.0, give_up=120.0,             # found when OK for this long (s); it stops searching after so long (s)
 )
 DRONE_W = 3.6                      # the drone's width over its rotors (m)
 
@@ -117,6 +121,7 @@ def vexp(x):
 
 _PHI = (1.330274429, -1.821255978, 1.781477937, -0.356563782, 0.319381530)
 SQRT_2PI = 2.5066282746310002
+TWO_PI = 6.283185307179586
 
 
 def phi(x):
@@ -354,6 +359,7 @@ class ParticleFilter:
         self.P = linear_cov(p)
         self.sur = []                                 # the last readings' squared surprises
         self.alarmed = False
+        self.home = None                              # while lost: its first guess, moved along by the inertial unit
         self._mean()
 
     # each step: camera, move, laser, then the answer
@@ -377,6 +383,8 @@ class ParticleFilter:
         p, dt = self.p, self.p["dt"]
         mx = (vx - self.mean[VX]) * dt
         my = (vy - self.mean[VY]) * dt
+        if self.home is not None:
+            self.home = (self.home[0] + mx, self.home[1] + my)
         z = gauss(self.k_move, 2 * self.n * step, 2 * self.n)
         for v, s, g in ((vx, VX, z[0::2]), (vy, VY, z[1::2])):
             PH = -dt * self.P[:, s]
@@ -419,7 +427,10 @@ class ParticleFilter:
             crown = np.where(on, p["canopy"] * c, crown)
             gnd = np.where(on, (1.0 - p["canopy"]) * gnd, gnd)
         gnd, crown = keep * gnd, keep * crown
-        self._weigh((gnd + crown) + wild)
+        like = (gnd + crown) + wild
+        if self.home is not None:                     # (its pad is on the map, and the search stays over it)
+            like = np.where(self.g.inside(self.x, self.y), like, 0.0)
+        self._weigh(like)
         to_gnd = gnd > crown + wild
         to_crown = ~to_gnd & (crown > wild)
         share = csum(np.where(to_gnd, self.w, 0.0))
@@ -446,8 +457,10 @@ class ParticleFilter:
         self._mean()
         self.restarts += 1
         z = gauss(self.k_restart, 2 * self.n * self.restarts, 2 * self.n)
-        self.x = self.mx + p["restart"] * z[0::2]
-        self.y = self.my + p["restart"] * z[1::2]
+        # round where it thought it was; a drone that has never known starts again from its first guess
+        (x0, y0), sd = ((self.mx, self.my), p["restart"]) if self.home is None else (self.home, p["lost_start"])
+        self.x = x0 + sd * z[0::2]
+        self.y = y0 + sd * z[1::2]
         self.w = np.full(self.n, 1.0 / self.n)
         for j in range(7):
             self.lin[j] = np.full(self.n, self.mean[j])
@@ -491,15 +504,24 @@ class ParticleFilter:
         self.cxx, self.cxy, self.cyy = csum(w * (dx * dx)), csum(w * (dx * dy)), csum(w * (dy * dy))
         self.mean = [csum(w * self.lin[j]) for j in range(7)]
 
-    def _resample(self):
+    def thin(self, n, key):
+        """Go on with n particles: a resampling that draws fewer, then random numbers of their own."""
+        self._resample(n)
+        self._mean()
+        self.k_move, self.k_pick = look_seed(key, S_MOVE + 13), look_seed(key, S_PICK + 13)
+        self.k_spread, self.k_restart = look_seed(key, S_SPREAD + 13), look_seed(key, S_RESTART + 13)
+
+    def _resample(self, m=None):
         """Systematic resampling, then Liu and West's shrinkage: every copy moves a little toward the mean and is
         spread by h times the cloud's own spread, which keeps the cloud's mean and covariance. The linear states move
-        with the position along their regression on it, so what the two say about each other is kept as well."""
-        n, h = self.n, self.p["spread"]
+        with the position along their regression on it, so what the two say about each other is kept as well.
+        m: how many to draw (as many as there are)."""
+        old, h = self.n, self.p["spread"]
+        n = old if m is None else m
         u = f(uniforms(self.k_pick, self.picks, 1)[0])
         c = np.cumsum(self.w)
         pos = (np.arange(n) + u) * (float(c[-1]) / n)
-        i = np.minimum(np.searchsorted(c, pos, side="right"), n - 1)
+        i = np.minimum(np.searchsorted(c, pos, side="right"), old - 1)
         # the regression of each linear state on the position, from the cloud before the draw
         dx, dy = self.x - self.mx, self.y - self.my
         a, b, d = self.cxx + 1e-12, self.cxy, self.cyy + 1e-12
@@ -512,14 +534,14 @@ class ParticleFilter:
         l11 = math.sqrt(a)
         l21 = b / l11
         l22 = math.sqrt(max(d - l21 * l21, 0.0))
-        z = gauss(self.k_spread, 2 * n * self.picks, 2 * n)
+        z = gauss(self.k_spread, 2 * old * self.picks, 2 * n)
         z1, z2 = z[0::2], z[1::2]
         k = math.sqrt(1.0 - h * h) - 1.0
         mx, my = k * dx[i] + h * (l11 * z1), k * dy[i] + h * (l21 * z1 + l22 * z2)
         self.x, self.y = self.x[i] + mx, self.y[i] + my
-        for j in range(7):
-            self.lin[j] = (self.lin[j][i] + G[j][0] * mx) + G[j][1] * my
+        self.lin = np.stack([(self.lin[j][i] + G[j][0] * mx) + G[j][1] * my for j in range(7)])
         self.w = np.full(n, 1.0 / n)
+        self.n = n
         self.picks += 1
 
 
@@ -620,6 +642,11 @@ class Run:
     dots: np.ndarray               # (n, dots, 3) some of the particles, to draw: x, y, weight over the average weight
     cloud: np.ndarray              # (n,) goes up when the particles are drawn anew (the dots are then other ones)
     bound: np.ndarray | None = None   # (n,) the least error (m) the sensors allow (nav.hpp's bound), if asked for
+    # waking up lost (wake): the step at which it had found itself (-1: never, or never lost), the route it planned then,
+    # and the particles up to that step (dots has the steps after it)
+    found: int = -1
+    voxels: list | None = None
+    early: np.ndarray | None = None
 
     @property
     def off(self) -> np.ndarray:
@@ -634,30 +661,35 @@ def _limit(ax, ay, most):
 
 
 def navigate(ground: Ground, plan: np.ndarray, total: float, key: int, mode: str = "all", start_off=(0.0, 0.0),
-             stop: bool = True, land: bool = True, onboard=None, dots: int = 0, **settings) -> Run:
+             stop: bool = True, land: bool = True, onboard=None, dots: int = 0, search=None, **settings) -> Run:
     """Fly a plan without GPS. plan: (x, y, height) every dt up to `total` seconds, then the landing (unless land is
     False). start_off: metres the drone is off at the start without knowing. stop=False flies on through whatever it
     touches (for tests of the filter alone). dots: how many of the particles to keep at each step, for drawing.
-    settings: NAV's, by name."""
+    settings: NAV's, by name. search: wake's; the plan is then the search's, and the route's comes when it is found."""
     p = {**NAV, **settings}
     m = MODES[mode]
     dt = p["dt"]
     k_ = [look_seed(key, j) for j in range(13)]
-    n_plan = len(plan)
-    pad = plan[-1]
-    pad_h = height1(ground.surf, pad[0], pad[1])
-    down = max(p["sink_min"], (f(pad[2]) - pad_h) / p["sink"])
-    drop = total + p["hold"]                          # when the descent starts
-    n = int(math.ceil(((drop + down) if land else total) / dt))
+
+    def leg(plan, total, i0):                         # a plan flown from step i0: its length, its pad, the landing, the last step
+        pad = plan[-1]
+        down = max(p["sink_min"], (f(pad[2]) - height1(ground.surf, pad[0], pad[1])) / p["sink"])
+        drop = total + p["hold"]                      # when the descent starts
+        return len(plan), pad, down, drop, i0 + int(math.ceil(((drop + down) if land else total) / dt))
+
+    i0, searching, quiet, found, voxels = 0, search is not None, 0, -1, None
+    n_plan, pad, down, drop, n = leg(plan, total, 0)
+    if searching:
+        drop, n = math.inf, len(plan) - 1
     if onboard is None:
         onboard = ground.surf + map_error(ground, k_[S_MAP], p["map"], p["map_len"])
-    # what each error draws
+    # what each error draws, step by step (a longer flight draws the same and then more)
+    def draws(n):
+        return (gauss(k_[S_WALK], 0, 2 * n) * (p["ins_walk"] * math.sqrt(dt)), gauss(k_[S_ALT], 0, 2 * (n + 1))[0::2],
+                gauss(k_[S_LASER], 0, 2 * (n + 1))[0::2], uniforms(k_[S_CROWN], 0, 2 * (n + 1)), gauss(k_[S_CAM], 0, 2 * n))
     g0, gi = gauss(k_[S_START], 0, 2), gauss(k_[S_INS], 0, 4)
-    walk = gauss(k_[S_WALK], 0, 2 * n) * (p["ins_walk"] * math.sqrt(dt))
+    walk, wander, zl, uc, zc = draws(n)
     fade = rexp(-dt / p["alt_tau"])
-    wander = gauss(k_[S_ALT], 0, 2 * (n + 1))[0::2]
-    zl, uc = gauss(k_[S_LASER], 0, 2 * (n + 1))[0::2], uniforms(k_[S_CROWN], 0, 2 * (n + 1))
-    zc = gauss(k_[S_CAM], 0, 2 * n)
     scale = p["cam_scale"] * f(gauss(k_[S_SCALE], 0, 2)[0])
     bx, by, ax, ay = p["ins_v"] * f(gi[0]), p["ins_v"] * f(gi[1]), p["ins_a"] * f(gi[2]), p["ins_a"] * f(gi[3])
     eh = p["alt"] * f(wander[0])
@@ -665,17 +697,26 @@ def navigate(ground: Ground, plan: np.ndarray, total: float, key: int, mode: str
     # it believes it is on the pad; it is a little off
     x, y = f(plan[0, 0]) - (p["start"] * f(g0[0]) + start_off[0]), f(plan[0, 1]) - (p["start"] * f(g0[1]) + start_off[1])
     h = f(plan[0, 2]) - eh
-    flt = (ParticleFilter if m["pf"] else KalmanFilter)(ground, onboard, p, key, f(plan[0, 0]), f(plan[0, 1]), p["start"])
+    if searching:
+        x, y = search["at"]
+        flt = ParticleFilter(ground, onboard, {**p, "particles": p["lost_particles"]}, key, f(plan[0, 0]), f(plan[0, 1]), p["lost_start"])
+        flt.home = (f(plan[0, 0]), f(plan[0, 1]))
+    else:
+        flt = (ParticleFilter if m["pf"] else KalmanFilter)(ground, onboard, p, key, f(plan[0, 0]), f(plan[0, 1]), p["start"])
     flt.settle()
     cx = cy = cz = 0.0                                # the autopilot's correction
     T, V, E, CV, R95, ST, RD, GR = [], [], [], [], [], [], [], []
     alarms, DT, CL = [], [], []
     if not m["pf"]:
         dots = 0
-    every = flt.n // dots if dots else 1
+    early, few = [], dots
+    if searching:
+        dots = search["dots"]
     flown, end, reading, measured = 0.0, "landed", R_NONE, 0.0
     h_drop = h
-    for i in range(n + 1):
+    i = -1
+    while True:
+        i += 1
         own = h + eh
         eh_hat = flt.mean[HE]
         r95 = flt.r95
@@ -684,20 +725,34 @@ def navigate(ground: Ground, plan: np.ndarray, total: float, key: int, mode: str
         R95.append(r95); ST.append(st); RD.append(reading); GR.append(measured)
         CL.append(flt.picks + flt.restarts)
         if dots:
+            every = flt.n // dots
             q = slice(0, dots * every, every)
-            DT.append(np.stack([flt.x[q], flt.y[q], flt.w[q] * flt.n], axis=1))
-        t = i * dt
+            (early if searching else DT).append(np.stack([flt.x[q], flt.y[q], flt.w[q] * flt.n], axis=1))
+        if searching:
+            quiet = quiet + 1 if st == OK else 0
+            if quiet > int(round(p["find"] / dt)):    # it has found itself: a route from here, and fewer particles
+                searching, found, i0, dots = False, i, i, few
+                plan, total, voxels = search["route"](flt.mx, flt.my)
+                n_plan, pad, down, drop, n = leg(plan, total, i0)
+                walk, wander, zl, uc, zc = draws(n)
+                flt.home = None
+                flt.thin(int(p["particles"]), key)
+        t = (i - i0) * dt
         if stop:
             if not ground.inside(x, y):
                 end = "left"
-            elif t >= 2.0 and t < drop and h < f(ground.top.ravel()[int(ground.cell(x, y))]):
+            elif i * dt >= 2.0 and t < drop and h < f(ground.top.ravel()[int(ground.cell(x, y))]):
                 end = "touched"
         if i == n or end != "landed":
             V.append((0.0, 0.0, 0.0))
+            if searching and end == "landed":
+                end = "flying"                        # (it never found itself, and is still up there)
             break
         # the autopilot: the plan's velocity, and its estimate steered onto the plan
-        a, b = plan[min(i, n_plan - 1)], plan[min(i + 1, n_plan - 1)]
+        a, b = plan[min(i - i0, n_plan - 1)], plan[min(i - i0 + 1, n_plan - 1)]
         wx, wy = _limit(p["gain"] * (f(a[0]) - flt.mx), p["gain"] * (f(a[1]) - flt.my), p["corr"])
+        if searching and st == LOST:                  # (no use steering by a guess: it flies the pattern from where it is)
+            wx = wy = 0.0
         dx, dy = _limit(wx - cx, wy - cy, p["corr_rate"] * dt)
         cx, cy = cx + dx, cy + dy
         vx, vy = (f(b[0]) - f(a[0])) / dt + cx, (f(b[1]) - f(a[1])) / dt + cy
@@ -710,7 +765,7 @@ def navigate(ground: Ground, plan: np.ndarray, total: float, key: int, mode: str
             flt.camera(ix, iy, vx * (1.0 + scale) + p["cam"] * f(zc[2 * i]), vy * (1.0 + scale) + p["cam"] * f(zc[2 * i + 1]))
         flt.move(i, ix, iy)
         x, y = x + vx * dt, y + vy * dt
-        if land and t + dt > drop:                    # coming down, onto the ground that is really there
+        if land and not searching and t + dt > drop:                    # coming down, onto the ground that is really there
             if t <= drop:
                 h_drop = h
             q = min((t + dt - drop) / down, 1.0)
@@ -725,7 +780,7 @@ def navigate(ground: Ground, plan: np.ndarray, total: float, key: int, mode: str
         # the laser: one reading per metre flown along the route
         reading = R_NONE
         flown = flown + math.sqrt(vx * vx + vy * vy) * dt
-        if t + dt > total:
+        if not searching and t + dt > total:
             flown = 0.0
         if flown >= p["spacing"]:
             flown = flown - p["spacing"]
@@ -739,12 +794,91 @@ def navigate(ground: Ground, plan: np.ndarray, total: float, key: int, mode: str
                 reading = flt.laser(h + eh, z)
                 measured = (h + eh) - z
                 if flt.check():
-                    alarms.append(t + dt)
+                    alarms.append(i * dt + dt)
         flt.settle()
     err = math.sqrt((x - f(pad[0])) * (x - f(pad[0])) + (y - f(pad[1])) * (y - f(pad[1])))
     return Run(end, (len(T) - 1) * dt, err, np.array(T), np.array(V), np.array(E), np.array(CV), np.array(R95),
-               np.array(ST), np.array(RD), np.array(GR), alarms, onboard, min(n_plan - 1, len(T) - 1),
-               np.array(DT).reshape(len(T), dots, 3), np.array(CL))
+               np.array(ST), np.array(RD), np.array(GR), alarms, onboard, min(i0 + n_plan - 1, len(T) - 1),
+               np.array(DT).reshape(len(DT) if dots else len(T), few if m["pf"] else 0, 3), np.array(CL), found=found, voxels=voxels,
+               early=np.array(early).reshape(len(early), search["dots"], 3) if search else None)
+
+
+# ---------------------------------------------------------------- waking up lost
+def clear_level(air: Airspace) -> int:
+    """The lowest flight level that clears everything on the map."""
+    for k in range(len(air.alt)):
+        if np.asarray(air.free[k]).all():
+            return k
+    return len(air.alt) - 1                           # (none does: the highest there is)
+
+
+def search_plan(air: Airspace, low: int, high: int, bx: float, by: float, p) -> np.ndarray:
+    """What it flies to find itself, from where it believes it is (bx, by): up from level `low` to `high`, straight
+    toward the map's middle until `circle` metres from it, then round it, for `give_up` seconds in all."""
+    L, R, C = air.free.shape
+    dt, mx, my, rad = p["dt"], (C - 1) / 2.0, (R - 1) / 2.0, p["circle"]
+    z0, z1 = float(air.alt[low]), float(air.alt[high])
+    rise = (high - low) * move_time(0, 0, 1)
+    dx, dy = bx - mx, by - my
+    far = math.sqrt(dx * dx + dy * dy)
+    ux, uy = (dx / far, dy / far) if far > 1e-9 else (1.0, 0.0)
+    way = abs(far - rad)
+    side = 1.0 if rad > far else -1.0
+    out = []
+    for i in range(int(math.ceil(p["give_up"] / dt)) + 1):
+        t = i * dt
+        if t < rise:
+            out.append((bx, by, z0 + (z1 - z0) * (t / rise)))
+            continue
+        s = (t - rise) * AIR["speed"]
+        if s < way:
+            q = far + side * s
+            out.append((mx + q * ux, my + q * uy, z1))
+            continue
+        turn = (s - way) / (TWO_PI * rad)
+        sn, cs = (f(v) for v in sincos_turns(turn - math.floor(turn)))
+        out.append((mx + rad * (ux * cs - uy * sn), my + rad * (uy * cs + ux * sn), z1))
+    return np.array(out, float)
+
+
+def route_from(air: Airspace, level: int, x: float, y: float, goal, stealth: bool, p):
+    """The route from the air over (x, y), at flight level `level`, to the pad at `goal`, with the wider berth (without
+    it if there is no way through): (plan, seconds, voxels). The planner starts from the lowest free voxel over a cell,
+    so it is lent an airspace where the ones under this level are taken."""
+    L, R, C = air.free.shape
+    m = int(math.floor(p["margin"]))
+    r = int(min(max(math.floor(y + 0.5), m), R - 1 - m))
+    c = int(min(max(math.floor(x + 0.5), m), C - 1 - m))
+    for lent in (wide_berth(air, [goal], p["margin"], p["pad"]), air):
+        free = np.array(lent.free, bool)
+        free[:level, r, c] = False
+        fl = fly(replace(lent, free=free), (r, c), goal, stealth)
+        if fl.found:
+            break
+    plan, total = plan_of(air, fl.voxels, p["dt"])
+    return plan, total, fl.voxels
+
+
+def wake(ground: Ground, air: Airspace, start, goal, key: int, stealth: bool = True, stop: bool = True, dots: int = 0,
+         early: int = 0, **settings) -> Run:
+    """Waking up lost: a flight with every sensor from the pad at `start` to the pad at `goal` (cells), by a drone whose
+    idea of where it starts is wrong by N(0, lost_start^2) on each axis, cut at lost_cut, and that knows no more than
+    that and that its pad is on the map. It rises over everything, circles the map's middle until it has found itself,
+    plans a route from there, flies it and lands. early: particles to keep at each step of the search, for drawing
+    (dots: after it)."""
+    p = {**NAV, **settings}
+    j = 0
+    while True:                                       # drawn again until both are under the cut
+        ex, ey = (p["lost_start"] * f(z) for z in gauss(look_seed(key, S_START), 2 * j, 2))
+        if abs(ex) <= p["lost_cut"] and abs(ey) <= p["lost_cut"]:
+            break
+        j += 1
+    L, R, C = air.free.shape
+    low, high = air.voxel(start) // (R * C), clear_level(air)
+    high = max(low, high)
+    plan = search_plan(air, low, high, start[1] + ex, start[0] + ey, p)
+    search = dict(at=(float(start[1]), float(start[0])), dots=early, route=lambda x, y: route_from(air, high, x, y, goal, stealth, p))
+    return navigate(ground, plan, (len(plan) - 1) * p["dt"], key, "all", stop=stop, dots=dots, search=search, **settings)
 
 
 # ---------------------------------------------------------------- many flights, on whichever engine there is
@@ -767,12 +901,29 @@ def flights(ground: Ground, plans, which, keys, modes, off=None, stop: bool = Tr
                    [(np.asarray(a, float), float(s)) for a, s in plans], [int(j) for j in which], [int(k) for k in keys],
                    [names.index(m) for m in modes], [(float(a), float(b)) for a, b in off], stop=stop, land=land,
                    dots=dots, settings=flat_settings(settings), threads=threads, bound=bound)
-    out = []
-    for r in res:
-        r["end"] = ENDS[r["end"]]
-        r["onboard"] = r["onboard"].reshape(ground.rows, ground.cols)
-        out.append(Run(**r))
-    return out
+    return [_run(r, ground) for r in res]
+
+
+def wakes(ground: Ground, air, trips, keys, stealth=True, stop: bool = True, dots: int = 0, early: int = 0,
+          engine: str | None = None, threads: int = 0, **settings) -> list[Run]:
+    """Many flights that wake up lost: flight i goes from pad to pad trips[i] ((start, goal) cells) with keys[i]. air is
+    robotnav.airspace's or robotnav.cpp's airspace, for the engine that runs."""
+    from . import cpp
+    engine = ENGINE if engine is None else engine
+    if engine == "python" or (engine == "auto" and not cpp.available()):
+        return [wake(ground, air, a, b, k, stealth, stop=stop, dots=dots, early=early, **settings) for (a, b), k in zip(trips, keys)]
+    nv, C = cpp.core().nav, ground.cols
+    air = air if isinstance(air, cpp.Airspace) else cpp.make_airspace(air.t, air.towers)
+    res = nv.wake(nv.Ground(ground.surf, ground.top, np.asarray(ground.cover, dtype=np.int32)), air._air,
+                  [(int(a[0]) * C + int(a[1]), int(b[0]) * C + int(b[1])) for a, b in trips], [int(k) for k in keys],
+                  [bool(stealth)] * len(keys), stop=stop, dots=dots, early=early, settings=flat_settings(settings), threads=threads)
+    return [_run(r, ground) for r in res]
+
+
+def _run(r: dict, ground: Ground) -> Run:
+    r["end"] = ENDS[r["end"]]
+    r["onboard"] = r["onboard"].reshape(ground.rows, ground.cols)
+    return Run(**r)
 
 
 def flat_settings(settings: dict) -> dict:
@@ -803,6 +954,11 @@ def digest_text(t: Terrain, presets, theme: str, seed: int) -> str:
                      r.onboard, r.dots)
             out.append(f"nav {theme} path {k + 1} {name} end {ENDS.index(r.end)} steps {len(r.true)} alarms {len(r.alarms)} "
                        f"clouds {r.cloud[-1]} error {_bits(r.error)} run {h}")
+        r = wake(g, air, a, b, look_seed(seed, k), dots=30, early=200)
+        h = _fnv(r.true, r.vel, r.est, r.cov, r.r95, r.state, r.reading, r.ground, r.cloud, np.array(r.alarms), r.onboard,
+                 r.early, r.dots)
+        out.append(f"nav {theme} path {k + 1} lost end {ENDS.index(r.end)} steps {len(r.true)} found {r.found} "
+                   f"voxels {len(r.voxels or [])} {_fnv(np.array(r.voxels or []))} error {_bits(r.error)} run {h}")
     return "\n".join(out) + "\n"
 
 

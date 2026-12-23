@@ -27,7 +27,8 @@ namespace nav {
     X(map_assumed, 0.35) X(jitter, 0.02) X(outlier, 0.01) X(reach, 10.0) X(spread, 0.2) X(alarm, 1.6)           \
     X(window, 20.0) X(cap, 9.0) X(restart, 15.0) X(restart_v, 0.5) X(restart_a, 0.02) X(ok, 3.0) X(lost, 10.0) X(gate, 4.0) \
     X(gain, 1.0) X(corr, 3.0) X(corr_rate, 3.0) X(hold, 0.6) X(sink, 0.8) X(sink_min, 3.0) X(margin, 2.0)       \
-    X(pad, 2.5)
+    X(pad, 2.5) X(lost_start, 15.0) X(lost_cut, 30.0) X(lost_particles, 10000.0) X(circle, 15.0) X(find, 3.0)   \
+    X(give_up, 120.0)
 
 struct Params {
 #define X(name, value) double name = value;
@@ -72,6 +73,7 @@ struct Options {
     double off_x = 0.0, off_y = 0.0;                 // how far off it is at the start, without knowing
     bool stop = true, land = true;                   // end when it touches something; land at the end of the plan
     int dots = 0;                                    // particles kept at each step, for drawing
+    int early = 0;                                   // and at each step of a search (wake)
 };
 
 struct Run {
@@ -84,9 +86,32 @@ struct Run {
     std::vector<double> alarms;
     std::vector<double> onboard;                     // the map it carried
     std::vector<double> dot;                         // 3 x dots per step
+    // waking up lost: the step at which it had found itself (-1: never, or never lost), the route it planned then, and
+    // the particles up to that step (dot has the steps after it), 3 x early per step
+    int found = -1, early = 0;
+    long nodes = 0;                                  // voxels that search looked at
+    std::vector<int> voxels;
+    std::vector<double> early_dot;
+};
+struct Search {                                      // what wake hands navigate
+    const Airspace* air;
+    int goal, level;                                 // the pad (a flat cell); the flight level it searches at
+    double x, y;                                     // where it really starts
+    bool stealth;
 };
 Run navigate(const Ground& g, const Plan& plan, std::uint64_t key, const Mode& mode, const Params& p = {},
-             const Options& o = {}, const std::vector<double>* onboard = nullptr);
+             const Options& o = {}, const std::vector<double>* onboard = nullptr, const Search* search = nullptr);
+
+// Waking up lost (robotnav.nav.wake): from the pad at `start` to the pad at `goal` (flat cells) by a drone that is wrong
+// about where it starts, and knows only that.
+int clear_level(const Airspace& air);
+Run wake(const Ground& g, const Airspace& air, int start, int goal, bool stealth, std::uint64_t key, const Params& p = {}, const Options& o = {});
+struct Lost {
+    int start, goal;
+    std::uint64_t key;
+    bool stealth;
+};
+std::vector<Run> wake_batch(const Ground& g, const Airspace& air, const std::vector<Lost>& jobs, const Params& p, const Options& o, int threads);
 
 struct Job {
     const Plan* plan;

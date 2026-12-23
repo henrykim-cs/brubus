@@ -542,7 +542,7 @@ PYBIND11_MODULE(robotnav_cpp, mod) {
         o["cov"] = grid(r.cov, {n, 3}); o["r95"] = grid(r.r95, {n}); o["ground"] = grid(r.ground, {n});
         o["state"] = grid(r.state, {n}); o["reading"] = grid(r.reading, {n}); o["cloud"] = grid(r.cloud, {n});
         o["onboard"] = grid(r.onboard, {static_cast<py::ssize_t>(r.onboard.size())});
-        o["dots"] = grid(r.dot, {n, r.dots, 3});
+        o["dots"] = grid(r.dot, {r.found < 0 ? r.dots ? static_cast<py::ssize_t>(r.dot.size()) / (3 * r.dots) : n : n - r.found - 1, r.dots, 3});
         return o;
     };
     nv.def("defaults", [] {
@@ -580,6 +580,35 @@ PYBIND11_MODULE(robotnav_cpp, mod) {
            py::arg("ground"), py::arg("plans"), py::arg("which"), py::arg("keys"), py::arg("modes"), py::arg("off"),
            py::arg("stop") = true, py::arg("land") = true, py::arg("dots") = 0, py::arg("settings") = py::dict(),
            py::arg("threads") = 0, py::arg("bound") = false, "Many flights on the thread pool: flight i flies plans[which[i]] with keys[i] and modes[i].");
+    nv.def("wake",
+           [params_of, run_dict](const nav::Ground& g, const Airspace& air, const std::vector<std::array<int, 2>>& trips,
+                                 const std::vector<std::uint64_t>& keys, const std::vector<bool>& stealth, bool stop, int dots, int early,
+                                 const py::dict& settings, int threads) {
+               const nav::Params p = params_of(settings);
+               nav::Options o;
+               o.stop = stop;
+               o.dots = dots;
+               o.early = early;
+               std::vector<nav::Lost> jobs;
+               for (std::size_t i = 0; i < keys.size(); ++i) jobs.push_back({trips.at(i)[0], trips.at(i)[1], keys[i], stealth.at(i)});
+               std::vector<nav::Run> runs;
+               {
+                   py::gil_scoped_release nogil;
+                   runs = nav::wake_batch(g, air, jobs, p, o, threads);
+               }
+               py::list out;
+               for (const nav::Run& r : runs) {
+                   py::dict d = run_dict(r);
+                   d["found"] = r.found;
+                   d["voxels"] = r.voxels;
+                   d["early"] = grid(r.early_dot, {r.found < 0 ? r.early ? r.steps : 0 : r.early ? r.found + 1 : 0, r.early, 3});
+                   out.append(d);
+               }
+               return out;
+           },
+           py::arg("ground"), py::arg("airspace"), py::arg("trips"), py::arg("keys"), py::arg("stealth"), py::arg("stop") = true,
+           py::arg("dots") = 0, py::arg("early") = 0, py::arg("settings") = py::dict(), py::arg("threads") = 0,
+           "Many flights that wake up lost, on the thread pool: trips are (start, goal) flat cells.");
     nv.def("wide_berth", &nav::wide_berth, py::arg("airspace"), py::arg("pads"), py::arg("margin"), py::arg("pad"));
     nv.def("digest", &nav::digest_text, py::arg("map"));
 }

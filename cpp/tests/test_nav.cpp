@@ -156,6 +156,42 @@ void test_endings() {
     CHECK(r.end == LEFT && r.seconds < 0.05);
 }
 
+void test_waking_up_lost() {                         // over plain hills: it finds itself, then flies its own route home
+    const int n = 96;
+    Airspace air;
+    air.L = 8;
+    air.R = air.C = n;
+    Ground g = slope(n, n, 0.0, 0.0);
+    for (int i = 0; i < n * n; ++i) g.surf[i] = 3.0 + 2.0 * std::sin(0.21 * (i % n)) * std::cos(0.13 * (i / n)) + std::sin(0.05 * (i % n) + 0.31 * (i / n));
+    g.top = air.top = g.surf;
+    for (int k = 0; k < air.L; ++k) {
+        air.alt.push_back(3.0 * (k + 1));
+        for (int i = 0; i < n * n; ++i) air.free.push_back(air.alt[k] >= g.top[i] + 2.0);
+    }
+    air.seen.assign(air.free.size(), 0);
+    CHECK(clear_level(air) == 2);
+    const int start = 20 * n + 25, goal = 70 * n + 66;
+    std::vector<Lost> jobs;
+    for (int k = 0; k < 12; ++k) jobs.push_back({start, goal, radar::look_seed(21, k), true});
+    Options o;
+    o.early = 50;
+    o.dots = 20;
+    const std::vector<Run> a = wake_batch(g, air, jobs, {}, o, 1), b = wake_batch(g, air, jobs, {}, o, 4);
+    int down = 0;
+    for (std::size_t i = 0; i < jobs.size(); ++i) {
+        const Run& r = a[i];
+        CHECK(r.truth == b[i].truth && r.est == b[i].est && r.voxels == b[i].voxels);
+        CHECK(r.truth[0] == 25.0 && r.truth[1] == 20.0);
+        CHECK(std::fabs(r.est[0] - 25.0) < 33.0 && std::fabs(r.est[1] - 20.0) < 33.0);
+        if (r.found < 0) continue;
+        CHECK(static_cast<int>(r.early_dot.size()) == 150 * (r.found + 1) && static_cast<int>(r.dot.size()) == 60 * (r.steps - r.found - 1));
+        for (int q = r.found - 30; q <= r.found; ++q) CHECK(r.state[q] == OK);       // OK for three seconds
+        CHECK(r.voxels.back() % (n * n) == goal);
+        down += r.end == LANDED && r.error < 2.0;
+    }
+    CHECK(down >= 11);
+}
+
 }  // namespace
 
 int main() {
@@ -166,6 +202,7 @@ int main() {
         {"particles against the Kalman filter", test_particles_are_the_kalman_answer_on_a_slope},
         {"same key, same flight", test_same_key_same_flight},
         {"how a flight ends", test_endings},
+        {"waking up lost", test_waking_up_lost},
     };
     for (const auto& [name, run] : tests) {
         const int before = g_failures;

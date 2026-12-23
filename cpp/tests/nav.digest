@@ -6,6 +6,7 @@ nav grassland path 3 all end 1 steps 255 alarms 0 clouds 8 error 3fc9a5769646ed1
 nav grassland path 3 laser-kf end 1 steps 255 alarms 0 clouds 0 error 3fc5ca02e7420534 run 987f59ab6d2ee6f5
 nav grassland path 3 all-kf end 1 steps 255 alarms 0 clouds 0 error 3fc4211e6b280a70 run 3d15d71eaf246c70
 nav grassland path 3 all off end 1 steps 255 alarms 1 clouds 48 error 3fccd867286de0be run e35467201338b156
+nav grassland path 3 lost end 1 steps 349 found 151 voxels 49 e3b4a38604a240e8 error 3fd0b8c6333d4088 run fbe707015be08638
 nav grassland path 20 voxels 110 1f965242b05c2e3f plan f0eb858a7cba26ea
 nav grassland path 20 inertial end 1 steps 345 alarms 0 clouds 0 error 402e9eb37ac170c4 run 90d7bea192882cfc
 nav grassland path 20 camera end 1 steps 345 alarms 0 clouds 0 error 3fea8264029c5142 run 8c1dc02266af591e
@@ -14,6 +15,7 @@ nav grassland path 20 all end 1 steps 345 alarms 0 clouds 16 error 3fe485bfa95b3
 nav grassland path 20 laser-kf end 1 steps 345 alarms 0 clouds 0 error 400075193ce5a4a7 run 9ce0f4a0fe9b82dd
 nav grassland path 20 all-kf end 1 steps 345 alarms 0 clouds 0 error 3fe4fbd1bf5711d8 run 54336417bdc0b167
 nav grassland path 20 all off end 1 steps 345 alarms 1 clouds 44 error 3fd9b1ee68a07ed7 run 71b497556bbe8810
+nav grassland path 20 lost end 1 steps 397 found 133 voxels 72 84656035672c805c error 3f9545b25170fc87 run 994c187b785ad999
 nav desert path 3 voxels 52 0b385d166ac39d2d plan cfaf098491b3d451
 nav desert path 3 inertial end 1 steps 282 alarms 0 clouds 0 error 4016845ee8c62fc3 run 3a6ead9da17537f2
 nav desert path 3 camera end 2 steps 216 alarms 0 clouds 0 error 3fefd36202312ef7 run f415a5620b06aea4
@@ -22,6 +24,7 @@ nav desert path 3 all end 1 steps 282 alarms 0 clouds 11 error 3fd5a4df4afa622d 
 nav desert path 3 laser-kf end 1 steps 282 alarms 0 clouds 0 error 4016d1c6867463cc run dc3bb6c9ab1b1253
 nav desert path 3 all-kf end 1 steps 282 alarms 0 clouds 0 error 3fd67136d846ad59 run 0b6b255e01deea96
 nav desert path 3 all off end 1 steps 282 alarms 1 clouds 26 error 402a337d24f81691 run d77968dd6d87ddc1
+nav desert path 3 lost end 1 steps 472 found 316 voxels 31 dbaaea91fe513fef error 3fd851dee654b798 run 2116b40da5d03ce6
 nav desert path 20 voxels 58 640826442135f14f plan 83a7003dc803b16d
 nav desert path 20 inertial end 1 steps 206 alarms 0 clouds 0 error 40122ad3019e42a2 run a3c014bb221357ee
 nav desert path 20 camera end 1 steps 206 alarms 0 clouds 0 error 3fe34ce1d83a1efe run 838618c965d7df1b
@@ -30,6 +33,7 @@ nav desert path 20 all end 1 steps 206 alarms 0 clouds 8 error 3fd792201869827c 
 nav desert path 20 laser-kf end 1 steps 206 alarms 0 clouds 0 error 3ff33184c08c6c53 run cbeda86598e58e0e
 nav desert path 20 all-kf end 1 steps 206 alarms 0 clouds 0 error 3fd472910735a8d3 run 6a324c31cfbe98a2
 nav desert path 20 all off end 1 steps 206 alarms 1 clouds 28 error 3ff093f28faa45d0 run 76bfeafa5680327b
+nav desert path 20 lost end 1 steps 433 found 254 voxels 46 97a4a7e93812b036 error 3fd9e90a7aa38d9b run 603b077ebddb5f02
 nav island path 3 voxels 80 6514ca6dbc0b2dba plan 7770104108e7cd81
 nav island path 3 inertial end 1 steps 220 alarms 0 clouds 0 error 40086280dd4a1bac run 22206c8f9656b285
 nav island path 3 camera end 1 steps 220 alarms 0 clouds 0 error 4003166f976860a9 run 39506444d2bf1619
@@ -38,6 +42,7 @@ nav island path 3 all end 1 steps 220 alarms 0 clouds 9 error 3fbc433df5a03002 r
 nav island path 3 laser-kf end 2 steps 182 alarms 0 clouds 0 error 400268937be11b1c run 44cb5211ea81e0a8
 nav island path 3 all-kf end 1 steps 220 alarms 0 clouds 0 error 3fd5f643ca7e7454 run 4d07dee7fed04d55
 nav island path 3 all off end 1 steps 220 alarms 1 clouds 28 error 3fd0d1d40c05d098 run fc49b2f2fc30f53b
+nav island path 3 lost end 1 steps 345 found 147 voxels 55 a4e71d5f392b1882 error 3fb37989048fddc5 run 75a3bcdaf381d4c9
 nav island path 20 voxels 155 ddaa2e731115cdb5 plan 4196b09f8cf2b184
 nav island path 20 inertial end 2 steps 330 alarms 0 clouds 0 error 403553a6da4fcd71 run 832929f941bd473e
 nav island path 20 camera end 1 steps 416 alarms 0 clouds 0 error 3fee87b2d7dc9e71 run 551c78ae90f5756b
@@ -46,3 +51,4 @@ nav island path 20 all end 1 steps 416 alarms 0 clouds 20 error 3f9b5063ca4bab15
 nav island path 20 laser-kf end 2 steps 298 alarms 0 clouds 0 error 40393d3b429b0a7d run 9741d982f0704fbe
 nav island path 20 all-kf end 1 steps 416 alarms 0 clouds 0 error 3fc2be9109c7f690 run aa4273d0dd9e4da2
 nav island path 20 all off end 1 steps 416 alarms 1 clouds 38 error 3faa71d5c54af001 run 5153b415752910d3
+nav island path 20 lost end 1 steps 646 found 385 voxels 81 673d47d39a28ce2e error 3fb389b2b59830e5 run a0d54b7b07d83463
