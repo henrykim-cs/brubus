@@ -569,7 +569,7 @@ body.ops-on .hud { display: none; }
     </table>
     <p class="board-save" id="board-save" role="status" hidden></p>
     <div class="nav-row" id="nav-row" role="group" aria-label="GPS" hidden>GPS
-      <button class="chip" data-nav="" aria-pressed="true">On</button><button class="chip" data-nav="inertial" aria-pressed="false" title="GPS drops out as the drone leaves the pad: it adds up what its inertial unit feels">Lost: inertial only</button><button class="chip" data-nav="laser" aria-pressed="false" title="A laser measures the ground below, and the drone looks for where on its map that ground is">+ laser and map</button><button class="chip" data-nav="all" aria-pressed="false" title="A camera pointing down measures its speed over the ground as well">+ camera</button>
+      <button class="chip" data-nav="" aria-pressed="true">On</button><button class="chip" data-nav="inertial" aria-pressed="false" title="GPS drops out as the drone leaves the pad: it adds up what its inertial unit feels">Lost: inertial only</button><button class="chip" data-nav="laser" aria-pressed="false" title="A laser measures the ground below, and the drone looks for where on its map that ground is">+ laser and map</button><button class="chip" data-nav="all" aria-pressed="false" title="A camera pointing down measures its speed over the ground as well">+ camera</button><button class="chip" data-nav="lost" aria-pressed="false" title="Every sensor, but it doesn't know where it starts: it has to find itself before it can plan a route">Waking up lost</button>
       <button class="chip" id="nav-next" title="The same trip with other sensor errors" hidden>Another flight</button>
       <span id="nav-why" hidden></span>
     </div>
@@ -3594,6 +3594,7 @@ void groundOverlay(inout vec3 col) {
     g.lineJoin = g.lineCap = "round";
     const driven = drivenPreset();
     for (const i of [...extraOn].sort((a, b) => (a === driven) - (b === driven))) {   // added paths; the driven one on top
+      if (nav.mode === "lost" && air.on && i === driven) continue;         // (that way starts at the pad: it isn't flown)
       const p = MAP.presets[i], f = air.on ? airPathFlights(i) : null;
       if (air.on && (!f || !f.stealth.found)) continue;
       const cells = f ? f.stealth.cells : null, n = cells ? cells.length : p.path.length / 2;
@@ -3887,6 +3888,7 @@ void groundOverlay(inout vec3 col) {
     air.clock = flying(current) ? -airFlight(current).pre : 0;   // in the air: from the take-off
     marks.clear(); dust.clear();
     current.curve.getPointAt(0, P); current.curve.getTangentAt(0, T);
+    if (nav.mode === "lost" && flying(current) && current.pad) P.copy(current.pad.at);   // (its route starts where it finds itself)
     followP.set(P.x, groundH(P.x, P.z) + 0.6, P.z); prevFollow.copy(followP);
     headS.set(T.x, 0, T.z).normalize();
     if (animate && MODES[mode].follow) startFly(2, 10);
@@ -3908,6 +3910,7 @@ void groundOverlay(inout vec3 col) {
   const routeLit = rt => rt === current || !!rt.dashed || !!rt.air || !!rt.ai || !!rt.own;
   const lineCol = new THREE.Color();
   function routeShown(rt) {                         // which routes are on the map outside the planner
+    if (rt.air && nav.hid) return false;                                   // (it wakes up lost: no route until it knows where it is)
     if (rt.air || rt.ai || rt.own) return true;                            // in the air: the stealth and the direct flight; AI, camera: all
     if (rt.key === "short") return rt === current || showShort;           // the dashed hill-blind comparison
     if (rt.user) return true;                                              // a route you drew
@@ -3919,7 +3922,7 @@ void groundOverlay(inout vec3 col) {
     const planning = !!plan.mode, thick = planning || farView;   // the planner draws every route, thick, on top
     routes.forEach(rt => {
       if (!rt.tube) return;
-      const sel = rt === current, on = planning || routeShown(rt), lit = routeLit(rt), strong = sel || rt.dashed;
+      const sel = rt === current, on = planning ? !(nav.mode === "lost" && rt.nav) : routeShown(rt), lit = routeLit(rt), strong = sel || rt.dashed;
       rt.tube.visible = on && !thick && !replay.on;
       rt.planTube.visible = on && thick && !replay.on;   // (watching the search draws its own two)
       rt.planMat.depthTest = !planning && !replay.on;   // outside the planner, hills hide the far side of a route
@@ -3935,7 +3938,7 @@ void groundOverlay(inout vec3 col) {
     if (extraGroup) {                               // keep the planner view clean
       extraGroup.visible = !planning && !replay.on;
       const hideFocus = !!current && (current.key === DSTAR.key || !!current.own) && !planning;
-      extraGroup.children.forEach(o => { if (o.userData.lod) o.visible = o.userData.lod === (thick ? "far" : "near") && !(hideFocus && o.userData.focus); });
+      extraGroup.children.forEach(o => { if (o.userData.lod) o.visible = o.userData.lod === (thick ? "far" : "near") && !((hideFocus || (nav.mode === "lost" && air.on && !planning)) && o.userData.focus); });
     }
     senseShow(); airShow();
     if (ops.on) opsLayers();
@@ -4396,7 +4399,7 @@ void main() { gl_FragColor = vec4(uCol, uA); }`,
   }
   const floorAt = (x, z) => Math.max(groundH(x, z), waterAt(x, z));   // what a drone lands on, or skims over
   air.clock = 0; air.dyn = DYNAMICS.drone(); air.dynOf = null;
-  const nav = { mode: "", k: 0, trip: "", worker: null, eng: null, engMap: null, wMap: null, out: new Map(), dead: false, uiT: 1, shown: "" };   // flying without GPS (below)
+  const nav = { mode: "", k: 0, trip: "", worker: null, eng: null, engMap: null, wMap: null, out: new Map(), dead: false, uiT: 1, hid: false, hidOf: null };   // flying without GPS (below)
   function airFlight(rt) {                          // take-off, the route, landing: built once per route
     if (nav.mode) return navFlight(rt);
     return planFlight(rt);
@@ -4686,18 +4689,73 @@ void main() {
     return rt.found ? rt : airRoute(start, goal, stealth);   // (no way through with that much room: the usual route)
   }
   function navFlight(rt) {                          // the flight as flown; until the core has it, the plan's (and the clock waits)
-    const base = planFlight(rt), a = rt.cells[0], b = rt.cells[rt.cells.length - 1], trip = `${MAP.key}/${a}/${b}`;
+    const pad = rt.pad || (rt.pad = { base: planFlight(rt), at: rt.pts[0].clone(), a: rt.cells[0], b: rt.cells[rt.cells.length - 1] });
+    const base = pad.base, trip = `${MAP.key}/${pad.a}/${pad.b}`;
     if (nav.trip !== trip) { if (nav.trip) nav.k = 0; nav.trip = trip; navUI(); }   // another trip starts from its first flight
     const id = `${trip}/${rt.key}/${nav.mode}/${nav.k}`;
     if (rt.nav && rt.nav.id === id) return rt.nav.fl || base;
+    nav.out.clear();                                // (only the latest is wanted)
+    if (nav.mode === "lost") { navLost(trip); return rt.nav.fl || base; }
     const total = rt.tAt[rt.tAt.length - 1];
     rt.nav = { id, fl: null, plan: NAVJS.planOf(base.sample, total, R, C), base };
     rt.flightRef = DYNAMICS.makeRef(base.sample);
     navAsk(rt, { id, plan: rt.nav.plan, total, key: NAVJS.flightKey(`${trip}/${rt.key}`, nav.k), mode: nav.mode, dots: NAVJS.DOTS });
     return rt.nav.fl || base;
   }
+  // Waking up lost: there is no route to fly until it has found itself, so the core flies the search, plans the route
+  // from there and flies it. Both routes at once, with the same key: the same search, then one way home or the other.
+  function navLost(trip) {
+    routes.filter(r => r.air && r.found).forEach(r => {
+      const pad = r.pad || (r.pad = { base: planFlight(r), at: r.pts[0].clone(), a: r.cells[0], b: r.cells[r.cells.length - 1] });
+      const id = `${trip}/${r.key}/lost/${nav.k}`;
+      r.nav = { id, fl: null, plan: null, base: Object.assign({ top: pad.at.y }, pad.base) };
+      r.flightRef = DYNAMICS.makeRef(pad.base.sample);
+      navAsk(r, { id, mode: "lost", start: pad.a[0] * C + pad.a[1], goal: pad.b[0] * C + pad.b[1], stealth: r.key === "stealth",
+                  key: NAVJS.flightKey(`${trip}/lost`, nav.k), early: NAVJS.EARLY, dots: NAVJS.DOTS });
+    });
+  }
+  function navHome(rt, run) {                       // the route it planned when it had found itself, in place of the pad's
+    const N = R * C, idx = [], pts = [], stepT = [0], t0 = Math.max(0, run.found) * NAVJS.DT;
+    let secs = 0;
+    run.voxels.forEach((v, n) => {
+      const k = Math.floor(v / N), i = v - k * N, r = (i / C) | 0, c = i - r * C;
+      idx.push(i); pts.push(new THREE.Vector3(toX(c), airspace.alt[k], toZ(r)));
+      if (!n) return;
+      const u = run.voxels[n - 1], ku = Math.floor(u / N), iu = u - ku * N, ru = (iu / C) | 0, cu = iu - ru * C;
+      const mt = airMoveTime(r - ru, c - cu, k - ku);
+      stepT.push(mt); secs += mt;
+    });
+    run.total = run.found < 0 ? (run.n - 1) * NAVJS.DT : t0 + secs;
+    if (pts.length) {
+      disposeRouteVisual(rt);
+      Object.assign(rt, { idx, pts, stepT, voxels: Array.from(run.voxels), cells: idx.map(i => [(i / C) | 0, i % C]) });
+      buildRouteVisual(rt, 0, pts);
+      for (let k = 0; k < rt.tAt.length; k++) rt.tAt[k] += t0;
+    } else { rt.voxels = []; rt.tAt = new Float64Array([0, run.total]); rt.sAt = new Float64Array(2); }
+    rt.cost = run.total; rt.nodes = run.nodes; rt.ms = run.ms;
+  }
+  function navScore(rt, fl) {                       // the board's numbers for it: as flown, the search included
+    const last = Math.min(Math.round(fl.until / NAVJS.DT), fl.run.n - 1);
+    let seen = 0;
+    for (let i = 1; i <= last; i++) if (navWhoSees(fl.believes(i * NAVJS.DT, navB)).length) seen++;
+    rt.seenS = seen * NAVJS.DT; rt.stats = Object.assign({}, rt.stats, { distance_m: fl.flown(fl.until) });
+    renderBoard();
+    if (rt === current) $("sum-pick").textContent = pickLabel(rt);
+    nav.hidOf = air.curtainOf = null;               // (its lines are new)
+  }
+  function navHide() {                              // no route on show until it has found itself
+    const fl = navFlown(), hide = nav.mode === "lost" && flying(current) && !(fl && air.clock >= fl.found);
+    if (nav.hid !== hide || (nav.mode === "lost" && nav.hidOf !== current)) { nav.hid = hide; nav.hidOf = current; refreshLayers(); drawMapLayer(); }
+    if (air.curtain) air.curtain.visible = !hide;
+  }
+  function navHeading() {                           // while it searches, the cameras follow the way it goes, not its route
+    const S = air.dyn;
+    T.set(Math.sin(S.yaw), 0, Math.cos(S.yaw));
+    T.y = clamp(S.v[1] / Math.max(1, Math.hypot(S.v[0], S.v[2])), -9, 9);
+    fwd.set(T.x, 0, T.z); rightH.set(fwd.z, 0, -fwd.x);
+  }
   function navAsk(rt, req) {
-    nav.out.clear(); nav.out.set(req.id, { rt, req });   // (only the latest is wanted)
+    nav.out.set(req.id, { rt, req });
     if (!nav.worker && !nav.eng && !nav.engWait) {
       try {
         const w = new Worker(URL.createObjectURL(new Blob([$("radar-core").textContent, "\n", $("nav-core").textContent], { type: "text/javascript" })));
@@ -4714,7 +4772,7 @@ void main() {
   }
   function navRun(req) {                            // a flight on this thread's core
     if (nav.engMap !== MAP.key) { nav.eng.load(radarMapData()); nav.engMap = MAP.key; }
-    navGot(nav.eng.fly(req, R * C));
+    navGot(req.mode === "lost" ? nav.eng.wake(req, R * C) : nav.eng.fly(req, R * C));
   }
   function navNoWorker() {                          // the worker failed: the core on this thread; without that, GPS stays on
     if (nav.worker) { nav.worker.terminate(); nav.worker = null; }
@@ -4732,15 +4790,17 @@ void main() {
     nav.out.delete(run.id);
     const rt = o.rt;
     if (!rt.nav || rt.nav.id !== run.id) return;
+    if (run.mode === "lost") navHome(rt, run);
     rt.nav.fl = NAVJS.flight(run, rt.nav.plan, rt.nav.base, R, C, DYNAMICS.DRONE.skid - 0.06, SCENE.nav.hold);
     rt.flightRef = DYNAMICS.makeRef(rt.nav.fl.sample);
     const i = rt.nav.fl.cell, inSea = OBS[i] === 3 && !(MAP.ponds || []).some(p => p.cells.includes(i));
     rt.nav.line = NAVJS.endLine(rt.nav.fl, OBS[i], inSea);
+    if (run.mode === "lost") navScore(rt, rt.nav.fl);
     if (rt === current) snap = true;
   }
-  function setNav(mode) {                           // "" (GPS on), "inertial", "laser" or "all"
+  function setNav(mode) {                           // "" (GPS on), "inertial", "laser", "all" or "lost"
     if (mode === nav.mode || (mode && !navCan())) return;
-    const same = !!mode === !!nav.mode;             // (the same routes: only the flight is another one)
+    const same = !!mode === !!nav.mode && mode !== "lost" && nav.mode !== "lost";             // (the same routes: only the flight is another one)
     nav.mode = mode; navUI();
     if (!mode) nav.out.clear();
     if (!air.on) return;
@@ -4767,6 +4827,7 @@ void main() {
                 state: $("nav-state"), r95: $("nav-r95"), off: $("nav-off"), strip: $("nav-strip"), key: $("nav-key"), msg: $("nav-msg") };
   if (!narrow()) $("board").insertBefore(NVE.panel, $("board-toggles"));   // (on a phone the board is folded: there it stays in the middle)
   const NOTE_NAV = "In violet: where the drone thinks it is, and the ring it is 95% sure to be inside. Without GPS both routes keep 2 m clear of everything but the pads. Times and seconds seen are the plan's; Seen and Hidden follow where it really is.";
+  const NOTE_LOST = "It wakes up on the pad wrong about where it is, by 15 m on each axis (one standard deviation), and knows no more than that. It rises over everything, circles the middle of its map until it is sure to 3 m for 3 s, then plans a route from there. Time, metres and seconds seen are as flown, the search included.";
   function navUI() {
     const can = navCan();
     NVE.row.hidden = !air.on;
@@ -4774,7 +4835,7 @@ void main() {
     NVE.next.hidden = !nav.mode;
     NVE.why.hidden = can;
     NVE.why.textContent = can ? "" : "Flying without GPS needs WebAssembly, which this browser doesn't have or has turned off.";
-    if (air.on) document.querySelector("#board .note").textContent = nav.mode ? NOTE_NAV : NOTE_AIR;
+    if (air.on) document.querySelector("#board .note").textContent = nav.mode === "lost" ? NOTE_LOST : nav.mode ? NOTE_NAV : NOTE_AIR;
   }
   NVE.chips.forEach(b => b.addEventListener("click", () => setNav(b.dataset.nav)));
   NVE.next.onclick = () => { nav.k++; if (!parked && air.on) { restartLap(false); playing = true; syncPlay(); } };
@@ -4822,6 +4883,7 @@ void main() {
     A.land.geometry = g;
   }
   function navTick(dt) {                            // per frame: what it believes, where the drone is drawn
+    navHide();
     const A = navArt, here = !!(nav.mode && flying(current)) && !ops.on && !plan.mode && !replay.on, fl = here ? navFlown() : null;
     const on = !!fl && air.clock >= 0, show = here && !tour;
     A.g.visible = on;
@@ -4843,11 +4905,12 @@ void main() {
       const lit = fl.run.mode !== "inertial" && air.clock < fl.until, foot = floorAt(p.x, p.z);
       A.beam.visible = lit && p.y > foot + 0.2;
       if (A.beam.visible) { A.beam.position.set(p.x, (p.y + foot) / 2, p.z); A.beam.scale.set(thin * 0.3, p.y - foot, thin * 0.3); }
-      const D = fl.run.dots;
+      const D = fl.dots(b), px = nav.mode === "lost" ? 512 : 256;
+      if (A.cv.width !== px) A.cv.width = A.cv.height = px;
       A.land.visible = D > 0;
       if (D) {
         navLand();
-        const rad = Math.max(0.16, far * 0.0045), N = A.cv.width, cx = A.cx;
+        const many = D > NAVJS.DOTS, rad = many ? Math.max(0.3, far * 0.0065) : Math.max(0.16, far * 0.0045), N = A.cv.width, cx = A.cx;
         let half = 1;
         for (let i = 0; i < D; i++) { fl.dot(b, i, navD); half = Math.max(half, Math.abs(navD[0] - b.dx), Math.abs(navD[1] - b.dz)); }
         half = (half + rad) * N / (N - 4);
@@ -4855,7 +4918,7 @@ void main() {
         cx.clearRect(0, 0, N, N);
         for (let i = 0; i < D; i++) {
           fl.dot(b, i, navD);
-          cx.globalAlpha = clamp(0.5 * navD[2], 0.06, 0.9);
+          cx.globalAlpha = many ? clamp(0.3 + 0.4 * navD[2], 0, 0.95) : clamp(0.5 * navD[2], 0.06, 0.9);   // (while it is lost each one has to show)
           cx.drawImage(A.spot, N / 2 + (navD[0] - b.dx) * k - s, N / 2 + (navD[1] - b.dz) * k - s, 2 * s, 2 * s);
         }
         A.tex.repeat.set(1 / (2 * half), 1 / (2 * half)); A.tex.offset.set(0.5 - gx / (2 * half), 0.5 - gz / (2 * half)); A.tex.needsUpdate = true;
@@ -4868,12 +4931,13 @@ void main() {
   function navPanel(fl) {                           // the Navigation panel: what it knows, and how it ends
     const put = (e, s) => { if (e.textContent !== s) e.textContent = s; }, m = v => `${v.toFixed(v < 9.95 ? 1 : 0)} m`;
     const lost = fl && air.clock >= 0, b = lost ? fl.believes(air.clock, navB) : null, over = lost && air.clock >= fl.end, laser = nav.mode !== "inertial";
-    put(NVE.state, b ? NAVJS.STATES[b.state] : "GPS");
+    put(NVE.state, b ? NAVJS.STATES[b.state] : nav.mode === "lost" ? "LOST" : "GPS");
     NVE.state.className = "nav-state" + (b && b.state ? (b.state === 1 ? " warn" : " bad") : "");
     put(NVE.r95, b ? `± ${m(b.r95)}` : "—"); put(NVE.off, b ? m(b.off) : "—");
     NVE.strip.hidden = NVE.key.hidden = !laser;
     NVE.msg.classList.toggle("end", !!over);
-    put(NVE.msg, over ? current.nav.line : !fl ? "Working the flight out…" : !lost ? "GPS drops out at the top of the climb."
+    put(NVE.msg, over ? current.nav.line : lost && nav.mode === "lost" ? (air.clock < fl.found ? "It doesn't know where it is: it looks for where on its map the ground below fits."
+        : `Found itself after ${fl.found.toFixed(0)} s, and planned its way home from there.`) : !fl ? "Working the flight out…" : !lost ? nav.mode === "lost" ? "It has no GPS, and is wrong about where its pad is." : "GPS drops out at the top of the climb."
       : nav.mode === "inertial" ? "It adds up the speeds its inertial unit feels, and their errors with them."
       : nav.mode === "laser" ? "It looks for where on its map the ground below fits." : "The map tells it where it is; the camera how fast it moves.");
     if (laser) navStrip(lost ? fl.strip(air.clock, NAV_REACH) : []);
@@ -8291,7 +8355,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       if (w === "cinematic") out.cinematic = true;
       if (w === "radar") out.radar = true;
       if (w === "nogps") out.nogps = true;
-      if (w === "inertial" || w === "laser") out.nav = w;
+      if (w === "inertial" || w === "laser" || w === "lost") out.nav = w;
       const fm = /^f(\d{1,4})$/.exec(w);
       if (fm && +fm[1] > 0) out.flight = +fm[1] - 1;
       if (w === "calm" || w === "breeze" || w === "windy" || w === "storm") out.weather = w;
@@ -8596,7 +8660,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     }
     const [s, mps] = sAtTime(current, simT);
     const v = playing && driving && simT < total ? mps * playback : 0;
-    const u = Math.min(1, s / current.len);
+    const u = clamp(s / current.len, 0, 1);         // (a drone that woke up lost flies a while before its route begins)
     current.curve.getPointAt(u, P); current.curve.getTangentAt(u, T);
     fwd.set(T.x, 0, T.z); if (fwd.lengthSq() < 1e-8) fwd.set(0, 0, 1); fwd.normalize();
     rightH.set(fwd.z, 0, -fwd.x);
@@ -8612,7 +8676,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       ops.paused = paused; radar.holding = hold;
       if (ops.sensor === "radar") radarDraw();
     }
-    else if (air.on) { airTick(dt, t, v, P, T, playing ? playback : 1); if (nav.mode) gy = groundH(P.x, P.z); }
+    else if (air.on) { airTick(dt, t, v, P, T, playing ? playback : 1); if (nav.mode) gy = groundH(P.x, P.z); if (nav.mode === "lost" && flying(current)) navHeading(); }
     else {
     const gear = bruceDrive(bruceRouteRef(current), simT, snap, dt, playing ? playback : 1);
     current.curve.getPointAt(Math.min(1, (s + 5) / current.len), lookP); lookP.sub(P);
@@ -8721,12 +8785,13 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     G.bar.style.width = (!driving ? 0 : current.growing ? eyesProgress(P) * 100 : total ? simT / total * 100 : 0) + "%";
     if ((hudT += dt) > 0.1) {
       hudT = 0;
-      const spd = playing && driving && simT < total ? mps : 0;
+      const fl = nav.mode === "lost" ? navFlown() : null;
+      const spd = playing && driving && simT < total ? (fl ? Math.hypot(air.dyn.v[0], air.dyn.v[2]) : mps) : 0;
       if (ops.on) { /* the console labels its own vehicles */ }
       else if (air.on) air.drone.tag.set(current.park ? "LANDED" : `${(P.y - gy).toFixed(1)} m AGL · ${spd.toFixed(1)} m/s · ${((air.power || 0) / 1000).toFixed(1)} kW`);
       else roverTag.set(current.park ? "PARKED" : `${spd.toFixed(1)} m/s`);
       G.time.textContent = driving ? `${fmtTime(simT)} / ${current.growing ? "…" : fmtTime(total)}` : "—";
-      G.dist.textContent = s.toFixed(0);
+      G.dist.textContent = (fl ? fl.flown(simT) : s).toFixed(0);
       if (air.on) {                                 // height above the ground, climb, and whether a tower sees it
         G.elev.textContent = (current.park ? 0 : P.y - gy).toFixed(1);
         G.grade.textContent = (current.park ? 0 : T.y / Math.max(1e-6, Math.hypot(T.x, T.z)) * 100).toFixed(0);

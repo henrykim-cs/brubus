@@ -12,9 +12,9 @@
 "use strict";
 const NAVJS = (() => {
   const RJ = typeof RADARJS !== "undefined" ? RADARJS : require("./radar.js");
-  const DT = 0.1, FIELDS = 17, DOTS = 333;
+  const DT = 0.1, FIELDS = 17, DOTS = 333, EARLY = 2000;            // (dots a step; and while it is lost)
   const MODES = { inertial: 0, laser: 2, all: 3 };            // which of the core's rows (nav::MODES) each setting flies
-  const LANDED = 1, TOUCHED = 2, LEFT = 3;                    // how a flight ends (nav::ENDS' order)
+  const FLYING = 0, LANDED = 1, TOUCHED = 2, LEFT = 3;                    // how a flight ends (nav::ENDS' order)
   const STATES = ["OK", "DEGRADED", "LOST"];
   const TREE = 2, ROCK = 1, WATER = 3;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -67,18 +67,26 @@ const NAVJS = (() => {
       new Float64Array(x.memory.buffer, at, values.length).set(values);
       return at;
     }
+    const copy = (ptr, len) => new Float64Array(x.memory.buffer, ptr, len);
+    // what every flight hands back: n steps of FIELDS numbers, `dots` particles a step (after `found`, if it was lost)
+    const read = (req, n, dots, steps, cells) => ({ id: req.id, mode: req.mode, n, dots, end: x.rn_nav_end(), error: x.rn_nav_error(),
+      table: copy(x.rn_nav_table(), n * FIELDS).slice(), dot: Float32Array.from(copy(x.rn_nav_dots(), steps * dots * 3)), onboard: copy(x.rn_nav_onboard(), cells).slice() });
     return {
       load(m) { maps.load(m); x.rn_nav_map(); },
+      // waking up lost: req = { id, start, goal (cells, flat), stealth, key, early, dots }. Back, besides the rest: the step
+      // at which it had found itself (-1: never), the particles up to then, and the route it planned from there
+      wake(req, cells) {
+        const t0 = Date.now(), n = x.rn_nav_wake(req.start, req.goal, req.stealth ? 1 : 0, req.key[0] >>> 0, req.key[1] >>> 0, req.early, req.dots);
+        const found = x.rn_nav_found(), run = read(req, n, req.dots, found < 0 ? 0 : n - found - 1, cells);
+        return Object.assign(run, { found, nodes: x.rn_nav_nodes(), early: req.early, earlyDot: Float32Array.from(copy(x.rn_nav_early(), (found < 0 ? n : found + 1) * req.early * 3)),
+          voxels: new Int32Array(x.memory.buffer, x.rn_nav_voxels(), x.rn_nav_voxel_count()).slice(), ms: Date.now() - t0 });
+      },
       // req = { id, plan (planOf's), total, key: [lo, hi], mode, dots }
       fly(req, cells) {
         const t0 = Date.now(), at = put(req.plan);
         const n = x.rn_nav_fly(at, req.plan.length / 3, req.total, req.key[0] >>> 0, req.key[1] >>> 0, MODES[req.mode], req.dots);
         x.rn_free(at);
-        const copy = (ptr, len) => new Float64Array(x.memory.buffer, ptr, len);
-        const dots = req.mode === "inertial" ? 0 : req.dots;
-        return { id: req.id, mode: req.mode, total: req.total, n, dots, end: x.rn_nav_end(), error: x.rn_nav_error(),
-                 table: copy(x.rn_nav_table(), n * FIELDS).slice(), dot: Float32Array.from(copy(x.rn_nav_dots(), n * dots * 3)),
-                 onboard: copy(x.rn_nav_onboard(), cells).slice(), ms: Date.now() - t0 };
+        return Object.assign(read(req, n, req.mode === "inertial" ? 0 : req.dots, n, cells), { total: req.total, ms: Date.now() - t0 });
       },
     };
   }
@@ -91,22 +99,40 @@ const NAVJS = (() => {
 
   // What the page plays back. run: engine.fly's; plan: the planOf it flew; base: DYNAMICS.flight of the plan (the
   // take-off, the route); skid: how high the drone's middle stands over the ground (m).
+  // A flight that woke up lost has no plan of the page's to be off from (plan: null): its path is the run's own, and
+  // only the take-off is the base's.
   function flight(run, plan, base, rows, cols, skid, hold) {
-    const T = run.table, n = run.n, last = n - 1, end = last * DT, np = plan.length / 3, total = run.total;
+    const T = run.table, n = run.n, last = n - 1, end = last * DT, np = plan ? plan.length / 3 : 0, total = run.total;
     const landed = run.end === LANDED, drop = total + hold, down = Math.max(end - drop, DT);
     const at = (i, k) => T[i * FIELDS + k];
     // how far the true path is off the plan, along axis k, smooth: a cubic through the steps' positions and velocities
-    const off = (i, k) => { const j = clamp(i, 0, last); return at(j, k) - plan[3 * Math.min(j, np - 1) + k]; };
+    const off = (i, k) => { const j = clamp(i, 0, last); return plan ? at(j, k) - plan[3 * Math.min(j, np - 1) + k] : at(j, k); };
     function offset(t, k) {
       const u = clamp(t, 0, end) / DT, i = Math.min(Math.floor(u), Math.max(0, last - 1)), f = u - i;
       const a = off(i, k), b = off(i + 1, k), va = i > 0 ? (b - off(i - 1, k)) / 2 : b - a, vb = i + 1 < last ? (off(i + 2, k) - a) / 2 : b - a;
       const f2 = f * f, f3 = f2 * f;
       return a * (2 * f3 - 3 * f2 + 1) + va * (f3 - 2 * f2 + f) + b * (3 * f2 - 2 * f3) + vb * (f3 - f2);
     }
+    const yaw = plan ? null : new Float64Array(n);            // which way it goes, over a second round each step
+    if (yaw) {
+      let was = null, first = 0;
+      for (let i = 0; i < n; i++) {
+        const a = Math.max(0, i - 5), b = Math.min(last, i + 5), dx = at(b, 0) - at(a, 0), dz = at(b, 1) - at(a, 1);
+        if (Math.hypot(dx, dz) > 0.8 * (b - a) * DT) { if (was === null) first = i; was = Math.atan2(dx, dz); }
+        yaw[i] = was === null ? 0 : was;
+      }
+      yaw.fill(yaw[first], 0, first);
+    }
     const climb = base.pre - 1.5;                             // (the take-off's 1.5 s of spinning up stay on the pad)
     function sample(t, o) {                                   // the true path: [x, y, z, yaw, speed, rotors armed]
       const tt = Math.min(t, end);
-      base.sample(Math.min(tt, total), o);
+      if (plan || t < 0) base.sample(Math.min(tt, total), o);
+      if (!plan) {
+        const u = clamp(t, 0, end) / DT, i = Math.min(Math.floor(u), last);
+        o[3] = yaw[i];
+        if (t < 0) { o[1] += smooth(clamp((t + climb) / climb, 0, 1)) * (at(0, 2) - base.top); return; }
+        o[0] = -(cols - 1) / 2; o[1] = 0; o[2] = -(rows - 1) / 2; o[4] = Math.hypot(at(i, 3), at(i, 4));
+      }
       if (t < 0) {                                            // GPS is as good as the start is known: off by that much by the top
         const q = smooth(clamp((t + climb) / climb, 0, 1));
         o[0] += q * off(0, 0); o[1] += q * off(0, 2); o[2] += q * off(0, 1);
@@ -134,10 +160,14 @@ const NAVJS = (() => {
     }
     // Particle d at that moment, relative to the drone: into out [dx, dz, weight]. Between steps a particle moves in a
     // straight line, unless the cloud was drawn anew there: then the dots are other particles.
+    // How many there are at a step, where they are kept and from which step on: more while it is lost.
+    const searched = run.found === undefined ? -1 : run.found < 0 ? last : run.found;
+    const dots = b => (b.i <= searched ? run.early : run.dots);
     function dot(b, d, out) {
-      const D = run.dots, p = 3 * (b.i * D + d), q = 3 * (b.j * D + d), f = at(b.i, 16) === at(b.j, 16) ? b.f : 0;
-      const x = run.dot[p] + (run.dot[q] - run.dot[p]) * f - (cols - 1) / 2, z = run.dot[p + 1] + (run.dot[q + 1] - run.dot[p + 1]) * f - (rows - 1) / 2;
-      out[0] = x - b.x; out[1] = z - b.z; out[2] = run.dot[p + 2];
+      const lost = b.i <= searched, D = lost ? run.early : run.dots, from = lost ? 0 : searched + 1, A = lost ? run.earlyDot : run.dot;
+      const p = 3 * ((b.i - from) * D + d), q = 3 * ((b.j - from) * D + d), f = b.i !== searched && at(b.i, 16) === at(b.j, 16) ? b.f : 0;
+      const move = k => (f ? A[p + k] + (A[q + k] - A[p + k]) * f : A[p + k]);
+      out[0] = move(0) - (cols - 1) / 2 - b.x; out[1] = move(1) - (rows - 1) / 2 - b.z; out[2] = A[p + 2];
       return out;
     }
     const along = new Float64Array(n);                        // metres flown by each step
@@ -153,19 +183,22 @@ const NAVJS = (() => {
     const x1 = at(last, 0), y1 = at(last, 1), cell = clamp(Math.floor(y1 + 0.5), 0, rows - 1) * cols + clamp(Math.floor(x1 + 0.5), 0, cols - 1);
     return { run, end, total, landed, cell, pre: base.pre, until: Math.min(end, total),
              post: end - total + (landed ? 0.4 + 1.5 + 3 : 5),   // (then a moment to read how it ended)
-             sample, believes, dot, strip };
+             found: run.found >= 0 ? run.found * DT : run.found === undefined ? undefined : Infinity,   // (when it knew where it was)
+             flown: t => along[Math.min(Math.floor(clamp(t, 0, end) / DT + 1e-9), last)],
+             sample, believes, dots, dot, strip };
   }
 
   // How it ended, in one line. cover: what is on the cell where it ended (0 open, 1 rock, 2 tree, 3 water); sea: whether
   // that water is the sea.
   function endLine(fl, cover, sea) {
     const s = `${Math.round(fl.end)} s`;
+    if (fl.run.end === FLYING) return `Still looking for where it is after ${s}`;
     if (fl.run.end === LEFT) return `Left the map after ${s}`;
     if (fl.run.end === TOUCHED) return `Touched ${cover === TREE ? "a tree" : cover === ROCK ? "a rock" : cover === WATER ? "the water" : "the ground"} after ${s}`;
     return `Down ${fl.run.error.toFixed(1)} m from the pad${cover === WATER ? (sea ? ", in the sea" : ", in a pond") : cover === TREE ? ", in a tree" : cover === ROCK ? ", on a rock" : ""}`;
   }
 
-  return { DT, DOTS, MODES, STATES, LANDED, TOUCHED, LEFT, flightKey, planOf, wideBerth, engine, heightAt, flight, endLine };
+  return { DT, DOTS, EARLY, MODES, STATES, LANDED, TOUCHED, LEFT, flightKey, planOf, wideBerth, engine, heightAt, flight, endLine };
 })();
 
 // In the page's worker: the core, then the maps and flights as they are asked for, in turn. (radar.js, before this file
@@ -180,8 +213,8 @@ if (typeof importScripts === "function" && typeof self !== "undefined") {
       eng = NAVJS.engine(instance.exports);
     } else if (m.type === "map") { eng.load(m.map); cells = m.map.rows * m.map.cols; }
     else if (m.type === "fly") {
-      const run = eng.fly(m.req, cells);
-      self.postMessage({ type: "run", run }, [run.table.buffer, run.dot.buffer, run.onboard.buffer]);
+      const run = m.req.mode === "lost" ? eng.wake(m.req, cells) : eng.fly(m.req, cells);
+      self.postMessage({ type: "run", run }, [run.table.buffer, run.dot.buffer, run.onboard.buffer].concat(run.earlyDot ? [run.earlyDot.buffer] : []));
     }
   }
   self.onmessage = ev => {
