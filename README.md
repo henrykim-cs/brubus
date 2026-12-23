@@ -28,7 +28,7 @@ reading the terrain buys you. You can **watch the search**: two planners side by
 And the rover can drive **seeing only a few metres around it**, re-planning with **D\* Lite** as it
 discovers the hills, the water and any roadblock you drop in its way. Press **✈ Air** and our drone,
 UAV-01, flies to the finish through the sky instead, keeping **out of the watchtowers' sight** behind
-the hills. Press **▣ Console** and the same map becomes a small **mission-planning system**: you task the
+the hills. Take away its **GPS** and it finds its way by the shape of the ground below it. Press **▣ Console** and the same map becomes a small **mission-planning system**: you task the
 tank and the drone, weigh three plans by time and by the **risk of being detected**, approve one, and watch it
 run while the towers' **Kalman-filter tracks**, built from detections with no names on them and false
 alarms among them, show where they think your vehicles are.
@@ -110,13 +110,15 @@ For readers who know the usual names, here is what BRUBUS does under them, and w
 | **Persistent world model** | A map of the kind of ground in every cell, built up as he drives from the camera's labels and a 5 m range sensor, with a learned guess for ground he has not seen yet. D\* Lite re-plans on it: on 90 test trips held out from all tuning, his drives end 3.2% over the quickest route with the U-Net, against 8.9% with no camera ([more](#stage-4h-filling-in-the-ground-he-hasnt-seen)). |
 | **Multi-target tracking** | The four watchtowers report noisy range-and-bearing detections with no names on them, plus false alarms. A tracker turns them into tracks: a Kalman filter per track, gating, global nearest neighbour assignment (the Hungarian method) and a likelihood-ratio score to confirm a track. Its settings were chosen on validation missions and it was scored once on 90 held-out ones with GOSPA: at the console's false-alarm rate it scores 3.3 m against 6.6 m for the first tracker's rules, with 0.2 false tracks a minute against 7 ([more](#tracks-without-names)). |
 | **Radar signal processing** | Behind the console's Radar switch, each tower is a simulated 24 GHz FMCW radar: echoes sample by sample, range and Doppler FFTs, a zero-speed canceller for the ground and trees, beams across the receivers, cell-averaging CFAR and peak grouping, rain as volume clutter in a storm. Validated by Monte Carlo (0.105 false alarms a look against 0.1 designed, detection within 0.05 of the formula at every range, a 3.1 dB CFAR loss that the exact theory predicts), and run in the page through WebAssembly, the same to the last bit as the Python and the C++ ([more](#towers-as-radars)). |
+| **GPS-denied navigation** | With no GPS, the drone finds itself by terrain navigation: a laser's heights of the ground matched against its map by a marginalized particle filter, with an inertial unit and a camera that measures its speed over the ground. On three test maps held out from all tuning, 97 to 99% of 1,200 flights a map come down, a median 0.22 to 0.31 m from the pad; on the inertial unit alone 56 to 71% do, 6 to 8 m from it. It says how sure it is, raises an alarm when the ground disagrees, and can start out lost ([more](#flying-without-gps)). |
 | **Vehicle dynamics and flight control** | A motion layer under the planners: Bruce's suspension (ten road wheels on springs and dampers, one-sided contact, bump stops, load transfer) and his tracks' speeds and slip on each kind of ground; each drone a tiltrotor (two rotors on tilting nacelles, wing lift, drag, rotor lag, ground effect) flown by an autopilot with a disturbance observer that is never told the wind, through Dryden turbulence. It is tested against the physics: sag, slopes, hover, steady wind, the turbulence's statistics, every preset route and air route ([more](#how-bruce-and-the-drones-move)). |
 | **Operator interface** | The console: task a ground vehicle and three drones, compare three plans by time and by the risk of being detected, approve one, and follow it on a timeline, an event log and an after-action report ([more](#the-operator-console)). |
 
 What these names do not mean here: it is a simulation on generated maps, with no real vehicle, sensor feed or deployment.
 The world model is a grid over the height map, not a full 3D scene, and the towers' detections and false alarms come
 from a simple model (one look a second, false alarms spread evenly over a tower's reach) or, behind the console's
-switch, from a simulated radar, not from recorded sensor data.
+switch, from a simulated radar, not from recorded sensor data. The drone's sensors without GPS are simulated too, with
+chosen errors.
 
 ## Show it to someone
 
@@ -159,6 +161,11 @@ switch, from a simulated radar, not from recorded sensor data.
   [`#grassland/p15/air`](https://henrykim-cs.github.io/brubus/#grassland/p15/air) the air route,
   [`#desert/p19/drone`](https://henrykim-cs.github.io/brubus/#desert/p19/drone) the desert's path P19 past
   both oases with the drone camera, and `#tour/island` starts the tour on the island.
+- **Flying without GPS**: [`#island/p20/air/nogps`](https://henrykim-cs.github.io/brubus/#island/p20/air/nogps) flies the
+  drone round the island and over the sea with no GPS: in violet, where it thinks it is and how sure it is. Compare
+  [`#island/p20/air/nogps/inertial`](https://henrykim-cs.github.io/brubus/#island/p20/air/nogps/inertial), on its inertial
+  unit alone, and [`#grassland/p9/air/nogps/lost/top`](https://henrykim-cs.github.io/brubus/#grassland/p9/air/nogps/lost/top),
+  where it wakes up lost and 2,000 dots close in on it. See [Flying without GPS](#flying-without-gps).
 - **The operator console**: [`#grassland/ops/demo`](https://henrykim-cs.github.io/brubus/#grassland/ops/demo) opens the
   console and runs a short mission by itself: the tank is tasked, three drones are assigned a survey
   and fly it together, a roadblock appears in front of the tank and it plans again. See [The operator console](#the-operator-console).
@@ -272,7 +279,10 @@ Run these from the same terminal, with the virtual environment active.
 | `python main.py radar show` | One look's range-Doppler map in Calm and in Storm (`docs/radar-map.png`) |
 | `python main.py radar track` | The tracker on the radar's detections against the formula's, on the validation and then the test missions, with paired bootstrap intervals (about 5 minutes with the C++ core) |
 | `python main.py radar bench` | How long a radar look takes in the Python reference and the C++ core, on one core and on all |
-| `python -m pytest -q` | Run the 467 tests (61 of them need the C++ core; skipped until it's built) |
+| `python main.py nav show` | [Flying without GPS](#flying-without-gps): forty flights of one route on the inertial unit alone and with every sensor (`docs/nav-tracks.png`; `--map`, `--preset`, `--flights`) |
+| `python main.py nav study` | The whole study: settings chosen on the validation maps, then the test maps, and waking up lost; writes its card and `docs/nav-study.png` (needs the C++ core; `--part lost` runs one part, about 3 minutes on 11 cores) |
+| `python main.py nav bench` | How long a flight without GPS takes to work out in Python, C++ and WebAssembly |
+| `python -m pytest -q` | Run the 506 tests (71 of them need the C++ core; skipped until it's built) |
 | `python main.py demo`, `python main.py benchmark` | The original 2D grid version |
 
 `python main.py course` writes the viewer twice: `output/course_3d.html` to open yourself, and
@@ -424,6 +434,128 @@ ground, the climb rate, and **Seen** (red) or **Hidden** (green).
 `robotnav/airspace.py` is the reference (`python main.py fly`), and the browser runs a line-for-line
 port: the same free cells, the same cells seen by each tower, and the same flights, checked in a
 headless browser on every map.
+
+## Flying without GPS
+
+![The page flying the island's path P20 without GPS, seen from the drone camera: UAV-01 over the sea with a violet ghost of itself where it thinks it is, and on the water below a violet ring and a cloud of dots; the Navigation panel says it knows its position to 1.6 m and is really off by 0.7 m](docs/nav.png)
+
+GPS can be jammed, or lost behind a hill. Then a drone has to work out for itself where it is. Its inertial unit adds up
+its own movements, but every small error adds up too: after a minute it is tens of metres off, after ten minutes
+kilometres. BRUBUS's drone also measures the height of the ground below it with a laser and looks for where on its map
+that run of heights fits. This is **terrain navigation**. It needs no signal from outside, and its error stops growing.
+
+![Forty flights of the island's path P20 without GPS. On the inertial unit alone, 3 of 40 come down, none within 2 m of the pad; with all sensors all 40 come down within 2 m](docs/nav-tracks.png)
+
+*Forty flights of one route, each with its own sensor errors, the same ones on both sides (`python main.py nav show`).*
+
+In the page, press **✈ Air** and choose a **GPS** setting on the stage board:
+[`#island/p20/air/nogps`](https://henrykim-cs.github.io/brubus/#island/p20/air/nogps) crosses the sea with every sensor,
+`/inertial` and `/laser` after it take sensors away, and
+[`/lost`](https://henrykim-cs.github.io/brubus/#grassland/p9/air/nogps/lost/top) wakes the drone up not knowing where it is.
+The drone is drawn where it really is; in violet are a ghost where it thinks it is, the ring it is 95% sure to be
+inside, and dots for the places it still thinks possible. Over the sea the ring widens, because flat water looks the
+same everywhere, and it closes again over the hills. **Another flight** flies the same trip with new sensor errors.
+
+**The sensors** are simulated, with errors I chose (one standard deviation each):
+
+| Sensor | What it gives | Its error |
+|---|---|---|
+| Inertial unit | Its own acceleration, added up to speed and position | 0.05 m/s in speed at the start, a constant 0.02 m/s² in acceleration, and a random walk of 0.01 m/s per √s |
+| Altimeter | Its own height | 0.3 m, wandering over about a minute |
+| Laser | The distance to what is below, once per metre flown | 0.1 m; over a tree or a rock it meets the crown or the rock 85% of the time |
+| Camera | Its speed over the ground | 0.15 m/s on each axis, and 3% in scale |
+| Map on board | The heights of the ground, and where the trees and rocks are | 0.25 m, alike over about 4 m |
+
+**The method** is a marginalized particle filter: 1,000 guesses of where the drone is, each with its own small Kalman
+filter for what follows from the position in a straight line (its speed, the inertial unit's error, the errors of its
+height, of the map and of the camera's scale). A guess whose map explains the laser's readings gains weight, the others
+fade. The idea of matching heights with a particle filter is from Bergman, Ljung and Gustafsson, "Terrain navigation
+using Bayesian statistics" (IEEE Control Systems Magazine, 1999), and the split into particles and Kalman filters from
+Schön, Gustafsson and Nordlund, "Marginalized particle filters for mixed linear/nonlinear state-space models" (IEEE
+Transactions on Signal Processing, 2005). An autopilot steers the drone by the filter's estimate, so an error in the
+estimate moves the real drone. Both routes keep 2 m clear of everything except at the pads, which makes them take
+1% (desert) to 18% (island) longer.
+
+**Results** on three test maps that no setting was chosen on. Each entry is 1,200 flights: how many come down
+without touching anything or leaving the map, and how far from the pad those do (the median, and in brackets the 95th
+percentile). Every row flies the same trips with the same sensor errors.
+
+| | Grassland | Desert | Island |
+|---|---|---|---|
+| Inertial unit only | 60.2% · 6.21 m (20.8) | 71.3% · 8.39 m (26.4) | 56.2% · 6.39 m (17.9) |
+| Inertial + camera | 96.6% · 0.48 m (1.0) | 98.8% · 0.50 m (1.1) | 94.2% · 0.55 m (1.2) |
+| Inertial + laser and map | 98.1% · 0.66 m (1.8) | 94.2% · 1.27 m (3.9) | 91.0% · 0.84 m (2.7) |
+| **All sensors** | 99.3% · 0.22 m (0.5) | 99.2% · 0.31 m (0.7) | 97.2% · 0.28 m (0.7) |
+| Kalman filter: laser and map | 93.3% · 1.00 m (3.7) | 83.9% · 2.64 m (12.9) | 84.4% · 1.40 m (8.8) |
+| Kalman filter: all sensors | 99.2% · 0.26 m (0.6) | 99.2% · 0.36 m (0.8) | 96.5% · 0.33 m (0.8) |
+
+- **Without the ground to go by**, 56 to 71% of the flights come down at all, and then a median 6 to 8 m from the pad.
+- **With every sensor** 97 to 99% come down, a median 0.22 to 0.31 m from the pad. The island is the hardest: 2.4% of
+  its flights still touch something.
+- **The camera alone does well on a short trip**, but its error keeps growing: on ten-minute patrols it is a median
+  1.4 to 2.3 m off by the end. With the laser and the map as well it stays at 0.2 to 0.3 m.
+- **The Kalman filter** (one guess instead of 1,000) is nearly as good while the camera helps it. With the laser and the
+  map only it can lose its way for good: it ended 4, 21 and 6 of the 24 patrols on the three maps more than 10 m off,
+  the particle filter none.
+
+![How far off the drone is over ten minutes without GPS on the three test maps, on a logarithmic scale: the inertial unit alone drifts to kilometres, the camera creeps past a metre, and the particle filter with the laser and the map stays below a metre](docs/nav-study.png)
+
+**Is it honest about how sure it is?** The drone claims a ring that should hold its true position 95% of the time. This
+is how often it did, along all flights:
+
+| | Grassland | Desert | Island |
+|---|---|---|---|
+| Inertial unit only | 95.8% | 95.1% | 94.8% |
+| Inertial + camera | 98.0% | 97.7% | 97.0% |
+| Inertial + laser and map | 97.5% | 95.3% | 96.9% |
+| **All sensors** | 98.5% | 96.7% | 97.5% |
+| Kalman filter: laser and map | 84.1% | 67.2% | 81.9% |
+| Kalman filter: all sensors | 96.7% | 91.5% | 95.4% |
+
+The particle filter's ring is about right, or a little too wide. The Kalman filter's, with the laser and the map only, is
+far too sure of itself. As a second check, the study works out the Cramér–Rao bound, the least error that any filter could
+have with these sensors: on ground without trees or rocks the particle filter with every sensor is
+10 to 40% above it.
+
+**How it notices that it is wrong.** A filter can be sure and wrong. So the drone compares each laser reading with what it
+expected, and when the last 20 readings surprise it too much it raises an alarm, spreads its guesses 15 m wide again
+and searches anew. To test this, 240 flights per map started 10 m from where the drone believed it was, without telling
+it. With every sensor the alarm went on 97.5 to 100% of them, after a median 5 to 9 s; with the laser and the map only, on
+90 to 100%. On ordinary flights with every sensor it never went off (none of 3,600), and with the laser and the map only on 2 of 3,600.
+
+**Waking up lost.** Here the drone starts out wrong about its own pad by 15 m on each axis (cut at 30 m), knowing no more
+than that and that the pad is on its map. It rises over everything and circles the middle of the map with 10,000
+guesses. Guesses that are off the map don't count, and it doesn't steer by its own estimate while it is lost. When it has been
+sure to 3 m for 3 s with no alarm, it plans a route from there and flies it. On the test maps,
+1,200 flights each:
+
+| Map | Found itself | After, median (90%) | Of that, rising | Over 4 m wrong when it said so | Came down | From the pad, median |
+|---|---|---|---|---|---|---|
+| Grassland | 99.9% | 16.1 s (22.1 s) | 4.6 s | 7 | 99.4% | 0.23 m |
+| Desert | 99.8% | 17.6 s (24.9 s) | 2.1 s | 1 | 99.2% | 0.33 m |
+| Island | 100.0% | 15.5 s (20.0 s) | 4.5 s | 2 | 99.1% | 0.27 m |
+
+**How the settings were chosen.** The number of guesses, the alarm's level, the map error the filter allows for, the 2 m
+berth were chosen on the validation maps (the viewer's three) by rules fixed beforehand, and so were the lost drone's two
+safeguards, by comparing variants there. The test maps were then flown with those settings.
+`robotnav/assets/nav.card.json` holds the values tried for the first four, how much the results change with other sensor
+errors, and every result.
+
+**What it doesn't claim**
+
+- The sensors are simulated and I chose their errors. No real drone, sensor or map was involved.
+- The drone always knows its heading exactly. A real one has to work that out too.
+- The filter treats the drone as a point. The drone you see is flown along the resulting path for show.
+- The laser's readings are taken along the planned flight, not from an airframe that swings round the corners.
+- The maps are small (96 m) and hilly. Over a wide plain or open sea there is little to measure, and only the camera
+  holds the error down.
+
+**What's checked** (`tests/test_nav.py`, 39 tests, and the `nav` and `nav_golden` ctest cases). The drift follows its
+formula, no filter beats the bound, the alarm, the berth and the landing do what is written here, and a lost drone says it
+has found itself after three quiet seconds, not sooner. `robotnav/nav.py` is the reference. The C++ core and the page's
+WebAssembly fly the same flights **to the last bit** (`cpp/tests/nav.digest`), and the page's playback is held against
+the run at 30 and 144 frames a second. Forty seconds of flight with every sensor take about 146 ms in Python, 12 ms in
+C++ and 24 ms in WebAssembly on the same machine (`python main.py nav bench`).
 
 ## The operator console
 
@@ -2175,8 +2307,8 @@ row for row.
 ## The C++ core
 
 The code that decides the routes is also written in C++17 (`cpp/`): the five planners, the shortest
-route, D\* Lite with the limited sensor, the air route with the towers' lines of sight, and the towers'
-[radar](#towers-as-radars). It has a
+route, D\* Lite with the limited sensor, the air route with the towers' lines of sight, the towers'
+[radar](#towers-as-radars) and [flying without GPS](#flying-without-gps). It has a
 command-line tool that prints the same tables as `main.py`, unit tests, and a pybind11 module that
 lets Python run it (`--engine cpp`) and check it. Python still makes the maps, since NumPy and SciPy
 generate the terrain and pick the preset trips, and hands them over directly or as a map file.
@@ -2274,7 +2406,7 @@ met, detected, tracked, seconds).
 ### The same core in the browser: WebAssembly
 
 `tools/build_wasm.sh` compiles the same sources to WebAssembly with wasi-sdk (no threads, no
-exceptions, still `-ffp-contract=off`): `robotnav/assets/robotnav_core.wasm`, 162 KB, carried inside
+exceptions, still `-ffp-contract=off`): `robotnav/assets/robotnav_core.wasm`, 234 KB, carried inside
 the page. `node cpp/wasm/test.mjs` loads the three map files into it and compares its digest with
 `cpp/tests/golden.digest`: every result on every preset trip is the same **byte for byte** as the
 native builds, so the routes agree across x86-64, ARM64 and WebAssembly. CI runs that test on the
@@ -2340,6 +2472,9 @@ vehicles and the effects, with the planners working on a local grid cut from the
 | `robotnav/algorithms.py` | BFS, Dijkstra, A*, Weighted A*, Greedy — one shared priority-queue engine |
 | `robotnav/replan.py` | Driving with a limited sensor: D\* Lite, the rover's belief about the terrain, roadblocks, and the A\*-from-scratch comparison |
 | `robotnav/airspace.py` | The air route: flight levels, watchtowers and their lines of sight, the stealth and direct flights |
+| `robotnav/nav.py` | Flying without GPS: the sensors' errors, the marginalized particle filter and the Kalman baseline, the alarm, the autopilot and the landing, the wider berth, waking up lost |
+| `robotnav/nav_study.py`, `robotnav/assets/nav.card.json` | The study behind its settings and the README's numbers, and its card: the values tried, the validation and test maps' results |
+| `robotnav/nav.js` | The page's flights without GPS: runs the C++ core's WebAssembly build in a Web Worker and plays a flight back by the clock; `tools/nav_check.js` runs it under Node for the tests |
 | `robotnav/sensing.py` | How the towers detect, for the operator console: the chance per look against range (Swerling 1), hazard and route risk, the first tracker's extended Kalman filter, Wilson's interval; the page takes its constants from here |
 | `robotnav/tracking.py` | The towers' tracker: converted-measurement Kalman filters, gating, global nearest neighbour assignment, confirming by count or by score; the missions, false alarms, oracle and GOSPA it is scored with, and the screen that chose its settings |
 | `robotnav/radar.py` | The towers as radars: the FMCW echoes, the beams, the range and Doppler processing, CA-CFAR and peak grouping, ground, tree and rain clutter, the maths built from + − × ÷ and √, SplitMix64, the Monte Carlo study and the tracker study on radar detections, and the settings the page reads |
@@ -2355,7 +2490,7 @@ vehicles and the effects, with the planners working on a local grid cut from the
 | `tools/shark_logo.py` | Prepares the badge (`robotnav/assets/logo.webp`) from the logo's artwork: clears its black ground so the backdrop shows around it, and saves a 900 px WebP |
 | `robotnav/viewer3d.html` | Three.js viewer: maps, sky, water, contour lines, palms and trees, planners, D\* Lite and the air route in the browser, watching the search, the sensor drive, the drone and its watchtowers, the operator console (entities, tasking, timeline, report, command bar), the AI mode (Bruce's network and the hidden world, ported from Python digit for digit), the camera mode (his camera, a model's labels and his map as he drives), MIL-STD-2525 symbols and callsign tags, preset paths, picking, drawing, drone camera and its compass and altitude read-outs, the tank, the tour, links to a view, the frame-rate benchmark |
 | `robotnav/eyes.js` | The camera mode's engine (stage 4b), inlined in the page and run in a Web Worker: the camera, the three models, the map built from what he sees, and D\* Lite, ported from Python; `tools/eyes_check.js` runs it under Node for the tests |
-| `cpp/` | The C++ core: planners, D\* Lite, the air route, the detection field and Monte Carlo trials on a thread pool, the towers' radar (`cpp/src/radar.cpp`), map files, the `robotnav` tool, unit tests, the pybind11 module and the WebAssembly build (`cpp/wasm/`, `tools/build_wasm.sh`) ([cpp/README.md](cpp/README.md)) |
+| `cpp/` | The C++ core: planners, D\* Lite, the air route, the detection field and Monte Carlo trials on a thread pool, the towers' radar (`cpp/src/radar.cpp`), flying without GPS (`cpp/src/nav.cpp`), map files, the `robotnav` tool, unit tests, the pybind11 module and the WebAssembly build (`cpp/wasm/`, `tools/build_wasm.sh`) ([cpp/README.md](cpp/README.md)) |
 | `robotnav/learn/` | The learning work: the labels (true time to the goal, A\* with a table of estimates, re-expanding A\*), the data set, the baseline, the network's features and inference (`features.py`, `model.py`), training with PyTorch (`train.py`), the benchmark (`evaluate.py`), stage 3's learned terrain speeds (`speeds.py`: the hidden true world, the driving logs, the network and the study), and stage 4's seeing (`camera.py`: the camera and its exact labels; `vision.py`: the frames, the colour and classic baselines, the U-Net and its NumPy inference, the map built from what he sees, the drives and the study; `rng.py`: NumPy's random numbers written out, which the page's camera noise follows; `heights.py`: stage 4g's guess for the ground he hasn't seen, from the heights round each cell; `fill.py`: stage 4h's network that fills it in from his whole map so far, its partial maps and fresh training maps) |
 | `robotnav/landmarks.py` | A\* with landmarks (ALT): the landmarks, their fields, the lower bound and the search |
 | `robotnav/assets/heuristic.txt`, `speeds*.txt`, `vision.npz`, `heights.npz`, `fill.npz` | The trained networks, with model cards: the A\* estimate, and Bruce's learned speeds (plain text, exact doubles; stage 3c's after 10, 30, 100 and 300 trips, and stage 3's for comparison), stage 4's three ways of labelling a pixel (the network's weights as 32-bit floats, with the frame they are checked on), stage 4g's three guesses from the heights and stage 4h's three fill-in networks (32-bit weights); `normal-tables.json` is NumPy's ziggurat tables, for the page's camera noise |
@@ -2367,7 +2502,7 @@ vehicles and the effects, with the planners working on a local grid cut from the
 | `docs/` | The live demo served by GitHub Pages (`index.html`, built by `python main.py course`), its preview image, and the README's pictures |
 | `robotnav/terrain_bench.py` | Sweeps hill height, slope limit and obstacle density |
 | `robotnav/grid.py`, `visualize.py`, `benchmark.py` | Original 2D grid world, plots and benchmark |
-| `tests/` | 467 checks: the rotor tip lights (each ring on its rotor's axis at the tip radius for every nacelle angle, dark with the rotors stopped, the G key), the towers' radar (false alarms and detection within their intervals, a mover found within half a bin, two resolved, clutter cancelled, the blind speed, the same looks from the same seed, the C++ core and its WebAssembly build to the last bit, the tracker on its detections, the card, the page's switch and panel, a slow worker that loses no look, the card), the motion layer (Bruce's sag, settling, slopes and track speeds, his wheels on every preset route, a drone's hover and steady wind, every air route in every weather, Dryden's statistics, the same states at 30 and 144 fps, and nothing measured changed), the towers' tracker (assignment, confirming and dropping, GOSPA, repeatable missions, the page's port bit for bit, the card), stage 4's camera (rays against a fine march, labels against the map, a flat field against geometry) and seeing (the frames reproducible, what a pixel can be, the belief and the fields it spreads to, drives that get there, the committed network to the last bit), stage 4c's obstacles from the camera (where they meet the ground, a mark's price, drives that see them coming), stage 4d's turning camera (where it can look, each rule's headings), stage 4e's wider lens (the 90° frame its middle, byte for byte; drives that see more), stage 4f's value rule (the routes nearly as quick as his, against two plain searches, cell for cell), stage 4g's guess from the heights (the features on known shapes, the committed networks' guesses, a belief with a guess for every cell, drives with each prior), stage 4h's fill-in network (its convolutions' order to the last bit, PyTorch's network, partial maps like a drive's, fresh maps never from validation or test, the committed networks, a belief filled in near what he knows, drives with it), the page's camera mode against Python under Node (frames byte for byte, the network to the last bit, drives step for step, camera obstacles, every turning rule, the value rule's band cell for cell, wider lenses, the heights' guesses and the fill-in network's probabilities bit for bit too), the tour's camera stop, and NumPy's random numbers step by step, Bruce's learned speeds (the move tables against the planners, the true world, exploring, choosing the network's size, the committed networks' accuracy and routes, and the copies the viewer carries, weight for weight), landmarks (never too high, consistent, the quickest route), the network (its file, its accuracy on fresh maps, the capped search's promise), the learning data's exact labels and split by map, optimality on every map, the shortest route, all 20 presets per map, the desert's oases, grade limit, water, route rules, D\* Lite (legal routes, optimal repairs, roadblocks), the air route (towers, lines of sight, hiding behind a ridge), the C++ core against Python, map rebuilds, the command line, the page head and link previews, the survey's assignment against every pairing, the console look (fonts, map symbols, tags, read-outs), the intro's flag and logo |
+| `tests/` | 506 checks: flying without GPS (the drift's formula, the filters against the bound, the alarm, the wider berth, waking up lost, the C++ core, its WebAssembly build and the page's flights to the last bit, the playback at 30 and 144 fps), the rotor tip lights (each ring on its rotor's axis at the tip radius for every nacelle angle, dark with the rotors stopped, the G key), the towers' radar (false alarms and detection within their intervals, a mover found within half a bin, two resolved, clutter cancelled, the blind speed, the same looks from the same seed, the C++ core and its WebAssembly build to the last bit, the tracker on its detections, the card, the page's switch and panel, a slow worker that loses no look, the card), the motion layer (Bruce's sag, settling, slopes and track speeds, his wheels on every preset route, a drone's hover and steady wind, every air route in every weather, Dryden's statistics, the same states at 30 and 144 fps, and nothing measured changed), the towers' tracker (assignment, confirming and dropping, GOSPA, repeatable missions, the page's port bit for bit, the card), stage 4's camera (rays against a fine march, labels against the map, a flat field against geometry) and seeing (the frames reproducible, what a pixel can be, the belief and the fields it spreads to, drives that get there, the committed network to the last bit), stage 4c's obstacles from the camera (where they meet the ground, a mark's price, drives that see them coming), stage 4d's turning camera (where it can look, each rule's headings), stage 4e's wider lens (the 90° frame its middle, byte for byte; drives that see more), stage 4f's value rule (the routes nearly as quick as his, against two plain searches, cell for cell), stage 4g's guess from the heights (the features on known shapes, the committed networks' guesses, a belief with a guess for every cell, drives with each prior), stage 4h's fill-in network (its convolutions' order to the last bit, PyTorch's network, partial maps like a drive's, fresh maps never from validation or test, the committed networks, a belief filled in near what he knows, drives with it), the page's camera mode against Python under Node (frames byte for byte, the network to the last bit, drives step for step, camera obstacles, every turning rule, the value rule's band cell for cell, wider lenses, the heights' guesses and the fill-in network's probabilities bit for bit too), the tour's camera stop, and NumPy's random numbers step by step, Bruce's learned speeds (the move tables against the planners, the true world, exploring, choosing the network's size, the committed networks' accuracy and routes, and the copies the viewer carries, weight for weight), landmarks (never too high, consistent, the quickest route), the network (its file, its accuracy on fresh maps, the capped search's promise), the learning data's exact labels and split by map, optimality on every map, the shortest route, all 20 presets per map, the desert's oases, grade limit, water, route rules, D\* Lite (legal routes, optimal repairs, roadblocks), the air route (towers, lines of sight, hiding behind a ridge), the C++ core against Python, map rebuilds, the command line, the page head and link previews, the survey's assignment against every pairing, the console look (fonts, map symbols, tags, read-outs), the intro's flag and logo |
 
 ## Findings
 
@@ -2443,6 +2578,10 @@ The air route, over each map's 20 preset trips (medians; `python main.py fly` fo
 
 ## Ideas for next steps
 
+- Two side beams for the drone's laser when it flies without GPS: three strips of ground instead of one should fix its
+  position much faster, but the map's errors under the beams are related, so the claimed uncertainty needs work first
+- Air routes that prefer ground worth measuring, so a flight without GPS passes over hills rather than flat sand or sea
+- Flying without GPS in the operator console, with several drones and the risk of getting lost in the plans
 - Weather in planning: the radar sees the storm's rain, but the planners' risk, the camera and the drones still don't
   (haze cutting the camera's view, wind slowing the drones)
 - An ordered-statistic CFAR or a clutter map for the radar, for rain with a narrow spread of speeds and for two
