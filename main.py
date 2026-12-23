@@ -25,6 +25,7 @@
     python main.py speeds learn         # Bruce learns his terrain speeds from his driving, plain and exploring (PyTorch)
     python main.py speeds eval          # plan with what he learned on maps he never drove, scored in the true world
     python main.py nav show --map island --preset 20   # flying without GPS: 40 flights of one route, drawn
+    python main.py nav study            # the study: settings chosen on the validation maps, then the test maps once
     python main.py nav bench            # how long a flight without GPS takes to work out, on each engine
     python main.py vision build         # stage 4: camera frames from stage 1's maps, every pixel labelled
     python main.py vision check         # checksums, splits, and frames rendered again bit for bit
@@ -554,7 +555,7 @@ def radar(args) -> None:
 
 
 def nav(args) -> None:
-    """Flying without GPS: forty flights of one route, drawn; how long a flight takes to work out."""
+    """Flying without GPS: forty flights of one route, drawn; the study; how long a flight takes to work out."""
     import numpy as np
     from robotnav import nav as NV
 
@@ -562,6 +563,16 @@ def nav(args) -> None:
         nav_bench()
         return
     docs = Path(__file__).with_name("docs")
+    if args.action == "study":
+        from robotnav import cpp, nav_study
+        if not cpp.available():
+            raise SystemExit(f"The study needs the C++ core. {cpp.HOW_TO_BUILD}")
+        card = nav_study.run(args.part or ("choose", "validation", "sensitivity", "test"))
+        print(f"wrote {nav_study.CARD}")
+        if "test" in card:                            # (the picture is of the test maps)
+            nav_study.plot(card, docs / "nav-study.png")
+            print(f"wrote {docs / 'nav-study.png'}")
+        return
     runs = NV.plot_tracks(args.map, args.preset, docs / "nav-tracks.png", count=args.flights)
     for mode, rs in runs.items():
         down = np.array([r.error for r in rs if r.end == "landed"])
@@ -935,11 +946,13 @@ def main() -> None:
     ra.set_defaults(func=radar)
 
     nv = sub.add_parser("nav", help="flying without GPS: finding the way by the shape of the ground")
-    nv.add_argument("action", choices=["show", "bench"],
+    nv.add_argument("action", choices=["show", "study", "bench"],
                     help="draw many flights of one route, on the inertial unit alone and with every sensor; "
-                         "or time a flight on each engine")
+                         "the study (settings chosen on the validation maps, the test maps flown once); or time a flight on each engine")
     nv.add_argument("--map", choices=["grassland", "desert", "island"], default="island")
     nv.add_argument("--preset", type=int, default=20, help="one of the 20 preset paths")
+    nv.add_argument("--part", action="append", choices=["choose", "validation", "sensitivity", "test"],
+                    help="only this part of the study (can be given again for more)")
     nv.add_argument("--flights", type=int, default=40)
     nv.set_defaults(func=nav)
 
