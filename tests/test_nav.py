@@ -243,6 +243,66 @@ def test_no_filter_beats_the_bound_where_only_the_ground_tells(theme):
         assert 0.93 < rms / bound < 1.4, (mode, rms, bound)
 
 
+# ---------------------------------------------------------------- waking up lost
+@lru_cache(maxsize=None)
+def woken(theme, stealth=True):
+    """Every trip of a map three times over, by a drone that wakes up lost: (trips, runs)."""
+    t, _, presets = course(theme)
+    trips = [(p["start"], p["goal"]) for p in presets for _ in range(3)]
+    return trips, nav.wakes(nav.ground_of(t), cpp_air(theme), trips, [look_seed(31, k) for k in range(len(trips))], stealth, engine="cpp", early=40, dots=10)
+
+
+@needs_cpp
+def test_a_lost_drone_starts_with_the_wrong_idea():
+    """N(0, 15^2) m on each axis, drawn again until both are under 30 m."""
+    off = np.concatenate([[r.est[0, :2] - r.true[0, :2] for r in woken(th)[1]] for th in THEMES])
+    assert len(off) == 180 and np.abs(off).max() < 33.0              # (the cloud's own mean is not quite its centre)
+    assert abs(off.mean()) < 3.0 and 11.0 < off.std() < 16.0         # (cut at two standard deviations: 13.2 m)
+    for th in THEMES:
+        for (a, _), r in zip(*woken(th)):
+            assert tuple(r.true[0, :2]) == (a[1], a[0])
+            assert r.r95[0] > 25.0 and r.state[0] == nav.LOST        # and it knows no better
+
+
+@needs_cpp
+@pytest.mark.parametrize("theme", THEMES)
+def test_it_says_it_has_found_itself_after_three_quiet_seconds(theme):
+    """Not a step sooner or later; then it plans from where it is, and never above the search's height."""
+    trips, runs = woken(theme)
+    t, air, _ = course(theme)
+    N, high = t.rows * t.cols, nav.clear_level(air)
+    assert np.asarray(air.free[high]).all() and not np.asarray(air.free[high - 1]).all()
+    wrong = 0
+    for (_, goal), r in zip(trips, runs):
+        if r.found < 0:
+            assert r.voxels is None or not len(r.voxels)
+            continue
+        ok = 0
+        for i, s in enumerate(r.state[:r.found + 1]):
+            ok = ok + 1 if s == nav.OK else 0
+            assert (ok > 30) == (i == r.found)
+        assert (r.r95[r.found - 30:r.found + 1] < nav.NAV["find"]).all()
+        k, cell = divmod(r.voxels[0], N)
+        y, x = divmod(cell, t.cols)
+        assert k == high and math.hypot(x - r.est[r.found, 0], y - r.est[r.found, 1]) < 3.0
+        assert r.voxels[-1] % N == goal[0] * t.cols + goal[1]
+        assert len(r.early) == r.found + 1 and len(r.dots) == len(r.true) - r.found - 1
+        wrong += r.off[r.found] > 4.0
+    assert sum(r.found >= 0 for r in runs) >= 58 and wrong <= 2
+    assert sum(r.end == "landed" for r in runs) >= 56
+
+
+@needs_cpp
+def test_a_drone_that_never_finds_itself_stays_up():
+    """Over flat ground every place looks the same: it keeps looking until it gives up, and says it is still flying."""
+    t, air, presets = course("grassland")
+    p = presets[4]
+    g = flat_ground(t.rows, t.cols)
+    a, b = (nav.wakes(g, air, [(p["start"], p["goal"])], [5], engine=e, give_up=30.0, particles=300, lost_particles=1500)[0] for e in ("python", "cpp"))
+    assert a.end == b.end == "flying" and a.found == b.found == -1 and len(a.true) == 301
+    assert np.array_equal(a.true, b.true) and np.array_equal(a.est, b.est)
+
+
 # ---------------------------------------------------------------- the page
 def flight_key(name: str, number: int) -> int:
     """robotnav/nav.js's flightKey: the FNV-1a hash of the trip's name, and the number of the flight."""
@@ -263,9 +323,24 @@ def page_map(t, air):
                 towers=[[int(r), int(c)] for r, c in air.towers])
 
 
+def lost_jobs(theme):
+    """Three trips woken up lost, as the page asks for them: both routes with the same key, so the same search."""
+    t, air, presets = course(theme)
+    jobs, runs = [], []
+    for k in (4, 12, 19):
+        a, b = presets[k]["start"], presets[k]["goal"]
+        for stealth in (True, False):
+            j = dict(name=f"{theme}/{k}/lost", number=k % 3, start=int(a[0] * t.cols + a[1]), goal=int(b[0] * t.cols + b[1]), stealth=stealth, early=2000, dots=20)
+            r = nav.wakes(nav.ground_of(t), air, [(a, b)], [flight_key(j["name"], j["number"])], stealth, early=2000, dots=20)[0]
+            total = (len(r.true) - 1) * 0.1 if r.found < 0 else r.found * 0.1 + nav.plan_of(air, r.voxels)[1]
+            jobs.append(dict(j, plan=[float(v) for v in route(theme, k)[0].ravel()], total=float(total)))
+            runs.append(r)
+    return jobs, runs
+
+
 @lru_cache(maxsize=None)
 def in_the_page(theme):
-    """Six trips of a map, each in all three settings, flown and played back as the page does it (tools/nav_check.js)."""
+    """Six trips of a map, each in all three settings, and three woken up lost, flown and played back as the page does it (tools/nav_check.js)."""
     import tempfile
     t, air, presets = course(theme)
     g = nav.ground_of(t)
@@ -280,7 +355,7 @@ def in_the_page(theme):
                            margin=nav.NAV["margin"], pad=nav.NAV["pad"]))
     with tempfile.TemporaryDirectory() as d:
         f = Path(d) / "cases.json"
-        f.write_text(json.dumps(dict(map=page_map(t, air), top=[float(v) for v in g.surf.ravel()], flights=jobs, berths=berths, hold=nav.NAV["hold"])))
+        f.write_text(json.dumps(dict(map=page_map(t, air), top=[float(v) for v in g.surf.ravel()], flights=jobs, lost=lost_jobs(theme)[0], berths=berths, hold=nav.NAV["hold"])))
         out = subprocess.run(["node", str(ROOT / "tools" / "nav_check.js"), str(f)], capture_output=True, text=True, check=True)
     return jobs, berths, json.loads(out.stdout)
 
@@ -331,6 +406,35 @@ def test_the_page_plays_back_the_flight_that_was_flown(theme):
 
 
 @needs_node
+@pytest.mark.parametrize("theme", THEMES)
+def test_the_page_wakes_up_lost_as_python_does(theme):
+    """The same flight to the last bit, the search shared by both routes; 2,000 dots until it has found itself and the
+    usual few after; and its playback goes through the run's own positions."""
+    jobs, runs = lost_jobs(theme)
+    out = in_the_page(theme)[2]["lost"]
+    for j, r, p in zip(jobs, runs, out):
+        T = np.array(p["table"]).reshape(-1, 17)
+        assert p["found"] == r.found and p["voxels"] == [int(v) for v in r.voxels] and nav.ENDS[p["end"]] == r.end and p["error"] == r.error
+        assert np.array_equal(T[:, 0:3], r.true) and np.array_equal(T[:, 6:9], r.est) and np.array_equal(T[:, 12], r.r95)
+        assert np.array_equal(np.array(p["early"], np.float32), r.early.astype(np.float32).ravel())
+        assert np.array_equal(np.array(p["dot"], np.float32), r.dots.astype(np.float32).ravel())
+        assert r.found > 0 and abs(p["knew"] - r.found * 0.1) < 1e-9
+        for t, n, spread, r95 in p["shown"]:
+            assert n == (2000 if t <= r.found * 0.1 + 1e-9 else 20), t
+            if n == 2000:
+                assert 0.2 * r95 < spread < r95                      # the dots lie where the filter says it may be
+        w, rest = p["play"], p["play"]["rest"]
+        assert w["ghost"] < 1e-9 and w["same"] and w["trail"] < 1e-9
+        assert w["landed"] == (r.end == "landed")
+        if w["landed"]:
+            assert rest["on"] and rest["speed"] < 0.05 and rest["from"] < 1.0, (j["name"], rest)
+        assert p["never"].startswith("Still looking for where it is after ")
+    for a, b in zip(out[::2], out[1::2]):
+        n = 17 * (a["found"] + 1)
+        assert a["found"] == b["found"] and a["table"][:n - 17] == b["table"][:n - 17]
+
+
+@needs_node
 def test_the_page_says_how_a_flight_ended():
     seen = set()
     for theme in THEMES:
@@ -378,11 +482,12 @@ def test_the_strip_of_ground_is_what_was_measured():
 def test_the_page_has_the_gps_control_and_the_navigation_panel(tmp_path):
     from robotnav.scene3d import write_viewer
     html = write_viewer([solvable_map("grassland", seed=3, size=32)], tmp_path / "v.html").read_text()
-    for el in ('id="nav-row"', 'data-nav="" aria-pressed="true"', 'data-nav="inertial"', 'data-nav="laser"', 'data-nav="all"',
+    for el in ('id="nav-row"', 'data-nav="" aria-pressed="true"', 'data-nav="inertial"', 'data-nav="laser"', 'data-nav="all"', 'data-nav="lost"',
                'id="nav-next"', 'id="nav-why"', 'id="nav-r95"', 'id="nav-off"', 'id="nav-strip"', 'id="nav-msg"', "only the simulation knows this"):
         assert el in html, el
     assert 'id="nav-core"' in html and "const NAVJS" in html and "/*__NAV__*/" not in html
     assert 'if (w === "nogps") out.nogps = true;' in html and 'parts.push("nogps")' in html      # the link words
+    assert 'w === "inertial" || w === "laser" || w === "lost"' in html
     assert '"nav":{"margin":' in html.replace(" ", "")
     lent = html[html.index("function airPlan("):html.index("function navFlight(")]
     assert "finally { airspace = real; }" in lent                   # the narrowed airspace is only lent to the planner

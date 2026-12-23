@@ -2,10 +2,11 @@
 // core, on a map, plans and trips that the test hands over as JSON.
 //   node tools/nav_check.js cases.json
 // cases.json: { map (as robotnav/radar.js takes it), top: the ground or water, flights: [{ plan: [x, y, height, ...],
-// total, name, number, mode }], berths: [{ free, levels, pads, margin, pad }], hold }. Prints JSON:
+// total, name, number, mode }], lost: [{ plan, name, number, start, goal, stealth, early, dots, total }], berths: [{ free, levels, pads, margin, pad }], hold }. Prints JSON:
 //   flights: each run as the core gave it; how it ended; and the page's playback of it: how far the ghost's offset is
 //            from the run's own error at 30 and 144 frames a second and after going back; how far the drone's path is
 //            from the run's; the drone flown along it through the wind, and how it stands at the end
+//   lost:    the same for flights that wake up lost, with the step at which each had found itself and its route
 //   berths:  the widened airspaces, as strings of 0 and 1
 "use strict";
 const fs = require("fs"), path = require("path");
@@ -55,7 +56,7 @@ function play(job, run, plan, base, map, top, hold) {
 }
 
 (async () => {
-  const cases = JSON.parse(fs.readFileSync(process.argv[2], "utf8")), map = cases.map, R = map.rows, C = map.cols, out = { flights: [], berths: [] };
+  const cases = JSON.parse(fs.readFileSync(process.argv[2], "utf8")), map = cases.map, R = map.rows, C = map.cols, out = { flights: [], lost: [], berths: [] };
   if (cases.flights.length) {
     const eng = NAVJS.engine(await core());
     eng.load(map);
@@ -74,6 +75,28 @@ function play(job, run, plan, base, map, top, hold) {
       const run = eng.fly({ id: "", plan: Float64Array.from(P), total: job.total, key, mode: job.mode, dots: 20 }, R * C);
       out.flights.push({ key, planned, end: run.end, error: run.error, table: Array.from(run.table),
                          play: play(job, run, Float64Array.from(P), base, map, cases.top, cases.hold) });
+    }
+  }
+  if (cases.lost.length) {
+    const eng = NAVJS.engine(await core());
+    eng.load(map);
+    for (const job of cases.lost) {
+      const P = job.plan, n = P.length / 3;         // (of the pad's own route only the take-off is flown)
+      const end = i => { const x = P[3 * i], y = P[3 * i + 1]; return { x: x - (C - 1) / 2, z: y - (R - 1) / 2, g: NAVJS.heightAt(cases.top, R, C, x, y), alt: P[3 * i + 2], yaw: 0 }; };
+      const still = (t, o) => { const e = end(0); o[0] = e.x; o[1] = e.alt; o[2] = e.z; o[3] = 0; o[4] = 0; };
+      const base = Object.assign({ top: P[2] }, D.flight(still, (n - 1) * 0.1, end(0), end(n - 1)));
+      const run = eng.wake({ id: "", mode: "lost", start: job.start, goal: job.goal, stealth: job.stealth, key: NAVJS.flightKey(job.name, job.number), early: job.early, dots: job.dots }, R * C);
+      run.total = job.total;
+      const fl = NAVJS.flight(run, null, base, R, C, D.DRONE.skid - 0.06, cases.hold), b = {}, d = [0, 0, 0], shown = [];
+      for (const t of [0, 1, run.found * 0.1 - 0.05, run.found * 0.1, run.found * 0.1 + 0.15, fl.until].filter(t => t >= 0)) {
+        fl.believes(t, b);
+        let near = 0;                               // (the dots are placed from where the drone is; so is the estimate)
+        for (let i = 0; i < fl.dots(b); i++) { fl.dot(b, i, d); near += d[2] * Math.hypot(d[0] - b.dx, d[1] - b.dz); }
+        shown.push([t, fl.dots(b), near / fl.dots(b), b.r95]);
+      }
+      out.lost.push({ found: run.found, knew: fl.found, end: run.end, error: run.error, table: Array.from(run.table), voxels: Array.from(run.voxels), nodes: run.nodes,
+                      early: Array.from(run.earlyDot), dot: Array.from(run.dot), shown, play: play(job, run, null, base, map, cases.top, cases.hold),
+                      never: NAVJS.endLine(Object.assign({}, fl, { landed: false, run: Object.assign({}, run, { end: 0 }) }), 0, false) });
     }
   }
   for (const b of cases.berths) out.berths.push(NAVJS.wideBerth(Uint8Array.from(b.free, Number), b.levels, R, C, b.pads, b.margin, b.pad).join(""));
