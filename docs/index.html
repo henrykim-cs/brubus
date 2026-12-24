@@ -367,6 +367,16 @@ input[type=range] { accent-color: var(--accent); width: 84px; }
    the badge rushes past and the black lifts. The wipe is a mask moved by one registered property (--reach); without
    @property the word simply appears. */
 @property --reach { syntax: "<length-percentage>"; inherits: false; initial-value: 0px; }
+/* a browser that can't draw 3D graphics gets this card, with the recorded demo, instead of the page */
+body.no3d { overflow: auto; margin: 0; }
+body.no3d > :not(.no3d-card) { display: none !important; }
+.no3d-card { box-sizing: border-box; width: min(860px, 100%); min-height: 100%; margin: 0 auto; padding: 28px 20px;
+  display: flex; flex-direction: column; justify-content: center; gap: 14px; }
+.no3d-card h1, .no3d-card p { margin: 0; }
+.no3d-card p { font-size: 14px; line-height: 1.55; color: var(--muted); }
+.no3d-card a { color: var(--accent); }
+.no3d-card video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; border: 1px solid var(--edge); border-radius: 4px; }
+.no3d-card button { align-self: flex-start; }
 .intro { position: fixed; inset: 0; z-index: 1000; background: #000; display: flex; align-items: center; overflow: hidden;
   justify-content: center; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: opacity 1.1s ease;
   --logo-h: min(44vh, 78vw); --gap: clamp(10px, 3vh, 30px); --word: clamp(46px, min(14.5vw, 20vh), 184px); }
@@ -3797,6 +3807,26 @@ const CORE_B64 = "AGFzbQEAAAABpQRIYAF/AGADf39/AGADf39+AGAFf3x8fHwAYAR/f3x8AGADf3
     Promise.race([Promise.all([font, pic, warmed]), new Promise(res => setTimeout(res, 1500))])   // the face, the badge and
       .then(ignite, ignite);                                                                          // the warm-up frames
   }
+
+  // ---------------------------------------------------------------- no 3D graphics: the recorded demo instead
+  // Some browsers can't draw this page: 3D graphics (WebGL) are off, as on some work computers, or the network blocks
+  // the sites three.js comes from. They get the recorded demo and a line saying why, not an empty page.
+  const SITE = "https://henrykim-cs.github.io/brubus/";
+  function noGraphics(why, how) {
+    const card = document.createElement("main");
+    card.className = "no3d-card";
+    card.innerHTML = `<div class="eyebrow">BRUBUS</div><h1>The 3D demo can't run here</h1><p>${why} Here is a recorded demo instead.</p>
+      <video controls muted loop playsinline ${reduceMotion ? "" : "autoplay"} poster="${SITE}demo-poster.jpg" src="${SITE}brubus-demo.mp4"></video>
+      <p>${how} <a href="https://github.com/henrykim-cs/brubus">About the project</a></p><button type="button">Try again</button>`;
+    card.querySelector("button").onclick = () => location.reload();
+    document.body.appendChild(card);
+    document.body.classList.add("no3d");
+  }
+  if (typeof THREE === "undefined" || !THREE.OrbitControls) {
+    noGraphics("This network blocks the site that the page's 3D library (three.js) comes from.", "To see it live, open this page on another network.");
+    return;
+  }
+
   const navHint = coarse ? "Drag to move the map, pinch to zoom." : "Drag to move the map, scroll to zoom.";
   // Colour means something, as in the CSS tokens of the same names: FRIEND is ours (the rover, the drone, the
   // selected route and its dashed comparison), HOSTILE the watchtowers and what they see, CAUTION roadblocks and a
@@ -3960,7 +3990,16 @@ const CORE_B64 = "AGFzbQEAAAABpQRIYAF/AGADf39/AGADf39+AGAFf3x8fHwAYAR/f3x8AGADf3
 
   // ---------------------------------------------------------------- renderer, sky, light
   const stage = $("stage");
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });   // the faster GPU, if two
+  const renderer = (() => {
+    try { return new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" }); }   // the faster GPU, if two
+    catch (e) { return null; }
+  })();
+  if (!renderer) {
+    noGraphics("3D graphics (WebGL) are switched off or unavailable in this browser, as on some work computers.",
+      coarse ? "To see it live, open this page on another device."
+        : "To see it live in Chrome or Edge, open Settings, then System, turn on graphics acceleration and restart the browser. Or open this page on a phone.");
+    return;
+  }
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;

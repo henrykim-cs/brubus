@@ -23,6 +23,21 @@ def test_hosted_viewer_has_link_previews(tmp_path):
     assert '<link rel="canonical" href="https://example.github.io/demo/">' in head
 
 
+def test_a_browser_without_3d_graphics_gets_the_recorded_demo(tmp_path):
+    from main import PAGES_URL, ROOT
+    html = write_viewer([solvable_map("grassland", seed=3, size=32)], tmp_path / "v.html").read_text()
+    library = html.index('if (typeof THREE === "undefined" || !THREE.OrbitControls) {')     # three.js blocked: caught first
+    assert library < html.index("const _n = new THREE.Vector3();")
+    graphics = html.index("if (!renderer) {")                                               # WebGL off: caught as it's made
+    assert html.index("return new THREE.WebGLRenderer(") < graphics < html.index("renderer.setPixelRatio(")
+    for at in (library, graphics):
+        block = html[at:html.index("}\n", at)]
+        assert "noGraphics(" in block and "return;" in block                                 # and nothing after it runs
+    assert f'const SITE = "{PAGES_URL}"' in html
+    for name in ("brubus-demo.mp4", "demo-poster.jpg"):
+        assert "${SITE}" + name in html and (ROOT / "docs" / name).is_file()
+
+
 def test_viewer_has_the_console_look(tmp_path):
     page = _page(tmp_path)
     assert "family=Inter" in page and "JetBrains+Mono" in page and "Orbitron" not in page   # words and numbers
