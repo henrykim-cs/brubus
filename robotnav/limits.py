@@ -75,6 +75,7 @@ class Moves:
     rows: np.ndarray               # (n, 6) int: from, to, dk, dx, dy, hundredths
     vel: np.ndarray                # (motions, 2): each motion's velocity
     first: tuple                   # the rows starting from motion m are first[m]:first[m + 1]
+    speed: float                   # m/s: the fastest
     climb: float                   # m/s^2
     kept: dict = field(default_factory=dict, repr=False, compare=False)   # (what `prints` worked out)
 
@@ -174,7 +175,7 @@ def _make_moves(key) -> Moves:
                 order = [i for j, i in enumerate(order) if j < keep or (lost[i], n[i]) == (lost[last], n[last])]
                 rows += [(a, b, dk, int(dx[i]), int(dy[i]), int(n[i])) for i in order]
     rows = np.array(rows, dtype=np.int64)
-    return Moves(rows, vel, tuple(int(i) for i in np.searchsorted(rows[:, 0], np.arange(M + 1))), p["climb_accel"])
+    return Moves(rows, vel, tuple(int(i) for i in np.searchsorted(rows[:, 0], np.arange(M + 1))), p["speed"], p["climb_accel"])
 
 
 MOVE_KEYS = ("speed", "slow", "accel", "climb", "climb_accel", "over", "reach", "climb_reach", "cone", "keep_turn", "keep", "headings")
@@ -302,7 +303,7 @@ def search(air: Airspace, start, goal, stealth: bool = True, berth: float = LIMI
     M, f = len(mv.vel), np.float32
     need = room(air, [start, goal], berth)
     s, g = air.voxel(start), air.voxel(goal)
-    p = {**LIMITS, "speed": float(np.sqrt((mv.vel ** 2).sum(axis=1)).max()), "exposure": exposure}
+    p = {**LIMITS, "speed": mv.speed, "exposure": exposure}
     h = estimate(air, need, g, stealth, p) if guided else np.zeros(L * R * C, f)
     pay = int(exposure) if stealth else 0
     alt, seen = np.array(air.alt), air.seen
@@ -427,7 +428,7 @@ def track(air: Airspace, fl: Flight, dt: float = 0.1, at=None) -> Track:
     for i in np.flatnonzero(rows[j, 2]):
         up[i], vz[i] = rise(t[i], T[i], rows[j[i], 2], mv.climb)
     az = np.zeros(len(ts))                          # (the climb's acceleration: +a, 0 or -a)
-    ta = np.where(rows[j, 2] != 0, (mv.climb * T - np.sqrt(np.maximum((mv.climb * T) ** 2 - 4 * mv.climb * AIR["dz"], 0))) / 2 / mv.climb, 0)
+    ta = np.where(rows[j, 2] != 0, (mv.climb * T - np.sqrt(np.maximum(mv.climb * T * mv.climb * T - 4 * mv.climb * AIR["dz"], 0))) / 2 / mv.climb, 0)
     az = np.where(rows[j, 2] != 0, rows[j, 2] * mv.climb * (1.0 * (t < ta) - 1.0 * (T - t < ta)), az)
     height = np.array(air.alt)[k] + base[j, 2] * AIR["dz"] + up
     return Track(ts, np.column_stack([pos, height]), np.column_stack([vel, vz]), np.column_stack([acc, az]), total)
@@ -443,35 +444,47 @@ def flown(air: Airspace, voxels, dt: float = 0.1, per: int = 16, p=LIMITS) -> Tr
     pts = [(rem % C, rem // C, air.alt[k]) for k, rem in (divmod(int(v), R * C) for v in voxels)]
     P = np.array(pts[:1] * 2 + pts + pts[-1:] * 2, float)
     u = np.arange(per) / per
-    B = np.stack([(1 - u) ** 3, 3 * u ** 3 - 6 * u ** 2 + 4, -3 * u ** 3 + 3 * u ** 2 + 3 * u + 1, u ** 3], 1) / 6
-    B1 = np.stack([-(1 - u) ** 2, 3 * u ** 2 - 4 * u, -3 * u ** 2 + 2 * u + 1, u ** 2], 1) / 2
-    B2 = np.stack([1 - u, 3 * u - 2, -3 * u + 1, u], 1)
-    W = np.stack([P[:-3], P[1:-2], P[2:-1], P[3:]], 1)
-    pos, d1, d2 = (np.vstack([np.einsum("ij,sjk->sik", b, W).reshape(-1, 3), e]) for b, e in
-                   ((B, P[-1:]), (B1, np.zeros((1, 3))), (B2, np.zeros((1, 3)))))
-    ds = np.sqrt((np.diff(pos, axis=0) ** 2).sum(1))
-    n1 = np.sqrt((d1 ** 2).sum(1))
+    w = 1.0 - u
+    b0 = (w * w * w / 6.0, (3.0 * u * u * u - 6.0 * u * u + 4.0) / 6.0, (-3.0 * u * u * u + 3.0 * u * u + 3.0 * u + 1.0) / 6.0, u * u * u / 6.0)
+    b1 = (-(w * w) / 2.0, (3.0 * u * u - 4.0 * u) / 2.0, (-3.0 * u * u + 2.0 * u + 1.0) / 2.0, u * u / 2.0)
+    b2 = (w, 3.0 * u - 2.0, -3.0 * u + 1.0, u)
+
+    def curve(b, end):                              # each axis: the four products added in order, span by span
+        ax = [(P[:-3, q, None] * b[0] + P[1:-2, q, None] * b[1] + P[2:-1, q, None] * b[2] + P[3:, q, None] * b[3]).ravel() for q in range(3)]
+        return tuple(np.append(a, e) for a, e in zip(ax, end))
+
+    size = lambda a: np.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
+    pos, d1, d2 = curve(b0, P[-1]), curve(b1, (0.0, 0.0, 0.0)), curve(b2, (0.0, 0.0, 0.0))
+    ds = size(tuple(a[1:] - a[:-1] for a in pos))
+    n1 = size(d1)
     still = n1 < 1e-9
     n1 = np.where(still, 1.0, n1)
-    tan = np.where(still[:, None], 0.0, d1 / n1[:, None])
-    bend = np.where(still, 0.0, np.sqrt((np.cross(d1, d2) ** 2).sum(1)) / n1 ** 3)
-    flat = np.sqrt((tan[:, :2] ** 2).sum(1))
+    tan = tuple(np.where(still, 0.0, a / n1) for a in d1)
+    across = (d1[1] * d2[2] - d1[2] * d2[1], d1[2] * d2[0] - d1[0] * d2[2], d1[0] * d2[1] - d1[1] * d2[0])
+    bend = np.where(still, 0.0, size(across) / (n1 * n1 * n1))
+    flat = np.sqrt(tan[0] * tan[0] + tan[1] * tan[1])
     with np.errstate(divide="ignore"):
-        v = np.minimum(np.minimum(p["speed"] / flat, p["climb"] / np.abs(tan[:, 2])), np.sqrt(p["accel"] / bend))
+        v = np.minimum(np.minimum(p["speed"] / flat, p["climb"] / np.abs(tan[2])), np.sqrt(p["accel"] / bend))
+    v, bend, ds, most = v.tolist(), bend.tolist(), ds.tolist(), p["accel"]
     v[0] = v[-1] = 0.0
-    most = p["accel"]
-    for order in (range(len(ds)), range(len(ds) - 1, -1, -1)):
-        for i in order:
-            a, b = (i, i + 1) if order.step > 0 else (i + 1, i)
-            left = math.sqrt(max(0.0, most * most - (v[a] * v[a] * bend[a]) ** 2))
-            v[b] = min(v[b], math.sqrt(v[a] * v[a] + 2.0 * left * ds[i]))
-    step = np.where(ds > 0, 2.0 * ds / np.maximum(v[:-1] + v[1:], 1e-9), 0.0)
-    ts = np.concatenate([[0.0], np.cumsum(step)])
-    total = float(ts[-1])
+
+    def reach(a, b, i):                             # the speed at b, from a's, with what the turn at a leaves
+        pull = v[a] * v[a] * bend[a]
+        v[b] = min(v[b], math.sqrt(v[a] * v[a] + 2.0 * math.sqrt(max(0.0, most * most - pull * pull)) * ds[i]))
+
+    for i in range(len(ds)):
+        reach(i, i + 1, i)
+    for i in range(len(ds) - 1, -1, -1):
+        reach(i + 1, i, i)
+    ts = [0.0]
+    for i, d in enumerate(ds):
+        ts.append(ts[-1] + (2.0 * d / max(v[i] + v[i + 1], 1e-9) if d > 0 else 0.0))
+    total, ts, v = ts[-1], np.array(ts), np.array(v)
     at = np.minimum(np.arange(int(math.ceil(total / dt - 1e-9)) + 1) * dt, total)
-    vel = tan * v[:, None]
-    get = lambda q: np.stack([np.interp(at, ts, q[:, i]) for i in range(3)], 1)
-    vel = get(vel)
+    j = np.minimum(np.searchsorted(ts, at, side="right"), len(ds)) - 1
+    f = (at - ts[j]) / np.where(ts[j + 1] > ts[j], ts[j + 1] - ts[j], 1.0)     # (np.interp may fuse its product and sum)
+    get = lambda a: np.stack([q[j] + f * (q[j + 1] - q[j]) for q in a], 1)
+    vel = get(tuple(a * v for a in tan))
     return Track(at, get(pos), vel, np.gradient(vel, at, axis=0), total)
 
 
@@ -826,9 +839,11 @@ def plot_routes(theme: str, number: int, path, seed: int = 3, stealth: bool = Tr
         leg = q.legend(loc="best", facecolor=BG, edgecolor="#2a323b", fontsize=9, framealpha=0.85)
         for w in leg.get_texts():
             w.set_color(INK)
-    fig.text(0.01, 0.012, f"On paper today's route takes {claim.time:.1f} s; flown within the limits, {real.time:.1f} s. "
-             f"The one planned with them takes {new.time:.1f} s.", color=DIM, fontsize=10)
+    hid = {k: sight(air, q) for k, q in (("flown", real), ("planned", track(air, fl)))}
+    fig.text(0.01, 0.012, f"On paper today's route takes {claim.time:.1f} s; flown within the limits, {real.time:.1f} s, "
+             f"{hid['flown']:.1f} s of it in a tower's sight. The one planned with them takes {new.time:.1f} s, "
+             f"{hid['planned']:.1f} s of it in sight.", color=DIM, fontsize=10)
     fig.tight_layout(rect=(0, 0.035, 1, 1))
     fig.savefig(path, facecolor=BG)
     plt.close(fig)
-    return dict(claim=claim.time, flown=real.time, planned=new.time, berth=fl.berth, pull=out)
+    return dict(claim=claim.time, flown=real.time, planned=new.time, berth=fl.berth, pull=out, seen=hid)

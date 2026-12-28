@@ -589,8 +589,9 @@ def limits(args) -> None:
 
     out = Path(__file__).with_name("docs") / "limits-routes.png"
     r = LM.plot_routes(args.map, args.preset, out)
-    print(f"today's route: {r['claim']:.1f} s on paper, {r['flown']:.1f} s flown within the limits; "
-          f"planned with them: {r['planned']:.1f} s, {r['berth']:g} m clear all round")
+    print(f"today's route: {r['claim']:.1f} s on paper, {r['flown']:.1f} s flown within the limits, "
+          f"{r['seen']['flown']:.1f} s in sight; planned with them: {r['planned']:.1f} s, {r['seen']['planned']:.1f} s in sight, "
+          f"{r['berth']:g} m clear all round")
     print("; ".join(f"{k}: up to {v:.1f} m/s2 sideways" for k, v in r["pull"].items()))
     print(f"wrote {out}")
 
