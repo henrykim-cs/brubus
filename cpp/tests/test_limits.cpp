@@ -43,7 +43,7 @@ Map flat_map(int rows, int cols) {
 void test_moves() {
     const Moves& mv = standard_moves();
     const Params p;
-    CHECK(mv.rows.size() == 2098 && mv.vel.size() == 33);
+    CHECK(mv.rows.size() == 1682 && mv.vel.size() == 33);
     double acc = 0.0, over = 0.0, climb = 0.0, miss = 0.0;
     for (const limits::Move& m : mv.rows) {
         const double T = m.n / 100.0;

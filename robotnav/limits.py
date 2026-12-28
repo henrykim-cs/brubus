@@ -45,7 +45,7 @@ LIMITS = dict(
     berth=2.5, pad=2.5,            # metres clear all round; round the pads only the cell below counts
     reach=7, climb_reach=10,       # how far a move may go on each axis (cells), level and changing level
     cone=0.75,                     # the least cosine between a move and the mean of its two velocities
-    keep_turn=3, keep=2,           # moves kept for each pair of motions: a turn, anything else
+    keep_turn=2, keep=2,           # moves kept for each pair of motions: a turn, anything else
     headings=16,
     exposure=AIR["exposure"],      # seconds the stealth route pays per second in sight
     # Bruce
