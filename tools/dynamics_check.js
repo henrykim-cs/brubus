@@ -106,6 +106,16 @@ function flatSoil(slope, kind) {                    // an endless plane rising `
   soil.kinds[0] = Object.assign({ sink: 0, slip: 0, rough: 0, bump: 0.3, mark: 0 }, kind || {});
   return soil;
 }
+// a plan given as [x, z, yaw, speed] every dt seconds (robotnav/limits.py's drives)
+function sampledRef(plan, dt, total) {
+  const n = plan.length - 1;
+  return D.makeRef((t, o) => {
+    const u = Math.max(0, Math.min(t, total)) / dt, k = Math.min(Math.floor(u), n - 1), a = plan[k], b = plan[k + 1];
+    const f = Math.min(1, (u - k) * dt / (k === n - 1 ? total - k * dt || dt : dt));   // (the last sample is the end)
+    o[0] = a[0] + (b[0] - a[0]) * f; o[1] = 0; o[2] = a[1] + (b[1] - a[1]) * f;
+    o[3] = a[2] + Math.atan2(Math.sin(b[2] - a[2]), Math.cos(b[2] - a[2])) * f; o[4] = t < 0 || t > total ? 0 : a[3] + (b[3] - a[3]) * f;
+  });
+}
 const lineRef = (v, yaw = 0, accel = 0) => D.makeRef((t, o) => {
   const tt = Math.max(t, 0), s = v * tt + 0.5 * accel * tt * tt;
   o[0] = Math.sin(yaw) * s; o[1] = 0; o[2] = Math.cos(yaw) * s; o[3] = yaw; o[4] = t < 0 ? 0 : v + accel * tt;
@@ -185,6 +195,29 @@ const KINDS = {
     }
     return { travel: D.TANK.travel, routes: out };
   },
+  tank_plans(c) {                                   // drives, as the page has them (cells) or planned (samples): held upright, slopes, turns
+    const ground = groundOf(c.map), soil = D.makeSoil(c.map.names, ground), out = [], C = c.map.cols, R = c.map.rows;
+    for (const rt of c.routes) {
+      let ref, total;
+      if (rt.cells) {
+        const route = routeOf(rt.cells.map(([r, cc]) => [cc - (C - 1) / 2, c.map.heights[r * C + cc] + 0.22, r - (R - 1) / 2]), rt.stepT);
+        ref = D.makeRef(route.sample); total = route.total;
+      } else { ref = sampledRef(rt.plan, rt.dt, rt.total); total = rt.total; }
+      const S = D.tank(), a = ref.pos(0, [0, 0, 0, 0, 0, 0]).slice(), b = ref.pos(total, [0, 0, 0, 0, 0, 0]).slice(), half = S.P.gauge / 2;
+      D.tankSettle(S, ref, soil, 0);
+      let side = 0, turn = 0, near = 0;
+      for (let k = 1; k * STEP <= total; k++) {
+        const was = S.tipTime;
+        D.tankAdvance(S, ref, soil, k * STEP);
+        const ux = Math.cos(S.yaw) * half, uz = -Math.sin(S.yaw) * half;   // from his middle to a track
+        side = Math.max(side, Math.abs(ground.h(S.x + ux, S.z + uz) - ground.h(S.x - ux, S.z - uz)) / (2 * half));
+        turn = Math.max(turn, Math.abs(S.w));
+        if (Math.min(Math.hypot(S.x - a[0], S.z - a[2]), Math.hypot(S.x - b[0], S.z - b[2])) <= 3) near += S.tipTime - was;
+      }
+      out.push({ name: rt.name, seconds: total, tip_s: S.tipTime, tip_near_s: near, side, turn_deg: turn * DEG });
+    }
+    return { routes: out };
+  },
   tank_frames(c) {                                  // the same drive drawn at two frame rates: identical states
     const ground = groundOf(c.map), soil = D.makeSoil(c.map.names, ground), rt = c.route;
     const pts = rt.cells.map(([r, cc]) => [cc - (c.map.cols - 1) / 2, c.map.heights[r * c.map.cols + cc] + 0.22, r - (c.map.rows - 1) / 2]);
@@ -241,11 +274,24 @@ const KINDS = {
         const ref = D.makeRef(F.sample), W = D.makeWind(wx), S = D.drone();
         D.droneSettle(S, ref, W, floor, -F.pre);
         let sum = 0, n = 0, peak = 0, peakAll = 0, tilt = 0, tmax = 0, tmin = Infinity, steps = 0, demand = 0, nmin = 0, nmax = 0;
-        const acc = [0, 0, 0];
+        const acc = [0, 0, 0], r = [0, 0, 0, 0, 0, 0], rv = [0, 0, 0];
+        // with c.top (what stands on each cell): does its body or a wing tip go below it, away from the pads; how far it drifts
+        let body = false, tip = false, above = 0, below = 0, across = 0;
+        const under = (x, y, z) => y < c.top[Math.max(0, Math.min(c.map.rows - 1, Math.floor(z + c.map.rows / 2))) * c.map.cols + Math.max(0, Math.min(c.map.cols - 1, Math.floor(x + c.map.cols / 2)))];
         const t0 = process.hrtime.bigint(), end = route.total + F.post;
         for (let k = Math.round(-F.pre / STEP) + 1; k * STEP <= end; k++) {
           steps += D.droneAdvance(S, ref, W, floor, k * STEP);
           const t = S.t;
+          if (c.top && t >= 0 && t <= route.total) {
+            if (Math.hypot(S.p[0] - p0[0], S.p[2] - p0[2]) > 4 && Math.hypot(S.p[0] - p1[0], S.p[2] - p1[2]) > 4) {
+              body = body || under(S.p[0], S.p[1], S.p[2]);
+              for (const w of [-1.8, 1.8]) tip = tip || under(S.p[0] + w * S.ex[0], S.p[1] + w * S.ex[1], S.p[2] + w * S.ex[2]);
+            }
+            ref.pos(t, r); ref.vel(t, rv);
+            const dx = S.p[0] - r[0], dy = S.p[1] - r[1], dz = S.p[2] - r[2], v = Math.hypot(rv[0], rv[2]);
+            above = Math.max(above, dy); below = Math.max(below, -dy);
+            across = Math.max(across, v > 0.5 ? Math.abs(dx * rv[2] - dz * rv[0]) / v : Math.hypot(dx, dz));   // (hovering: any way)
+          }
           if (!S.skidLoad) { tilt = Math.max(tilt, S.tilt); nmin = Math.min(nmin, S.nacL, S.nacR); nmax = Math.max(nmax, S.nacL, S.nacR); }   // (in the air)
           tmax = Math.max(tmax, S.Tr[0] + S.Tr[1]);                     // (the rotors' own thrust; ground effect adds to it)
           if (t >= 0 && t <= route.total) {
@@ -256,7 +302,7 @@ const KINDS = {
           }
         }
         out.push({ name: fl.name, weather: wx, seconds: route.total, rms: Math.sqrt(sum / Math.max(n, 1)), peak, peak_all: peakAll,
-                   tilt_deg: tilt * DEG, nacelle_min_deg: nmin * DEG, nacelle_max_deg: nmax * DEG, thrust_max: tmax / S.P.Tmax, thrust_min: tmin, landed: S.landed, demand, end_err: Math.hypot(S.p[0] - ref.pos(S.t, o)[0], S.p[2] - o[2]), skid: S.skidLoad, rotors_end: Math.max(...S.W),
+                   tilt_deg: tilt * DEG, nacelle_min_deg: nmin * DEG, nacelle_max_deg: nmax * DEG, thrust_max: tmax / S.P.Tmax, thrust_min: tmin, landed: S.landed, demand, ...(c.top ? { body, tip, above, below, across } : {}), end_err: Math.hypot(S.p[0] - ref.pos(S.t, o)[0], S.p[2] - o[2]), skid: S.skidLoad, rotors_end: Math.max(...S.W),
                    us_per_step: Number(process.hrtime.bigint() - t0) / 1e3 / steps });
       }
     }

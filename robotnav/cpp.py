@@ -292,6 +292,16 @@ def limits_flights(air: Airspace, trips, mv=None, guided: bool = True, threads: 
     return [_limits_flight(f, j[2], mv) for f, j in zip(core().limits.batch(air._air, jobs, _moves(mv), guided, settings, threads), jobs)]
 
 
+def limits_flown(air: Airspace, voxels, dt: float = 0.1, **settings):
+    """robotnav.limits.flown, in C++: the positions every dt seconds, and the flight's seconds."""
+    return core().limits.flown(air._air, [int(v) for v in voxels], float(dt), settings)
+
+
+def limits_sight(air: Airspace, pos, seconds: float) -> float:
+    """robotnav.limits.sight, in C++, of positions evenly spaced over a flight of `seconds`."""
+    return core().limits.sight(air._air, np.asarray(pos, float), float(seconds))
+
+
 def limits_digest(t: Terrain, presets, flights=(2, 19)) -> str:
     """robotnav.limits.digest_text, in C++."""
     return core().limits.digest(to_cpp(t, presets), list(flights))

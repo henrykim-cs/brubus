@@ -28,6 +28,7 @@
     python main.py nav study            # the study: settings chosen on the validation maps, then the test maps once
     python main.py nav bench            # how long a flight without GPS takes to work out, on each engine
     python main.py limits show --map island --preset 20   # motion limits: today's flight and one planned with them, drawn
+    python main.py limits study           # the study: settings chosen on the validation maps (--part test: the test maps, once)
     python main.py limits bench         # how long the planning takes in Python, C++ and WebAssembly, and whether they agree
     python main.py vision build         # stage 4: camera frames from stage 1's maps, every pixel labelled
     python main.py vision check         # checksums, splits, and frames rendered again bit for bit
@@ -641,6 +642,16 @@ def limits(args) -> None:
 
     if args.action == "bench":
         return limits_bench()
+    if args.action == "study":
+        from robotnav import cpp, limits_study
+        if not cpp.available():
+            raise SystemExit(f"The study needs the C++ core. {cpp.HOW_TO_BUILD}")
+        card = limits_study.run(args.part or ("choose", "validation", "sensitivity"))
+        print(f"wrote {limits_study.CARD}")
+        if "test" in card:                            # (the picture is of the test maps)
+            limits_study.plot(card, Path(__file__).with_name("docs") / "limits-study.png")
+            print(f"wrote {Path(__file__).with_name('docs') / 'limits-study.png'}")
+        return
     if args.action == "moves":
         inc = Path(__file__).with_name("cpp") / "src" / "limits_moves.inc"
         inc.write_text(LM.moves_text())
@@ -1030,11 +1041,13 @@ def main() -> None:
     nv.set_defaults(func=nav)
 
     lm = sub.add_parser("limits", help="motion limits: routes the vehicles can really drive and fly")
-    lm.add_argument("action", choices=["show", "bench", "moves"],
-                    help="draw one trip: today's flight and the one planned with the limits; or time the "
+    lm.add_argument("action", choices=["show", "study", "bench", "moves"],
+                    help="draw one trip: today's flight and the one planned with the limits; the study; time the "
                          "planners on every engine; or write the C++ core's table of moves again")
     lm.add_argument("--map", choices=["grassland", "desert", "island"], default="island")
     lm.add_argument("--preset", type=int, default=20, help="one of the 20 preset paths")
+    lm.add_argument("--part", action="append", choices=["choose", "validation", "sensitivity", "test"],
+                    help="only this part of the study (again for more); the test maps are run once, after the card is committed")
     lm.set_defaults(func=limits)
 
     eb = sub.add_parser("explore-bench", help="sensor drives on every preset: time lost, D* Lite vs A* from scratch")

@@ -693,6 +693,17 @@ PYBIND11_MODULE(robotnav_cpp, mod) {
                return limits::batch(air, jobs, mv, p, guided, threads);
            }, py::arg("airspace"), py::arg("trips"), py::arg("moves"), py::arg("guided") = true, py::arg("settings") = py::dict(), py::arg("threads") = 0,
            "Many flights on the thread pool: each (start, goal, stealth), with the widest berth that has a way through (guided = false: only the one asked for).");
+    lm.def("flown", [limits_of](const Airspace& air, const std::vector<int>& voxels, double dt, const py::dict& settings) {
+               const limits::Track t = limits::flown(air, voxels, dt, limits_of(settings));
+               return py::make_tuple(grid(t.pos, {static_cast<py::ssize_t>(t.t.size()), 3}), t.time);
+           }, py::arg("airspace"), py::arg("voxels"), py::arg("dt") = 0.1, py::arg("settings") = py::dict());
+    lm.def("sight", [](const Airspace& air, Grid2D pos, double time) {
+               limits::Track t;
+               t.pos = flat<double>(pos, static_cast<int>(pos.shape(0)), 3, "pos");
+               t.t.resize(static_cast<std::size_t>(pos.shape(0)));
+               t.time = time;
+               return limits::sight(air, t);
+           }, py::arg("airspace"), py::arg("pos"), py::arg("time"));
     py::class_<limits::Legs>(lm, "Legs");
     lm.def("make_legs", &limits::make_legs, py::arg("map"));
     py::class_<limits::Drive>(lm, "Drive")

@@ -1,4 +1,5 @@
 """Motion limits (robotnav/limits.py): the moves, the searches and the speeds, held to the limits they are made for."""
+import json
 import math
 import shutil
 import subprocess
@@ -219,6 +220,32 @@ def test_a_flown_route_keeps_the_limits_too():
     acc = np.sqrt((np.diff(tr.vel, axis=0)[:-1] ** 2).sum(1)) / 0.02
     assert v.max() <= P["speed"] + 1e-6 and np.abs(tr.vel[:, 2]).max() <= P["climb"] + 1e-6
     assert np.percentile(acc, 99) <= P["accel"] * 1.05 and tr.time > 1.3 * old.time
+
+
+# ---------------------------------------------------------------- the study, and the page's physics
+def test_the_settings_are_the_ones_the_study_chose():
+    card = json.loads((ROOT / "robotnav" / "assets" / "limits.card.json").read_text())
+    assert card["settings"] == {k: P[k] for k in ("berth", "keep_turn", "keep")}
+    row = next(r for r in card["choice"]["berth"] if r["berth"] == P["berth"])
+    assert row["flights"] == 2880 and all(v["body"] == v["tip"] == 0 for v in row["physics"].values())
+
+
+@needs_cpp
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
+def test_the_physics_flies_a_dozen_plans_and_touches_nothing():
+    """Two preset paths a map, both kinds, in calm air and in a storm (the study flies them all, in all four weathers)."""
+    from robotnav.limits_study import Course
+    runs = []
+    for theme in THEMES:
+        t, _, trips, _ = course(theme)
+        c = Course.__new__(Course)
+        c.t, c.air, c.top = t, cpp_air(theme), A.ground_top(t)
+        tracks = [L.track(c.air, preset_flight(theme, k, s)) for k in (9, 18) for s in (True, False)]
+        runs += c.physics([c.as_flown(q.pos, q.time) for q in tracks], ("calm", "storm"))
+    assert len(runs) == 12
+    for w, most in ((0, 0.1), (1, 0.3)):
+        assert np.mean([r[w]["rms"] for r in runs]) < most
+        assert all(r[w]["landed"] and not r[w]["body"] and not r[w]["tip"] for r in runs)
 
 
 # ---------------------------------------------------------------- the C++ core and WebAssembly, to the last bit
