@@ -28,6 +28,7 @@
     python main.py nav study            # the study: settings chosen on the validation maps, then the test maps once
     python main.py nav bench            # how long a flight without GPS takes to work out, on each engine
     python main.py limits show --map island --preset 20   # motion limits: today's flight and one planned with them, drawn
+    python main.py limits bench         # how long the planning takes in Python, C++ and WebAssembly, and whether they agree
     python main.py vision build         # stage 4: camera frames from stage 1's maps, every pixel labelled
     python main.py vision check         # checksums, splits, and frames rendered again bit for bit
     python main.py vision train         # two baselines and the network that sees the ground (PyTorch)
@@ -583,10 +584,68 @@ def nav(args) -> None:
     print(f"wrote {docs / 'nav-tracks.png'}")
 
 
+def limits_bench() -> None:
+    """The time to plan flights within the limits on each engine, the memory in the browser, and whether they agree."""
+    import shutil
+    import subprocess
+    import sys
+    import tempfile
+    import time
+
+    import numpy as np
+    from robotnav import cpp
+    from robotnav import limits as LM
+    from robotnav.airspace import make_airspace
+    from robotnav.mapfile import read_map
+
+    root = Path(__file__).resolve().parent
+    if not cpp.available():
+        sys.exit(f"the C++ core is not built. {cpp.HOW_TO_BUILD}")
+    maps = {theme: read_map(root / "maps" / f"{theme}.map") for theme in ("grassland", "desert", "island")}
+    t, presets = maps["island"]
+    a, b = tuple(presets[19]["start"]), tuple(presets[19]["goal"])
+    ref, one = [LM.plan_flight(make_airspace(t), a, b, s) for s in (True, False)], cpp.limits_flights(cpp.make_airspace(t), [(a, b, True), (a, b, False)])
+    same = all((p.moves, p.cost, p.nodes) == (q.moves, q.cost, q.nodes) for p, q in zip(ref, one))
+    print(f"Both flights of the island's path 20: {sum(f.runtime_ms for f in ref) / 1e3:.1f} s in Python, "
+          f"{sum(f.runtime_ms for f in one) / 1e3:.2f} s in C++; {'the same moves' if same else 'THEY DIFFER'}")
+    times = {1: 0.0, 0: 0.0}
+    both, digest = [], ""
+    for theme, (t, presets) in maps.items():
+        air = cpp.make_airspace(t)
+        trips = [(tuple(p["start"]), tuple(p["goal"]), s) for p in presets for s in (True, False)]
+        for threads in times:
+            t0 = time.perf_counter()
+            runs = cpp.limits_flights(air, trips, threads=threads)
+            times[threads] += time.perf_counter() - t0
+            if threads == 1:
+                both += [runs[i].runtime_ms + runs[i + 1].runtime_ms for i in range(0, len(runs), 2)]
+        digest += cpp.limits_digest(t, presets, range(len(presets)))
+    print(f"C++, both flights of a trip: median {np.median(both) / 1e3:.3f} s, slowest {max(both) / 1e3:.3f} s")
+    print(f"C++, the 120 preset flights: {times[1]:.1f} s on one core, {times[0]:.1f} s on all {os.cpu_count()}")
+    if not shutil.which("node"):
+        print("(no Node here, so the WebAssembly build wasn't timed)")
+        return
+    with tempfile.TemporaryDirectory() as d:
+        kept = Path(d) / "digest.txt"
+        out = subprocess.run(["node", str(root / "tools" / "limits_check.js"), str(kept)], capture_output=True, text=True)
+        if out.returncode:
+            sys.exit(out.stdout + out.stderr)
+        print(out.stdout, end="")
+        print("C++ and WebAssembly on all 120 flights and 60 drives: "
+              + ("the same to the last bit" if kept.read_text() == digest else "THEY DIFFER"))
+
+
 def limits(args) -> None:
     """Routes planned with the vehicles' limits: one trip drawn, against today's route."""
     from robotnav import limits as LM
 
+    if args.action == "bench":
+        return limits_bench()
+    if args.action == "moves":
+        inc = Path(__file__).with_name("cpp") / "src" / "limits_moves.inc"
+        inc.write_text(LM.moves_text())
+        print(f"wrote {inc}: {len(LM.make_moves()):,} moves")
+        return
     out = Path(__file__).with_name("docs") / "limits-routes.png"
     r = LM.plot_routes(args.map, args.preset, out)
     print(f"today's route: {r['claim']:.1f} s on paper, {r['flown']:.1f} s flown within the limits, "
@@ -971,7 +1030,9 @@ def main() -> None:
     nv.set_defaults(func=nav)
 
     lm = sub.add_parser("limits", help="motion limits: routes the vehicles can really drive and fly")
-    lm.add_argument("action", choices=["show"], help="draw one trip: today's flight and the one planned with the limits")
+    lm.add_argument("action", choices=["show", "bench", "moves"],
+                    help="draw one trip: today's flight and the one planned with the limits; or time the "
+                         "planners on every engine; or write the C++ core's table of moves again")
     lm.add_argument("--map", choices=["grassland", "desert", "island"], default="island")
     lm.add_argument("--preset", type=int, default=20, help="one of the 20 preset paths")
     lm.set_defaults(func=limits)

@@ -11,6 +11,7 @@
 
 #include "robotnav/airspace.hpp"
 #include "robotnav/digest.hpp"
+#include "robotnav/limits.hpp"
 #include "robotnav/nav.hpp"
 #include "robotnav/planners.hpp"
 #include "robotnav/radar.hpp"
@@ -248,5 +249,72 @@ RN_EXPORT(rn_nav_error) double rn_nav_error() { return NS_->run.error; }
 RN_EXPORT(rn_nav_route) int rn_nav_route() { return NS_->run.route; }
 RN_EXPORT(rn_nav_digest) const char* rn_nav_digest() {   // cpp/tests/nav.digest's lines for the loaded map
     W->text = nav::digest_text(W->map);
+    return W->text.c_str();
+}
+
+// ---------------------------------------------------------------- motion limits (robotnav/limits.hpp)
+namespace {
+struct LimitsState {
+    limits::Legs legs;                               // Bruce's, of the loaded map
+    std::vector<int> route;                          // the last route: move numbers, or headings
+    std::vector<double> table;                       // it, sampled every 0.1 s
+    double time = 0.0, seen = 0.0, berth = 0.0, nodes = 0.0;
+    int start = -1, steep = 0;
+    int keep(const limits::Track& t) {
+        table = t.pos;
+        time = t.time;
+        seen = limits::sight(*W->air, t);
+        return static_cast<int>(t.t.size());
+    }
+    int keep(limits::Drive&& d) {
+        table = limits::drive_track(d);
+        time = d.time;
+        steep = d.steep;
+        nodes = static_cast<double>(d.nodes);
+        route = std::move(d.legs);
+        return static_cast<int>(table.size() / 5);
+    }
+};
+LimitsState* LS = nullptr;
+}  // namespace
+
+RN_EXPORT(rn_limits_map) void rn_limits_map() {      // after rn_map_done
+    delete LS;
+    LS = new LimitsState;
+    LS->legs = limits::make_legs(W->map);
+}
+// A flight planned within the limits: how many samples (0: no way through). The rest from below.
+RN_EXPORT(rn_limits_fly) int rn_limits_fly(int start, int goal, int stealth) {
+    limits::Flight f = limits::plan_flight(*W->air, start, goal, stealth != 0, limits::standard_moves());
+    if (!f.found) return 0;
+    const int n = LS->keep(limits::track(*W->air, f, limits::standard_moves()));
+    LS->start = f.start;
+    LS->berth = f.berth;
+    LS->nodes = static_cast<double>(f.nodes);
+    LS->route = std::move(f.moves);
+    return n;
+}
+// Today's flight (its voxels) flown within the limits; Bruce's drive planned within his; a route of cells driven so.
+RN_EXPORT(rn_limits_flown) int rn_limits_flown(const int* voxels, int n) { return LS->keep(limits::flown(*W->air, {voxels, voxels + n})); }
+RN_EXPORT(rn_limits_drive) int rn_limits_drive(int start, int goal) { return LS->keep(limits::plan_drive(W->map, LS->legs, start, goal)); }
+RN_EXPORT(rn_limits_driven) int rn_limits_driven(const int* cells, int n) { return LS->keep(limits::driven(W->map, LS->legs, {cells, cells + n})); }
+// Each sample, every 0.1 s: x, y, height of a flight; x, y, heading (turns), speed, turning rate (turns/s) of a drive.
+RN_EXPORT(rn_limits_table) const double* rn_limits_table() { return LS->table.data(); }
+RN_EXPORT(rn_limits_route) const int* rn_limits_route() { return LS->route.data(); }
+RN_EXPORT(rn_limits_route_length) int rn_limits_route_length() { return static_cast<int>(LS->route.size()); }
+RN_EXPORT(rn_limits_start) int rn_limits_start() { return LS->start; }      // the voxel a flight starts from
+RN_EXPORT(rn_limits_time) double rn_limits_time() { return LS->time; }
+RN_EXPORT(rn_limits_seen) double rn_limits_seen() { return LS->seen; }      // seconds with a clear line from a tower
+RN_EXPORT(rn_limits_berth) double rn_limits_berth() { return LS->berth; }
+RN_EXPORT(rn_limits_steep) int rn_limits_steep() { return LS->steep; }
+RN_EXPORT(rn_limits_nodes) double rn_limits_nodes() { return LS->nodes; }
+// cpp/tests/limits.digest's lines for the loaded map; all: with every preset path's flights, not only two.
+RN_EXPORT(rn_limits_digest) const char* rn_limits_digest(int all) {
+    std::vector<int> flights = {2, 19};
+    if (all) {
+        flights.clear();
+        for (int k = 0; k < static_cast<int>(W->map.presets.size()); ++k) flights.push_back(k);
+    }
+    W->text = limits::digest_text(W->map, flights);
     return W->text.c_str();
 }

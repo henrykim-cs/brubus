@@ -1,60 +1,19 @@
 // The WebAssembly build of the C++ core, checked under Node: it must print the very digest the native builds print
 // (cpp/tests/golden.digest: every result on every preset trip of the three maps, bit for bit), and the towers' radar
-// the very looks (cpp/tests/radar.digest), and the flights without GPS the very flights (cpp/tests/nav.digest); its Monte Carlo trials must not depend on how they are batched.
+// the very looks (cpp/tests/radar.digest), and the flights without GPS the very flights (cpp/tests/nav.digest), and the routes within the vehicles' limits
+// the very routes (cpp/tests/limits.digest); its Monte Carlo trials must not depend on how they are batched.
 //   node cpp/wasm/test.mjs [robotnav_core.wasm]
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { open } from "./core.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url)), root = join(here, "..", "..");
-const wasm = readFileSync(process.argv[2] || join(root, "robotnav", "assets", "robotnav_core.wasm"));
-const wasi = { clock_time_get: () => 0, fd_close: () => 0, fd_seek: () => 0, fd_write: () => 0 };   // the core needs no system
-const { instance } = await WebAssembly.instantiate(wasm, { wasi_snapshot_preview1: wasi });
-const x = instance.exports;
-x._initialize();
-
-// An array into the module's memory; the caller frees it.
-function put(Type, values) {
-    const at = x.rn_alloc(values.length * Type.BYTES_PER_ELEMENT);
-    new Type(x.memory.buffer, at, values.length).set(values);
-    return at;
-}
-// A map file (cpp/include/robotnav/mapio.hpp says how it reads) into the module.
-function load(text) {
-    const lines = text.split("\n");
-    let i = 0;
-    const head = {};
-    const ponds = [], presets = [];
-    for (; lines[i] !== "height"; i++) {
-        const [key, ...rest] = lines[i].split(" ");
-        if (key === "pond") ponds.push(rest.map(Number));
-        else if (key === "preset") presets.push(rest.slice(0, 4).map(Number));
-        else head[key] = rest.join(" ");
-    }
-    const R = +head.rows, C = +head.cols;
-    const grid = () => { const out = []; for (let r = 0; r < R; r++) out.push(...lines[++i].trim().split(/\s+/).map(Number)); i++; return out; };
-    const height = grid(), surface = grid(), obstacle = grid();
-    x.rn_map_begin(R, C, +head.cell, +head.max_grade, +head.uphill, +head.short_tie);
-    const name = put(Uint8Array, [...Buffer.from(head.theme), 0]);
-    x.rn_map_theme(name, +head.seed);
-    const h = put(Float64Array, height), s = put(Int32Array, surface), o = put(Int32Array, obstacle);
-    x.rn_map_grids(h, s, o);
-    const costs = head.surface_costs.split(" ").map(Number), c = put(Float64Array, costs);
-    x.rn_map_surfaces(c, costs.length);
-    if (head.sea !== "none") x.rn_map_sea(+head.sea);
-    for (const [level, n, ...rc] of ponds) {
-        const cells = []; for (let k = 0; k < n; k++) cells.push(rc[2 * k] * C + rc[2 * k + 1]);
-        const p = put(Int32Array, cells); x.rn_map_pond(level, p, n); x.rn_free(p);
-    }
-    for (const [sr, sc, gr, gc] of presets) x.rn_map_preset(sr * C + sc, gr * C + gc);
-    for (const p of [name, h, s, o, c]) x.rn_free(p);
-    x.rn_map_done();
-    return { R, C, presets };
-}
+const { x, put, load } = await open(process.argv[2] || join(root, "robotnav", "assets", "robotnav_core.wasm"));
 
 let failures = 0;
 const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) failures++; };
-let digest = "", radarDigest = "", navDigest = "", lookMs = [], navMs = [];
+let digest = "", radarDigest = "", navDigest = "", limitsDigest = "", lookMs = [], navMs = [];
 for (const theme of ["grassland", "desert", "island"]) {
     const map = load(readFileSync(join(root, "maps", `${theme}.map`), "utf8"));
     const at = x.rn_digest();
@@ -81,6 +40,8 @@ for (const theme of ["grassland", "desert", "island"]) {
     x.rn_free(mv);
     const nat = x.rn_nav_digest();
     navDigest += Buffer.from(x.memory.buffer, nat, x.rn_text_length()).toString("latin1");
+    const lat = x.rn_limits_digest(0);
+    limitsDigest += Buffer.from(x.memory.buffer, lat, x.rn_text_length()).toString("latin1");
     // a flight's time: 40 s across the middle of the map with every sensor, and the page's 300 dots
     x.rn_nav_map();
     const plan = [];
@@ -108,6 +69,12 @@ const navGolden = readFileSync(join(root, "cpp", "tests", "nav.digest"), "latin1
 check(navDigest === navGolden, `the flights without GPS on the three maps are cpp/tests/nav.digest, byte for byte (${navDigest.split("\n").length - 1} lines)`);
 if (navDigest !== navGolden) {
     const a = navDigest.split("\n"), b = navGolden.split("\n"), k = a.findIndex((l, j) => l !== b[j]);
+    console.log(`first difference, line ${k + 1}:\n  wasm   ${a[k]}\n  golden ${b[k]}`);
+}
+const limitsGolden = readFileSync(join(root, "cpp", "tests", "limits.digest"), "latin1").replace(/\r\n/g, "\n");
+check(limitsDigest === limitsGolden, `the routes within the limits on the three maps are cpp/tests/limits.digest, byte for byte (${limitsDigest.split("\n").length - 1} lines)`);
+if (limitsDigest !== limitsGolden) {
+    const a = limitsDigest.split("\n"), b = limitsGolden.split("\n"), k = a.findIndex((l, j) => l !== b[j]);
     console.log(`first difference, line ${k + 1}:\n  wasm   ${a[k]}\n  golden ${b[k]}`);
 }
 const avg = (q) => q.reduce((a, b) => a + b, 0) / q.length;
