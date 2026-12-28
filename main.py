@@ -27,6 +27,7 @@
     python main.py nav show --map island --preset 20   # flying without GPS: 40 flights of one route, drawn
     python main.py nav study            # the study: settings chosen on the validation maps, then the test maps once
     python main.py nav bench            # how long a flight without GPS takes to work out, on each engine
+    python main.py limits show --map island --preset 20   # motion limits: today's flight and one planned with them, drawn
     python main.py vision build         # stage 4: camera frames from stage 1's maps, every pixel labelled
     python main.py vision check         # checksums, splits, and frames rendered again bit for bit
     python main.py vision train         # two baselines and the network that sees the ground (PyTorch)
@@ -582,6 +583,18 @@ def nav(args) -> None:
     print(f"wrote {docs / 'nav-tracks.png'}")
 
 
+def limits(args) -> None:
+    """Routes planned with the vehicles' limits: one trip drawn, against today's route."""
+    from robotnav import limits as LM
+
+    out = Path(__file__).with_name("docs") / "limits-routes.png"
+    r = LM.plot_routes(args.map, args.preset, out)
+    print(f"today's route: {r['claim']:.1f} s on paper, {r['flown']:.1f} s flown within the limits; "
+          f"planned with them: {r['planned']:.1f} s, {r['berth']:g} m clear all round")
+    print("; ".join(f"{k}: up to {v:.1f} m/s2 sideways" for k, v in r["pull"].items()))
+    print(f"wrote {out}")
+
+
 def nav_bench() -> None:
     """The time to work out 40 s of flight, on each engine, and whether they agree."""
     import shutil
@@ -955,6 +968,12 @@ def main() -> None:
                     help="only this part of the study (can be given again for more)")
     nv.add_argument("--flights", type=int, default=40)
     nv.set_defaults(func=nav)
+
+    lm = sub.add_parser("limits", help="motion limits: routes the vehicles can really drive and fly")
+    lm.add_argument("action", choices=["show"], help="draw one trip: today's flight and the one planned with the limits")
+    lm.add_argument("--map", choices=["grassland", "desert", "island"], default="island")
+    lm.add_argument("--preset", type=int, default=20, help="one of the 20 preset paths")
+    lm.set_defaults(func=limits)
 
     eb = sub.add_parser("explore-bench", help="sensor drives on every preset: time lost, D* Lite vs A* from scratch")
     eb.add_argument("--ranges", type=float, nargs="+", default=[5.0, 10.0, 20.0], help="sensor ranges in metres")
