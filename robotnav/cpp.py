@@ -261,3 +261,37 @@ def route_time(t: Terrain, costs, path, cmap=None) -> float:
     return core().route_time(cmap if cmap is not None else to_cpp(t), np.asarray(costs, dtype=float).reshape(-1, 8),
                              [_flat(t, c) for c in path])
 
+
+# ---------------------------------------------------------------- motion limits (robotnav.limits)
+def _moves(mv=None):
+    """A table of moves for the core (kept with the table)."""
+    lm = core().limits
+    if mv is None:
+        return lm.standard_moves()
+    if "cpp" not in mv.kept:
+        mv.kept["cpp"] = lm.Moves(mv.rows, mv.vel, mv.speed, mv.climb)
+    return mv.kept["cpp"]
+
+
+def _limits_flight(f, stealth: bool, mv):
+    from . import limits as LM
+    return LM.Flight(name="Stealth" if stealth else "Direct", start=f.start, moves=list(f.moves), found=f.found, cost=f.cost,
+                     time=f.time, seen=f.seen, berth=f.berth, nodes=f.nodes, runtime_ms=f.runtime_ms, mv=mv or LM.make_moves())
+
+
+def limits_search(air: Airspace, start, goal, stealth: bool = True, berth: float = 2.5, mv=None, guided: bool = True, exposure: float = 10.0):
+    """robotnav.limits.search, in C++ (its plan_flight takes this as `find`)."""
+    f = core().limits.search(air._air, _flat(air.t, start), _flat(air.t, goal), stealth, float(berth), _moves(mv), guided, {"exposure": float(exposure)})
+    return _limits_flight(f, stealth, mv)
+
+
+def limits_flights(air: Airspace, trips, mv=None, guided: bool = True, threads: int = 0, **settings) -> list:
+    """robotnav.limits.plan_flight for many trips (start, goal, stealth) on the core's thread pool. guided=False: the
+    exhaustive search, with the berth asked for only."""
+    jobs = [(_flat(air.t, a), _flat(air.t, b), bool(s)) for a, b, s in trips]
+    return [_limits_flight(f, j[2], mv) for f, j in zip(core().limits.batch(air._air, jobs, _moves(mv), guided, settings, threads), jobs)]
+
+
+def limits_digest(t: Terrain, presets, flights=(2, 19)) -> str:
+    """robotnav.limits.digest_text, in C++."""
+    return core().limits.digest(to_cpp(t, presets), list(flights))

@@ -12,6 +12,7 @@
 #include "robotnav/fields.hpp"
 #include "robotnav/landmarks.hpp"
 #include "robotnav/learned.hpp"
+#include "robotnav/limits.hpp"
 #include "robotnav/mapio.hpp"
 #include "robotnav/nav.hpp"
 #include "robotnav/planners.hpp"
@@ -611,4 +612,96 @@ PYBIND11_MODULE(robotnav_cpp, mod) {
            "Many flights that wake up lost, on the thread pool: trips are (start, goal) flat cells.");
     nv.def("wide_berth", &nav::wide_berth, py::arg("airspace"), py::arg("pads"), py::arg("margin"), py::arg("pad"));
     nv.def("digest", &nav::digest_text, py::arg("map"));
+
+    auto lm = mod.def_submodule("limits", "Motion limits: routes the vehicles can really drive and fly (robotnav/limits.py).");
+    auto limits_of = [](const py::dict& d) {         // settings by name; the rest keep their defaults
+        limits::Params p;
+        for (const auto& [k, v] : d) {
+            const std::string name = py::cast<std::string>(k);
+#define X(field, value) if (name == #field) p.field = py::cast<double>(v);
+            ROBOTNAV_LIMITS(X)
+#undef X
+        }
+        return p;
+    };
+    lm.def("defaults", [] {
+        const limits::Params p;
+        py::dict d;
+#define X(field, value) d[#field] = p.field;
+        ROBOTNAV_LIMITS(X)
+#undef X
+        return d;
+    });
+    py::class_<limits::Moves>(lm, "Moves")
+        .def(py::init([](Ints2D rows, Grid2D vel, double speed, double climb) {
+                 const std::vector<int> r = flat<int>(rows, static_cast<int>(rows.shape(0)), 6, "rows");
+                 const std::vector<double> v = flat<double>(vel, static_cast<int>(vel.shape(0)), 2, "vel");
+                 std::vector<limits::Move> ms;
+                 for (std::size_t i = 0; i < r.size(); i += 6) ms.push_back({r[i], r[i + 1], r[i + 2], r[i + 3], r[i + 4], r[i + 5]});
+                 std::vector<std::array<double, 2>> vs;
+                 for (std::size_t i = 0; i < v.size(); i += 2) vs.push_back({v[i], v[i + 1]});
+                 return limits::make_moves(std::move(ms), std::move(vs), speed, climb);
+             }),
+             py::arg("rows"), py::arg("vel"), py::arg("speed"), py::arg("climb"))
+        .def_property_readonly("rows", [](const limits::Moves& m) {
+            std::vector<int> v;
+            for (const limits::Move& q : m.rows) v.insert(v.end(), {q.from, q.to, q.dk, q.dx, q.dy, q.n});
+            return grid(v, {static_cast<py::ssize_t>(m.rows.size()), 6});
+        })
+        .def_property_readonly("vel", [](const limits::Moves& m) {
+            std::vector<double> v;
+            for (const auto& q : m.vel) v.insert(v.end(), {q[0], q[1]});
+            return grid(v, {static_cast<py::ssize_t>(m.vel.size()), 2});
+        })
+        .def_property_readonly("under", [](const limits::Moves& m) {
+            std::vector<std::vector<std::tuple<int, int, double>>> out;
+            for (const auto& u : m.under) {
+                out.emplace_back();
+                for (const limits::Under& q : u) out.back().emplace_back(q.r, q.c, q.h);
+            }
+            return out;
+        })
+        .def_property_readonly("near", [](const limits::Moves& m) {
+            std::vector<std::vector<std::array<int, 4>>> out;
+            for (const auto& u : m.near) {
+                out.emplace_back();
+                for (const limits::Near& q : u) out.back().push_back({q.k, q.r, q.c, q.w});
+            }
+            return out;
+        });
+    lm.def("standard_moves", &limits::standard_moves, py::return_value_policy::reference);
+    py::class_<limits::Flight>(lm, "Flight")
+        .def_readonly("start", &limits::Flight::start).def_readonly("moves", &limits::Flight::moves)
+        .def_readonly("found", &limits::Flight::found).def_readonly("cost", &limits::Flight::cost)
+        .def_readonly("time", &limits::Flight::time).def_readonly("seen", &limits::Flight::seen)
+        .def_readonly("berth", &limits::Flight::berth).def_readonly("nodes", &limits::Flight::nodes)
+        .def_readonly("most_queued", &limits::Flight::most_queued).def_readonly("runtime_ms", &limits::Flight::runtime_ms);
+    lm.def("estimate", [limits_of](const Airspace& air, int start, int goal, bool stealth, double berth, double speed, const py::dict& settings) {
+               const limits::Params p = limits_of(settings);
+               return grid(limits::estimate(air, limits::room(air, start, goal, berth, p.pad), air.voxel(goal), stealth, speed, p.exposure), {air.L, air.R, air.C});
+           }, py::arg("airspace"), py::arg("start"), py::arg("goal"), py::arg("stealth"), py::arg("berth"), py::arg("speed"), py::arg("settings") = py::dict());
+    lm.def("search", [limits_of](const Airspace& air, int start, int goal, bool stealth, double berth, const limits::Moves& mv, bool guided, const py::dict& settings) {
+               const limits::Params p = limits_of(settings);
+               py::gil_scoped_release nogil;
+               return limits::search(air, start, goal, stealth, berth, mv, p, guided);
+           }, py::arg("airspace"), py::arg("start"), py::arg("goal"), py::arg("stealth"), py::arg("berth"), py::arg("moves"), py::arg("guided") = true, py::arg("settings") = py::dict());
+    lm.def("batch", [limits_of](const Airspace& air, const std::vector<std::tuple<int, int, bool>>& trips, const limits::Moves& mv, bool guided, const py::dict& settings, int threads) {
+               const limits::Params p = limits_of(settings);
+               std::vector<limits::FlightJob> jobs;
+               for (const auto& [a, b, stealth] : trips) jobs.push_back({a, b, stealth});
+               py::gil_scoped_release nogil;
+               return limits::batch(air, jobs, mv, p, guided, threads);
+           }, py::arg("airspace"), py::arg("trips"), py::arg("moves"), py::arg("guided") = true, py::arg("settings") = py::dict(), py::arg("threads") = 0,
+           "Many flights on the thread pool: each (start, goal, stealth), with the widest berth that has a way through (guided = false: only the one asked for).");
+    py::class_<limits::Legs>(lm, "Legs");
+    lm.def("make_legs", &limits::make_legs, py::arg("map"));
+    py::class_<limits::Drive>(lm, "Drive")
+        .def_readonly("found", &limits::Drive::found).def_readonly("legs", &limits::Drive::legs)
+        .def_readonly("cost", &limits::Drive::cost).def_readonly("time", &limits::Drive::time)
+        .def_readonly("steep", &limits::Drive::steep).def_readonly("nodes", &limits::Drive::nodes)
+        .def_readonly("runtime_ms", &limits::Drive::runtime_ms);
+    lm.def("plan_drive", [limits_of](const Map& m, const limits::Legs& legs, int start, int goal, bool guided, const py::dict& settings) {
+               return limits::plan_drive(m, legs, start, goal, limits_of(settings), guided);
+           }, py::arg("map"), py::arg("legs"), py::arg("start"), py::arg("goal"), py::arg("guided") = true, py::arg("settings") = py::dict());
+    lm.def("digest", &limits::digest_text, py::arg("map"), py::arg("flights") = std::vector<int>{2, 19});
 }

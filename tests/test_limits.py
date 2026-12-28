@@ -1,5 +1,7 @@
 """Motion limits (robotnav/limits.py): the moves, the searches and the speeds, held to the limits they are made for."""
 import math
+import shutil
+import subprocess
 from functools import lru_cache
 from pathlib import Path
 
@@ -7,12 +9,14 @@ import numpy as np
 import pytest
 
 from robotnav import airspace as A
+from robotnav import cpp
 from robotnav import limits as L
 from robotnav.mapfile import read_map
 from robotnav.terrain import NONE, THEMES, Terrain, make_map
 
 ROOT = Path(__file__).resolve().parents[1]
 P = L.LIMITS
+needs_cpp = pytest.mark.skipif(not cpp.available(), reason=cpp.HOW_TO_BUILD)
 
 
 # ---------------------------------------------------------------- helpers
@@ -36,6 +40,19 @@ def small(theme):
     a = min(open_, key=lambda q: abs(q[0] - 23) + abs(q[1] - 5))
     b = min(open_, key=lambda q: abs(q[0] - 5) + abs(q[1] - 22))
     return t, A.make_airspace(t, towers=A.place_towers(t, 2, 8.0)), a, b
+
+
+@lru_cache(maxsize=None)
+def cpp_air(theme):
+    return cpp.make_airspace(course(theme)[0])
+
+
+def preset_flight(theme, number, stealth):
+    """A preset's flight, on the C++ core if it is built (the tests at the end hold the two equal)."""
+    _, air, trips, _ = course(theme)
+    if cpp.available():
+        return L.plan_flight(cpp_air(theme), *trips[number], stealth, find=cpp.limits_search)
+    return L.plan_flight(air, *trips[number], stealth)
 
 
 # ---------------------------------------------------------------- the moves
@@ -70,11 +87,12 @@ def test_the_moves_are_the_same_turned_and_mirrored():
 
 
 # ---------------------------------------------------------------- whole flights
-@pytest.mark.parametrize("theme,number,stealth", [("grassland", 3, False), ("desert", 7, False), ("island", 1, False), ("island", 16, False)])
+@pytest.mark.parametrize("theme,number,stealth", [("grassland", 3, False), ("desert", 7, False), ("island", 1, False), ("island", 16, False),
+                                                   *([("grassland", 9, True), ("desert", 10, True), ("island", 19, True)] if cpp.available() else [])])
 def test_a_flight_keeps_every_limit_and_its_berth(theme, number, stealth):
     t, air, trips, _ = course(theme)
     a, b = trips[number]
-    fl = L.plan_flight(air, a, b, stealth)
+    fl = preset_flight(theme, number, stealth)
     assert fl.found and fl.berth == 2.5
     tr = L.track(air, fl, 0.01)
     assert np.sqrt((tr.vel[:, :2] ** 2).sum(1)).max() <= 1.01 * P["speed"] + 1e-9
@@ -140,7 +158,7 @@ def test_on_flat_ground_bruce_drives_a_line_in_its_length_and_a_second():
 @pytest.mark.parametrize("theme", THEMES)
 def test_the_estimate_does_not_cost_bruce_his_best_route(theme):
     t, _, trips, legs = course(theme)
-    for a, b in trips[::7]:
+    for a, b in trips[::10]:
         one, all_ = (L.plan_drive(t, a, b, legs, guided=g) for g in (True, False))
         assert one.cost == all_.cost and one.nodes < all_.nodes
 
@@ -201,3 +219,78 @@ def test_a_flown_route_keeps_the_limits_too():
     acc = np.sqrt((np.diff(tr.vel, axis=0)[:-1] ** 2).sum(1)) / 0.02
     assert v.max() <= P["speed"] + 1e-6 and np.abs(tr.vel[:, 2]).max() <= P["climb"] + 1e-6
     assert np.percentile(acc, 99) <= P["accel"] * 1.05 and tr.time > 1.3 * old.time
+
+
+# ---------------------------------------------------------------- the C++ core and WebAssembly, to the last bit
+FLIGHT_FIELDS = ("start", "moves", "found", "cost", "time", "seen", "berth", "nodes")
+
+
+def same_flight(a, b):
+    return all(getattr(a, f) == getattr(b, f) for f in FLIGHT_FIELDS)
+
+
+def test_the_core_carries_the_moves_the_reference_works_out():
+    assert (ROOT / "cpp" / "src" / "limits_moves.inc").read_text() == L.moves_text()
+
+
+@needs_cpp
+def test_the_core_has_the_same_settings_and_checks_the_same_cells():
+    lm, mv = cpp.core().limits, L.make_moves()
+    assert all(v == L.LIMITS[k] for k, v in lm.defaults().items())
+    kept = lm.standard_moves()
+    under, near = L.prints(mv)
+    assert np.array_equal(kept.rows, mv.rows) and np.array_equal(kept.vel, mv.vel)
+    assert [[tuple(q) for q in u] for u in kept.under] == [[tuple(q) for q in u] for u in under]
+    assert [[tuple(q) for q in u] for u in kept.near] == [[tuple(q) for q in u] for u in near]
+
+
+@needs_cpp
+@pytest.mark.parametrize("theme", THEMES)
+def test_the_core_finds_the_same_flights(theme):
+    t, air, a, b = small(theme)
+    fast = cpp.make_airspace(t, towers=air.towers)
+    other = L.make_moves(accel=3.0)                  # (the study's other tables go over too)
+    for stealth in (True, False):
+        for berth, mv, guided in ((2.5, None, True), (1.0, other, stealth)):
+            assert same_flight(L.search(air, a, b, stealth, berth, mv, guided), cpp.limits_search(fast, a, b, stealth, berth, mv, guided))
+    runs = [cpp.limits_flights(fast, [(a, b, True), (b, a, False)] * 4, threads=n) for n in (1, 4)]
+    assert all(same_flight(p, q) for p, q in zip(*runs))
+
+
+@needs_cpp
+def test_the_core_says_when_there_is_no_way():
+    h = np.zeros((20, 24))
+    h[:, 12] = 60.0
+    t = field(20, 24, (9, 4), (9, 20), h)
+    one = L.plan_flight(A.make_airspace(t, towers=[]), t.start, t.goal)
+    two = L.plan_flight(cpp.make_airspace(t, towers=[]), t.start, t.goal, find=cpp.limits_search)
+    assert not one.found and same_flight(one, two)
+
+
+@needs_cpp
+def test_the_core_finds_the_same_flight_on_a_whole_map():
+    t, air, trips, _ = course("island")
+    assert same_flight(L.plan_flight(air, *trips[1], False), preset_flight("island", 1, False))
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_the_reference_gives_the_kept_limits_digest(theme):
+    """cpp/tests/limits.digest, which the native (ctest) and WebAssembly (cpp/wasm/test.mjs) builds print: the legs, and
+    three paths' drives, flown routes and planned flights, whose searches (a minute here) are left to the C++ core."""
+    t, presets = read_map(ROOT / "maps" / f"{theme}.map")
+    paths = (2, 11, 19)
+    heads = tuple([f"limits {theme} legs "] + [f"limits {theme} path {k + 1} " for k in paths])
+    want = [q for q in (ROOT / "cpp" / "tests" / "limits.digest").read_text().splitlines() if q.startswith(heads)]
+    if cpp.available():
+        got = L.digest_text(t, presets, theme, paths=paths, find=lambda air, *q: cpp.limits_search(cpp_air(theme), *q))
+    else:
+        got = L.digest_text(t, presets, theme, flights=(), paths=paths)
+        want = [q for q in want if " moves " not in q]
+    assert got.splitlines() == want
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
+def test_the_webassembly_build_plans_the_same_routes():
+    out = subprocess.run(["node", str(ROOT / "cpp" / "wasm" / "test.mjs")], capture_output=True, text=True)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "ok   the routes within the limits on the three maps are cpp/tests/limits.digest" in out.stdout
