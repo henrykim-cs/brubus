@@ -847,3 +847,43 @@ def plot_routes(theme: str, number: int, path, seed: int = 3, stealth: bool = Tr
     fig.savefig(path, facecolor=BG)
     plt.close(fig)
     return dict(claim=claim.time, flown=real.time, planned=new.time, berth=fl.berth, pull=out, seen=hid)
+
+
+# ---------------------------------------------------------------- the C++ core's table, and the digest
+def moves_text() -> str:
+    """The standard moves as the C++ core includes them (cpp/src/limits_moves.inc)."""
+    rows = ["{" + ",".join(str(v) for v in q) + "}," for q in make_moves().rows.tolist()]
+    return ("// The drone's moves for the default limits, worked out by robotnav/limits.py (python main.py limits moves):\n"
+            "// from, to (motions), levels, cells along x and y, hundredths of a second.\n"
+            + "\n".join("".join(rows[i:i + 7]) for i in range(0, len(rows), 7)) + "\n")
+
+
+def digest_text(t: Terrain, presets, theme: str, flights=(2, 19), paths=None, find=search) -> str:
+    """robotnav limits-digest on one map, from the reference: the same routes, times and tracks, to the last bit. paths: only
+    these presets' lines."""
+    from dataclasses import replace
+
+    from .airspace import fly, make_airspace
+    from .algorithms import astar
+    from .radar import _bits, _fnv
+    air, legs, top = make_airspace(t), make_legs(t), ground_top(t)
+    out = [f"limits {theme} legs {_fnv(legs.first)} {_fnv(legs.second)} {_fnv(legs.side)}"]
+    for k, pr in enumerate(presets):
+        if paths is not None and k not in paths:
+            continue
+        a, b = tuple(pr["start"]), tuple(pr["goal"])
+        d, o = plan_drive(t, a, b, legs), driven(t, astar(replace(t, start=a, goal=b, checkpoints=[])).path, legs)
+        path = f"limits {theme} path {k + 1}"
+        out.append(f"{path} drive legs {len(d.legs)} {_fnv(np.array(d.legs))} cost {_bits(d.cost)} time {_bits(d.time)} "
+                   f"nodes {d.nodes} track {_fnv(drive_track(d))}")
+        out.append(f"{path} driven steep {o.steep} time {_bits(o.time)} track {_fnv(drive_track(o))}")
+        for stealth in (True, False):
+            w = flown(air, fly(air, a, b, stealth).voxels)
+            name = f"{path} {'stealth' if stealth else 'direct'}"
+            out.append(f"{name} flown time {_bits(w.time)} sight {_bits(sight(air, w, top))} track {_fnv(w.pos)}")
+            if k in flights:
+                f = plan_flight(air, a, b, stealth, find=find)
+                tr = track(air, f)
+                out.append(f"{name} moves {len(f.moves)} {_fnv(np.array(f.moves))} berth {_bits(f.berth)} cost {_bits(f.cost)} "
+                           f"time {_bits(f.time)} seen {_bits(f.seen)} nodes {f.nodes} sight {_bits(sight(air, tr, top))} track {_fnv(tr.pos)}")
+    return "\n".join(out) + "\n"

@@ -13,7 +13,7 @@ endif()
 # The core: the five planners, the hill-blind shortest route, D* Lite with a limited sensor, the air route.
 add_library(robotnav_core STATIC
   src/map.cpp src/planners.cpp src/replan.cpp src/airspace.cpp src/mapio.cpp src/sensing.cpp src/digest.cpp
-  src/fields.cpp src/learned.cpp src/landmarks.cpp src/radar.cpp src/nav.cpp)
+  src/fields.cpp src/learned.cpp src/landmarks.cpp src/radar.cpp src/nav.cpp src/limits.cpp)
 target_include_directories(robotnav_core PUBLIC include)
 find_package(Threads REQUIRED)                    # the Monte Carlo trials run on a thread pool
 target_link_libraries(robotnav_core PUBLIC Threads::Threads)
@@ -47,6 +47,12 @@ target_link_libraries(nav_tests PRIVATE robotnav_core)
 add_test(NAME nav COMMAND nav_tests)
 add_test(NAME nav_golden COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:robotnav> -DMAPS=${CMAKE_CURRENT_SOURCE_DIR}/../maps
          -DGOLDEN=${CMAKE_CURRENT_SOURCE_DIR}/tests/nav.digest -DWHAT=nav-digest -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden.cmake)
+# Motion limits: every move, whole flights and drives, the queue's order, the estimates against searches without them.
+add_executable(limits_tests tests/test_limits.cpp)
+target_link_libraries(limits_tests PRIVATE robotnav_core)
+add_test(NAME limits COMMAND limits_tests)
+add_test(NAME limits_golden COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:robotnav> -DMAPS=${CMAKE_CURRENT_SOURCE_DIR}/../maps
+         -DGOLDEN=${CMAKE_CURRENT_SOURCE_DIR}/tests/limits.digest -DWHAT=limits-digest -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden.cmake)
 # The same answers on every compiler and processor: the three maps' results, bit for bit, against the kept reference.
 add_test(NAME golden COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:robotnav> -DMAPS=${CMAKE_CURRENT_SOURCE_DIR}/../maps
          -DGOLDEN=${CMAKE_CURRENT_SOURCE_DIR}/tests/golden.digest -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden.cmake)

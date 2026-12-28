@@ -27,6 +27,7 @@
 #include "robotnav/radar.hpp"
 #include "robotnav/mapio.hpp"
 #include "robotnav/nav.hpp"
+#include "robotnav/limits.hpp"
 #include "robotnav/planners.hpp"
 #include "robotnav/replan.hpp"
 #include "robotnav/sensing.hpp"
@@ -121,6 +122,7 @@ const char* kUsage =
     "  digest    every result on every preset trip, down to the last bit (to compare builds and machines)\n"
     "  radar-digest  the towers' radar looks on the maps, down to the last bit\n"
     "  nav-digest  flights without GPS on the maps, down to the last bit\n"
+    "  limits-digest  routes planned within the vehicles' limits, down to the last bit\n"
     "  mc        Monte Carlo: a plan run many times against the towers' looks, on a thread pool\n"
     "  mc-bench  how the trials speed up with threads (one or more map files)\n"
     "\n"
@@ -470,6 +472,10 @@ int main(int argc, char** argv) {
             for (const Map& m : maps) std::fputs(radar::digest_text(m).c_str(), stdout);
             return 0;
         }
+        if (a.command == "limits-digest") {
+            for (const Map& m : maps) std::fputs(limits::digest_text(m).c_str(), stdout);
+            return 0;
+        }
         if (a.command == "nav-digest") {
             for (const Map& m : maps) std::fputs(nav::digest_text(m).c_str(), stdout);
             return 0;
@@ -487,7 +493,7 @@ int main(int argc, char** argv) {
             for (const Map& m : maps) paths(a, m);
             return 0;
         }
-        throw Exit("robotnav: unknown command '" + a.command + "' (route, paths, explore, fly, bench, digest, radar-digest, nav-digest, mc or mc-bench)");
+        throw Exit("robotnav: unknown command '" + a.command + "' (route, paths, explore, fly, bench, digest, radar-digest, nav-digest, limits-digest, mc or mc-bench)");
     } catch (const Exit& e) {
         std::fflush(stdout);
         std::fprintf(stderr, "%s\n", e.what());

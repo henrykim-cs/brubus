@@ -1,0 +1,255 @@
+limits grassland legs 687b5e68c55a9d0d dd44e75b7ef533d6 0dfaf7b0d3bfb9a1
+limits grassland path 1 drive legs 34 3f63c0c7ecdda9a1 cost 40543ae26dfe9884 time 4054b2815ea08337 nodes 10775 track 5fc949f5fb1087cc
+limits grassland path 1 driven steep 0 time 405765bf3b4d99a1 track 0d8c22b120b44f38
+limits grassland path 1 stealth flown time 403becc6aba5381f sight 3fd98806194699b6 track f19167787a3fa57f
+limits grassland path 1 direct flown time 40313709818a1cff sight 401b76e14af6fa78 track 4293dd98dbacb37e
+limits grassland path 2 drive legs 39 a1389f9fe51a49a1 cost 4054993042cd160a time 40552073b487c977 nodes 13147 track 71568630d5db8aa6
+limits grassland path 2 driven steep 0 time 4057506ace40c0f1 track 47aa5e8dd3186878
+limits grassland path 2 stealth flown time 4031a6911821be06 sight 3ff18d09c41bc42e track 48f145910a7158d8
+limits grassland path 2 direct flown time 4032ae7b45182e35 sight 3ff7f9f1b7232408 track eaf265082a090fb2
+limits grassland path 3 drive legs 39 98ccc888a5c1ada5 cost 4054c4aa9ddfb61a time 405526ee5dbdb532 nodes 21397 track 30e06edd80559882
+limits grassland path 3 driven steep 0 time 4057216cac1906bd track ec95fdbdb8da516d
+limits grassland path 3 stealth flown time 403774953b84f20d sight 4011910ca23a2c05 track 7dc3b751011b24b1
+limits grassland path 3 stealth moves 14 bd9800962f5cb7ec berth 4004000000000000 cost 404f27ae147ae148 time 40331c28f5c28f5c seen 401147ae147ae148 nodes 60757 sight 40111e8f5c28f5c3 track 90c9b91b7c492a32
+limits grassland path 3 direct flown time 4030714d348d7780 sight 4022ef1315ba2c84 track e056fa11de30c39c
+limits grassland path 3 direct moves 8 dda95243f7dcd094 berth 4004000000000000 cost 402b3d70a3d70a3d time 402b3d70a3d70a3d seen 4021fae147ae147b nodes 51815 sight 40227dcb878306f3 track bda73564efc2cf21
+limits grassland path 4 drive legs 44 492e36799d8912dd cost 40575966a7fb4851 time 4057b9e6deb7c923 nodes 32363 track b6eed30abee6d574
+limits grassland path 4 driven steep 0 time 4058e6dbea8c594a track a7778530f9478977
+limits grassland path 4 stealth flown time 40396fd613523a0f sight 3ff65833846c5f2c track b8c4ae8515635504
+limits grassland path 4 direct flown time 402c8624882f4c84 sight 40215a8ff5c34409 track 2fbed3633a155565
+limits grassland path 5 drive legs 40 00ea844812580025 cost 4056dc62b4ecc15d time 4057616c584792f6 nodes 13949 track 538b71cf09d1ed07
+limits grassland path 5 driven steep 5 time 405ee8bd0c89ce5c track 09948596b1bbb8f4
+limits grassland path 5 stealth flown time 403ba2ada60a82ae sight 0000000000000000 track 77e5142521ab9bab
+limits grassland path 5 direct flown time 40327a63f1cb3fe0 sight 4026f906a23af577 track edbdecbd15ce76a3
+limits grassland path 6 drive legs 44 7f666bd7de73083f cost 40573b23bcf4103c time 4057a7f4c1bf5e46 nodes 22722 track 6cd4ac57ceb715f1
+limits grassland path 6 driven steep 0 time 405aae6bcc0b0004 track cc1de55c6bd412dc
+limits grassland path 6 stealth flown time 403b795baaedb64d sight 0000000000000000 track c02080930f74632b
+limits grassland path 6 direct flown time 4030e894dae72a2c sight 401f6e11aeff0318 track ed8df0c1f061a75e
+limits grassland path 7 drive legs 52 7f12262bc8d37ad1 cost 4058e445bb09ca2d time 405957f76f0eea31 nodes 26153 track 8120432db29c8385
+limits grassland path 7 driven steep 0 time 405bda5f85dea8d7 track 5be0e7268b2ddd81
+limits grassland path 7 stealth flown time 4042e3120dd290d9 sight 3ffffa5cdfde6b16 track b475f0c46887d74d
+limits grassland path 7 direct flown time 4035d0b041684ff7 sight 40218826c7da429a track feeda0263b66b12f
+limits grassland path 8 drive legs 58 3067c026c33432f9 cost 405943699a70491b time 4059bff32eed059a nodes 35232 track a399c43fbe7bc531
+limits grassland path 8 driven steep 0 time 405b49dae074afcb track 4e021814c6ec47ce
+limits grassland path 8 stealth flown time 403705bcbaca901f sight 0000000000000000 track 1693bfa395a396e8
+limits grassland path 8 direct flown time 4031f85f559a6ba4 sight 4019288577d8304b track c89e77a79ad94906
+limits grassland path 9 drive legs 35 68170abd29729477 cost 4059a7dc079946ca time 405a15ee442bb294 nodes 22403 track 2d5093e53621cb51
+limits grassland path 9 driven steep 0 time 405c4b4c02a97c0c track 3cddb4ca9cda8728
+limits grassland path 9 stealth flown time 4034d6e5cfc6f253 sight 400258c085ed9e38 track 6a8878862d0f96c0
+limits grassland path 9 direct flown time 402fa5be4fb379e9 sight 4023e76fa470e0cc track bc0229bfd77de274
+limits grassland path 10 drive legs 41 48ea8bfa751b31f8 cost 405980ed708bed3b time 4059fef83dddae41 nodes 22587 track a85ca7d25af75ef3
+limits grassland path 10 driven steep 3 time 40606cd4496b349f track 85fae00ae1d115c8
+limits grassland path 10 stealth flown time 403cc50aef39f3be sight 4007f9891cb04b1e track a13587b15a89f0e4
+limits grassland path 10 direct flown time 4031805a1488b08d sight 40227eead5b35d7e track 001ab08327a1f21f
+limits grassland path 11 drive legs 36 b74ad0f1fa4d5174 cost 405953ec87dda3cf time 4059d725e6571579 nodes 24529 track ceffc3597647571b
+limits grassland path 11 driven steep 0 time 405bac0921db781b track ddd9019f560d090d
+limits grassland path 11 stealth flown time 4036a4f5436a14eb sight 3fe32727698373ce track 7b5b58f08c3f0353
+limits grassland path 11 direct flown time 402feede07d8386d sight 4013f54ac4e72344 track ac9d028724a6e2e8
+limits grassland path 12 drive legs 41 cd2b71000d5fbd24 cost 405ac693aea923a8 time 405b4fc41fd26a79 nodes 12184 track 81feea00952ef552
+limits grassland path 12 driven steep 0 time 405f87e652e9b839 track 3765600de05e6273
+limits grassland path 12 stealth flown time 4050b7a3c90a9022 sight 3fe9969980412616 track 57e236eda79e82cc
+limits grassland path 12 direct flown time 4030e5821adb6eb1 sight 4020ff1a5aa32b2e track e1349d57310bc4e6
+limits grassland path 13 drive legs 47 f361d07d1d5ba9da cost 405dbbaf2c37b185 time 405e3a400dfa9db3 nodes 36371 track 0396e060e52e05ed
+limits grassland path 13 driven steep 0 time 40612232c8dbfe36 track cbbdec273a61a74a
+limits grassland path 13 stealth flown time 4040395bb853737a sight 4008c2a9e942b4f6 track 1b2d289ee5a7f711
+limits grassland path 13 direct flown time 4033e7f5d4d60c0f sight 4026e45ab4c2f444 track 1619d24071fd3cbd
+limits grassland path 14 drive legs 61 1412c95a87c643c5 cost 405fc668560e4003 time 40603572e9ee1bfd nodes 27876 track acd96cb9151713e5
+limits grassland path 14 driven steep 1 time 40614db0e4290cc5 track e85e1f0a409ca2ac
+limits grassland path 14 stealth flown time 4031cbb9f791e5b2 sight 0000000000000000 track 060cac7ddf163b11
+limits grassland path 14 direct flown time 4031cbb9f791e5b2 sight 0000000000000000 track 060cac7ddf163b11
+limits grassland path 15 drive legs 58 ff75cfa8365de621 cost 4060ecfc2104269a time 40613367aa6ab31a nodes 37658 track 2111bc1a58e1a473
+limits grassland path 15 driven steep 0 time 4062ac68378c4bfe track bf143f785af778d2
+limits grassland path 15 stealth flown time 404a0e78928df58c sight 3ff192186aac3ba6 track baca61cc2b249ba5
+limits grassland path 15 direct flown time 403c525ab0914777 sight 40333f2d67c414a0 track b34f72be598e81ab
+limits grassland path 16 drive legs 73 ac273dfd9775672b cost 406234268be1bd69 time 40628f086933677e nodes 36029 track 12bb39bf08bbb4af
+limits grassland path 16 driven steep 6 time 406a73aef4612451 track a1acde074b4ce136
+limits grassland path 16 stealth flown time 404440bf2cfe8fcd sight 3fd98a665e92fe7d track 642f6c8fffeb8a88
+limits grassland path 16 direct flown time 403c3d274d71751a sight 401f882107c6267d track 23c051d614fca61e
+limits grassland path 17 drive legs 62 260df19e3d83948f cost 40621562db43ef68 time 406264b53c8e30e6 nodes 51381 track ed2f3adccffe9026
+limits grassland path 17 driven steep 0 time 40638bef6231e79d track b1ed12c0fd40e867
+limits grassland path 17 stealth flown time 40448a5a0331b119 sight 400663bb2fb49bab track c957a1c6c1bcb0e6
+limits grassland path 17 direct flown time 403a62e4b5a285b7 sight 402ac93d8215783a track 830c57376917eab6
+limits grassland path 18 drive legs 58 b380bc78604eb14f cost 4063214cf151e9ee time 406379c7fb45d6bf nodes 37493 track 8a8fc465c3302ef7
+limits grassland path 18 driven steep 0 time 406633ca49bacd9b track fba273c8e55f9db3
+limits grassland path 18 stealth flown time 404634e8685d82bb sight 3ff4c26e427fafb6 track 22f147dfe4117eaf
+limits grassland path 18 direct flown time 404169e7e7420d20 sight 4030f6f20f81a1b1 track b43c63663b4d3483
+limits grassland path 19 drive legs 65 a66ad5df2fce08f0 cost 4062f1fdc8ffa3e8 time 40633e2609165f74 nodes 50983 track 1fbea4eb5cb24518
+limits grassland path 19 driven steep 0 time 4066314f182f3cb6 track fb87da25b4e05e0c
+limits grassland path 19 stealth flown time 4049d634dba564f7 sight 3ff9963d427f2715 track 535d2f6b164b1428
+limits grassland path 19 direct flown time 403995004604117e sight 402dc7725180bc5d track 93d022272cc15358
+limits grassland path 20 drive legs 85 edebf82f9539a1d1 cost 4066489e3278ec94 time 4066a9e0dbce1c9f nodes 67644 track 0651e12e04d9cf09
+limits grassland path 20 driven steep 0 time 406ac40d0f530dda track 8c74f42deb9f7136
+limits grassland path 20 stealth flown time 40432e88f185ff94 sight 0000000000000000 track 1fc3262435f250ed
+limits grassland path 20 stealth moves 19 a9b15f867a4da7b2 berth 4004000000000000 cost 403e0ccccccccccd time 403e0ccccccccccd seen 0000000000000000 nodes 223532 sight 0000000000000000 track 4666f6b656ed016e
+limits grassland path 20 direct flown time 40405341ebaa4f4a sight 4019f5ea008b4e55 track 8bb36fb904778273
+limits grassland path 20 direct moves 14 031757c7acf44fce berth 4004000000000000 cost 403a87ae147ae148 time 403a87ae147ae148 seen 40221eb851eb851f nodes 448546 sight 40228d11c907019e track b5d20df8c6639f19
+limits desert legs ec5d92398832d011 9d04091996ec8a0e f5bf5878bf0e7ae9
+limits desert path 1 drive legs 38 4ef5adadf14e318d cost 4050e84b77c3b59b time 405136af41ddc8ef nodes 8726 track 19253ad4cc2e6688
+limits desert path 1 driven steep 0 time 40536f57488c7d76 track 011fa2cb5447565e
+limits desert path 1 stealth flown time 4030d2ca4adad940 sight 40071847b0fbf538 track 983d88e34b8560ad
+limits desert path 1 direct flown time 402e85892d1ab0aa sight 401127ec0f5041d6 track 21261a95d1c0f42d
+limits desert path 2 drive legs 31 6537cf82570d81e0 cost 405194ebd8c839ae time 4051df17114fd041 nodes 2665 track 9bfaece78c40ce8f
+limits desert path 2 driven steep 2 time 4054cf6068866ac9 track 8d79c57fe10bd695
+limits desert path 2 stealth flown time 4031f0cded387dbf sight 4003ef1db23ec49b track 1d163a2f7777b6c7
+limits desert path 2 direct flown time 40302ac734c46caa sight 3ff98c4a98ea8c1c track 7644896e83843355
+limits desert path 3 drive legs 38 24a092df9ecbef70 cost 4051c262e4484c24 time 40521bddb479bbf7 nodes 3268 track 863a267ce8ce5d79
+limits desert path 3 driven steep 0 time 4053e8f4d352f831 track 72df2aeb67f40db0
+limits desert path 3 stealth flown time 4035f6cb4b2de30e sight 40198ee34035654d track 24dc4768769c77c8
+limits desert path 3 stealth moves 18 5302a1e2c4a8a828 berth 4004000000000000 cost 4050d66666666666 time 403e59999999999a seen 400d99999999999a nodes 307813 sight 400e599999999999 track e6294fe634157c84
+limits desert path 3 direct flown time 403104ce436128eb sight 4023b4b8efb3de8a track cb56874614b72a26
+limits desert path 3 direct moves 10 7b8b1df08420a6b7 berth 4004000000000000 cost 402a47ae147ae148 time 402a47ae147ae148 seen 401dc28f5c28f5c3 nodes 20697 sight 401d772807728077 track 6eb2eecef4fac9ff
+limits desert path 4 drive legs 49 6acbd0f480a904ce cost 40535a7c8489dc10 time 4053c734cc9b2f2b nodes 16791 track ec15f8fc8e349249
+limits desert path 4 driven steep 0 time 40547501caf811e2 track f9e2a05fa24226e7
+limits desert path 4 stealth flown time 40391c5e7dc1068b sight 40151ffe3907f950 track eb8e731c3e254c35
+limits desert path 4 direct flown time 402f182f538f1cb1 sight 4023eeaebf68dde1 track 5a0e31a085321915
+limits desert path 5 drive legs 40 1c1b0af46aa61125 cost 405321800acbce89 time 40537b2f16e5823a nodes 5837 track b1b46c30a868784e
+limits desert path 5 driven steep 0 time 4054fdb54fe506f1 track 029f9c83fc296e01
+limits desert path 5 stealth flown time 4028e6666666663a sight 0000000000000000 track 589dc0f675bade19
+limits desert path 5 direct flown time 4028e6666666663a sight 0000000000000000 track 589dc0f675bade19
+limits desert path 6 drive legs 35 d934310b294efa4f cost 40541a06b66bddb1 time 405475790e636ffb nodes 20754 track 83ea6b5e819d4f61
+limits desert path 6 driven steep 0 time 4056005311beb566 track 5f8ae53029274153
+limits desert path 6 stealth flown time 4043070487dce7eb sight 4023c6ca409d093d track 4eb45171791344e6
+limits desert path 6 direct flown time 4030289b68423934 sight 4030289b68423934 track 032067a2192e795c
+limits desert path 7 drive legs 48 e14c72776b84aac7 cost 405505b52ab48327 time 405563d9e4be9043 nodes 14609 track 4376c85c408fe584
+limits desert path 7 driven steep 0 time 4057cc2fa983411c track 010a9a07efe3051b
+limits desert path 7 stealth flown time 4032ccbf76974d79 sight 4021998d1d51bae9 track 3844cc2421c0c18b
+limits desert path 7 direct flown time 403219ae0afb41a5 sight 40257b4ff6870794 track 071be239bd4e0908
+limits desert path 8 drive legs 66 38c762b4ca354e1d cost 4057cb1960b333ac time 40581625a5c03d4d nodes 10723 track f274e1c8ce547835
+limits desert path 8 driven steep 0 time 4058f5ad107a8693 track ad75460637e74ca1
+limits desert path 8 stealth flown time 40425b73874cf8ae sight 401924347c15f068 track 77102227a620ee04
+limits desert path 8 direct flown time 40329bf0c4a97fa6 sight 402b4451b97bc75c track 39ea3efa26876036
+limits desert path 9 drive legs 47 5b0c9f471d784fd5 cost 40593fec5cced16f time 40598e94d56c2cf0 nodes 8068 track 5c8e950027a76bba
+limits desert path 9 driven steep 0 time 405b13aab0001c87 track 63771981aef9cb5a
+limits desert path 9 stealth flown time 403e26d2594d17d7 sight 40178fed477af933 track 4d226af249717668
+limits desert path 9 direct flown time 4037a21dc55aed36 sight 40258a07b0a0a459 track 4236065ed80e5663
+limits desert path 10 drive legs 56 4b8f3a6d6ce9750f cost 4059a0999fcd8fe0 time 4059f30133bb6dff nodes 21868 track 4f5cd3d9d8b2fee4
+limits desert path 10 driven steep 0 time 405c37ab336e2929 track 59eb8f20c314198f
+limits desert path 10 stealth flown time 403da77a62b5a3ba sight 402ac238fe90f0d5 track 69e4bc9cfbb7b320
+limits desert path 10 direct flown time 403ceefe2f1e5eb2 sight 4032c1c65382ea69 track 3c1e53c884ad7a1f
+limits desert path 11 drive legs 53 fcbf187c360d65f3 cost 405c036a052947b4 time 405c6f60c1c10fb0 nodes 26373 track 04d5f695a8d6604d
+limits desert path 11 driven steep 6 time 4063ef0da00cc307 track 833833ca82e900ef
+limits desert path 11 stealth flown time 403914ec2996d51f sight 40119651f667b923 track 9bfe74490df39611
+limits desert path 11 direct flown time 40304aedab8c4fac sight 40304aedab8c4fac track d3db1766e305afdc
+limits desert path 12 drive legs 68 0e6476b5cd49723f cost 4060d64d6244f825 time 40610c1aaa1cb623 nodes 39083 track c53d3e2b49a67dab
+limits desert path 12 driven steep 1 time 406775bec77603b4 track 2969d99b38d32027
+limits desert path 12 stealth flown time 403fcccdc3ba5d4f sight 401cb5b0f0e87457 track 3ba6c9d9331eeeb8
+limits desert path 12 direct flown time 4030d0299a0a57f9 sight 4028135b61e15e2a track d21eb4ef72bc7d5c
+limits desert path 13 drive legs 53 e331430be92347c5 cost 4061209aab84cb03 time 40614f7e075c3288 nodes 48124 track 3c89285ebc1d79d8
+limits desert path 13 driven steep 3 time 406474f2c4877daf track ee19b17f29aaf985
+limits desert path 13 stealth flown time 40409e8218b642b8 sight 4017f49fd9d1ac47 track af2994fa0be49289
+limits desert path 13 direct flown time 403b56e3868157b9 sight 402dbbee1c9068c0 track 9966a40f38c05fd7
+limits desert path 14 drive legs 42 e631e083a89735bb cost 40609cac077fda30 time 4060d40a7431bd2c nodes 56429 track 44773ab673ff82a7
+limits desert path 14 driven steep 3 time 406466dc3326e841 track 74c7e47e73d42168
+limits desert path 14 stealth flown time 40365d223ef4e1c9 sight 4022f823e7afb65f track 1bdd5cc178938a0f
+limits desert path 14 direct flown time 4034bd1c538dd215 sight 40255642110a86ea track 2441c87ce3aa32e9
+limits desert path 15 drive legs 83 07cbc7ca1f09dc3f cost 405f1c80bce9095c time 405f72f7908d3db1 nodes 45893 track 20a108e95f7e0be9
+limits desert path 15 driven steep 0 time 406038cddbaa460c track 0a965bae7593339c
+limits desert path 15 stealth flown time 4040b9f1c31fa1c8 sight 0000000000000000 track 3c2b1b3d766c8a02
+limits desert path 15 direct flown time 403d603c4646630b sight 402f2ca8745f9821 track 15e534e453238cda
+limits desert path 16 drive legs 70 5860b28d3a6a6949 cost 40612563bf3fdb0b time 40614c8404c950a2 nodes 26923 track 9932040e147f9fb4
+limits desert path 16 driven steep 3 time 4065ad6745d77adc track b3182b0544f4521a
+limits desert path 16 stealth flown time 4042d0d7dba113f3 sight 4012c4110112baf1 track 6fec0ebe9f743105
+limits desert path 16 direct flown time 403818147b54e412 sight 402acb1c166d45db track 5b5348306c7c53d2
+limits desert path 17 drive legs 80 1f0bdf66e49caf89 cost 406070d996295f62 time 4060a0e3740b2035 nodes 45166 track 4691a571c2f452d8
+limits desert path 17 driven steep 0 time 406225dcb06d67b3 track b9fd4ade4cf5fb62
+limits desert path 17 stealth flown time 403cc2e9b7fed756 sight 401990cfbffef84c track a75ba8f0838072ab
+limits desert path 17 direct flown time 403502572b0fe5e2 sight 402383fe78139ef1 track 640b056dd3f58956
+limits desert path 18 drive legs 81 81baf96ff443c361 cost 40625616bf610e81 time 40629fc55a891d5f nodes 60516 track fcf622cd77ecfa79
+limits desert path 18 driven steep 0 time 40643dc98b0196cd track f8137dad3548b4b1
+limits desert path 18 stealth flown time 404055e7af0f4596 sight 4012c88d241af46a track 861827e41d827aeb
+limits desert path 18 direct flown time 40380839c9465316 sight 402d1e2625cb1d7f track d38b03c0bf43f731
+limits desert path 19 drive legs 80 56206f14968fff97 cost 4061a3693eea3438 time 4061d05e32ecb096 nodes 35020 track 953109b515bf1a97
+limits desert path 19 driven steep 0 time 40631ac769de7441 track d08c575c450f071d
+limits desert path 19 stealth flown time 403ae0901a418b12 sight 0000000000000000 track dfd5a2780bfbe8f3
+limits desert path 19 direct flown time 403baf96ea33b0f4 sight 4020fdc8bfcab2d6 track 3e76cf30cccdd9fa
+limits desert path 20 drive legs 71 eb026c7005611fb3 cost 406778dab9e89d02 time 4067bf774bbd018b nodes 87062 track 10b6a5eb9b91c135
+limits desert path 20 driven steep 7 time 4072b5995a61b492 track 727bdc1d82424a0b
+limits desert path 20 stealth flown time 40378785a8b651fe sight 401eb534f1e0ed2e track a783edfe716f7c85
+limits desert path 20 stealth moves 9 0b0e78e1eb9d0a74 berth 4004000000000000 cost 4053aae147ae147b time 402cf0a3d70a3d71 seen 4019ae147ae147ae nodes 161178 sight 401b24cb1ae80f41 track e897dc224e8f6439
+limits desert path 20 direct flown time 402f1970c7d280db sight 402b1cbe380cd95c track ea0d5943898368c2
+limits desert path 20 direct moves 8 26c77f6a1ebcc733 berth 4004000000000000 cost 402af0a3d70a3d71 time 402af0a3d70a3d71 seen 4023f5c28f5c28f6 nodes 23308 sight 4023f49f49f49f4a track 280748dd89230186
+limits island legs f5515a3cf5606871 d6821abd16c5c486 4b49a12a32cc59f9
+limits island path 1 drive legs 30 23af6de63bda5c37 cost 4048c2b1c0e5d25a time 40496707fd00c955 nodes 3661 track 2d2f78913fd691b8
+limits island path 1 driven steep 0 time 404b27cc52b9b075 track 59c733471cc7d2c7
+limits island path 1 stealth flown time 40405fe9a3b96868 sight 401cc16857b5fc08 track 8178d20d23b8968a
+limits island path 1 direct flown time 4029127641573c14 sight 4027ade176997fda track 0775ab0946f14359
+limits island path 2 drive legs 24 fbf20c5a79a7c5dd cost 404b6c7b0aae56a2 time 404bf5548c036919 nodes 6734 track d530c1f07f8ab928
+limits island path 2 driven steep 0 time 404dbe5215279fb6 track 659d1d42f1ebe392
+limits island path 2 stealth flown time 40305f7311a3db5d sight 3fb98ec01b892478 track 6febbb920a46475f
+limits island path 2 direct flown time 402c99bdf106ee43 sight 40017a65da67ca7e track 683d4571d5e3b146
+limits island path 3 drive legs 23 385983bab8d2c45c cost 404e6cc773b46518 time 404ef03d6ee3a7c7 nodes 12159 track 4da7e6048f01bd3b
+limits island path 3 driven steep 0 time 4052d1de807b2a40 track 0cc4feccbe1d2455
+limits island path 3 stealth flown time 4037f04925acc19d sight 40118e13820738a6 track 3c3d9c99602b7c4c
+limits island path 3 stealth moves 12 cd31ba67a161c7cc berth 4004000000000000 cost 404f9851eb851eb8 time 402e6147ae147ae1 seen 4013333333333333 nodes 7312 sight 401462f6d68044fc track 32e154275128d22e
+limits island path 3 direct flown time 402b7f56cd35b820 sight 402254e488ce7ac0 track 4f1093c1882c3d0a
+limits island path 3 direct moves 9 e65bf8e602153a74 berth 4004000000000000 cost 40282e147ae147ae time 40282e147ae147ae seen 4020dc28f5c28f5c nodes 75148 sight 4021fc31159485b6 track 9225bfb3d7c21a71
+limits island path 4 drive legs 42 b96c65141c8ebebd cost 40548e3160155f6e time 4054ed730b41d475 nodes 16985 track 6c5bc6b6ce3d0040
+limits island path 4 driven steep 5 time 40613f7fc5df21fc track 312ca71415349a47
+limits island path 4 stealth flown time 4038cfbd448de0e5 sight 40171e162107ca58 track f1e988e78a8b5bcd
+limits island path 4 direct flown time 4025c059c3604f99 sight 40245ac00907ec8b track ab0403a75c16408d
+limits island path 5 drive legs 31 b770a2b262a220e9 cost 4053a95be9d0580d time 4053e608f1afac30 nodes 10119 track 7a02a9af165b96d9
+limits island path 5 driven steep 0 time 40556206008a10fa track fbde4f13ff128de0
+limits island path 5 stealth flown time 4030859d8e051e46 sight 40238200f7e107fc track 9c507c00a493896b
+limits island path 5 direct flown time 402d4358a601ec54 sight 402c7780083d14eb track f4550f54eb7737e0
+limits island path 6 drive legs 39 be18743e8f07b6e5 cost 405252f3a5aa85ff time 4052a908bd9842fe nodes 15882 track 13cae72cc2cc895a
+limits island path 6 driven steep 0 time 40546736847a8a50 track 03edbbfe89a854f1
+limits island path 6 stealth flown time 403a83f45c42dad8 sight 402aea076ef8cae3 track c10a4a86e1a7749d
+limits island path 6 direct flown time 40300f6ceb06cd6a sight 402e53303e297725 track 2d341c07eb7c918f
+limits island path 7 drive legs 31 3862c18b4f6cd6d3 cost 4053b633128aabdf time 4053ece3a2944b69 nodes 11948 track 9393cf9f10b0f9a6
+limits island path 7 driven steep 0 time 4057a5bdb1802b45 track 10d7b0d1ef5860d8
+limits island path 7 stealth flown time 402f4f78f6cc22ab sight 3fe986e853cf3176 track 84539d12b9708b40
+limits island path 7 direct flown time 402c1f5d27f2b8d9 sight 3ff656a4c6c46e85 track e681cda25ec709c9
+limits island path 8 drive legs 43 57ada94367d0e62d cost 4055145af4b91677 time 4055719fcad6f3c0 nodes 7639 track 8ce079c8a3ae80eb
+limits island path 8 driven steep 0 time 4057546e70729ba4 track fb426d1fb4899fe1
+limits island path 8 stealth flown time 403a4491647e0156 sight 400b2aafad0a9748 track a8bec7ed482c48f5
+limits island path 8 direct flown time 402b8e9607aec59f sight 40249161236a546d track 664e61fb722bb5b7
+limits island path 9 drive legs 30 09fff867123d0a25 cost 4053cd81c75b6942 time 40540e56349022a7 nodes 11427 track 11f248401c295eb6
+limits island path 9 driven steep 0 time 4055c596356df9ae track 74eab2429b328fd1
+limits island path 9 stealth flown time 4029e25865e90dab sight 3fdfdb807d6d9aab track 34be7c5aacd50df4
+limits island path 9 direct flown time 4027384a813e26b5 sight 4007d0b570dd4885 track c50c1f42d44a747f
+limits island path 10 drive legs 37 149f5962ca11fbb7 cost 4054572371623307 time 4054ac3591341162 nodes 9779 track d0795e54e7197392
+limits island path 10 driven steep 0 time 4055c0125586b345 track 6c66d2195329bcc5
+limits island path 10 stealth flown time 404ec990851d28ce sight 401ac9fc16bc4814 track 66d9a9c875b8ff8d
+limits island path 10 direct flown time 402bdbda1e1b47e3 sight 402846e64d6f8b71 track 92ea2432a53d82b3
+limits island path 11 drive legs 41 820636ba7dd72535 cost 405640b157e80efd time 40568d27a3ea2c51 nodes 10266 track 32cb0c57371b9925
+limits island path 11 driven steep 0 time 405835cc7c84df90 track 46c213d99ca02f0d
+limits island path 11 stealth flown time 4035ec84093871ec sight 400be733aea4ee15 track b48037f8b7e13557
+limits island path 11 direct flown time 40321c6055cdc5d9 sight 40224f5353eefaa9 track 2ef2d899072fadee
+limits island path 12 drive legs 41 be076455285c8b93 cost 4055e0797784b4e9 time 405640c27df9b57a nodes 10891 track 86bc06b045939f78
+limits island path 12 driven steep 0 time 40578ed2f98513d4 track a36d120b1a01199d
+limits island path 12 stealth flown time 403ea967f3a2b995 sight 40132d1326216439 track da28846db30a2cd9
+limits island path 12 direct flown time 403232556ed827b5 sight 4027cbaacc06f8d9 track 19e0006eac9e216a
+limits island path 13 drive legs 41 636ffb62d9bb1b11 cost 4057252e695f6384 time 4057909689af621b nodes 11209 track a4e6447ae9d09a46
+limits island path 13 driven steep 0 time 405877a899106b56 track 42c9168dd0878887
+limits island path 13 stealth flown time 4032d4707de43c31 sight 3ff188dff33359ea track 54755ea91d713f8b
+limits island path 13 direct flown time 40320e1b61bb0c33 sight 400e5318c616cc5c track aff9c1f625d54a94
+limits island path 14 drive legs 59 4c1015018d7f2158 cost 4057b950a47a5ef3 time 405819b2bba1c4f4 nodes 8934 track d9fe7ee5d44942ff
+limits island path 14 driven steep 0 time 4058c07f7c6ab044 track a85d7d0b166b9161
+limits island path 14 stealth flown time 403e82e8e019d6d2 sight 3fe9869e036e4bfb track 78f3242996f2ab68
+limits island path 14 direct flown time 4035364c84c2a32b sight 402780ab50fe1d5a track 51a4c205827d5dc8
+limits island path 15 drive legs 47 ca5950f40afaf487 cost 405b190238a0cdb4 time 405b4d1a1cf34f6c nodes 27305 track 5aa7df5129e8fea1
+limits island path 15 driven steep 1 time 405bd7b28f9eda0a track 88ec28d8cb3342ce
+limits island path 15 stealth flown time 404014bcb8f14632 sight 401d2a6168dd578f track 21fcf15b0477c55b
+limits island path 15 direct flown time 402d7464163623e7 sight 402d7464163623e8 track 540b9077f627e6f4
+limits island path 16 drive legs 52 fd137657198af49a cost 40582d0a35707f46 time 405883dfb4f1677d nodes 12493 track 1129bc21e2ab6d4e
+limits island path 16 driven steep 0 time 405a19b695888ab3 track a9d07eeb33c0b7b7
+limits island path 16 stealth flown time 40439b81dce50123 sight 40218fd7fa9ce8eb track 75b837e7711bc57f
+limits island path 16 direct flown time 4033ab2521f391aa sight 40312c2ad0f90b86 track 9d6afb80f202412c
+limits island path 17 drive legs 53 21f877a6348dd1b5 cost 4059ad654b8bf07e time 405a00627114f93c nodes 5900 track faf2c3a71fe50137
+limits island path 17 driven steep 1 time 405e4d935173c2d2 track 949467afbc9944e5
+limits island path 17 stealth flown time 40465a6ca829480e sight 40262754d45fc520 track e9bdd508f4a80217
+limits island path 17 direct flown time 4036af48b89c6d07 sight 4030b051b18ac33d track 16643a665467a288
+limits island path 18 drive legs 60 03970e8223b9d018 cost 405afe48cb78d4c9 time 405b6e9f5595ceff nodes 15980 track da9fa3aa5a636182
+limits island path 18 driven steep 0 time 405cf9c28132f3dc track b8c8b6bdbd2696c3
+limits island path 18 stealth flown time 4042e6f543b61cf0 sight 401abb7ca34e8e3e track 3293ba59150c0e34
+limits island path 18 direct flown time 4038adc3f7b76c9b sight 40342ec16e57d215 track 96d0cb2db85aad3a
+limits island path 19 drive legs 47 1a793f86892ac199 cost 40617ca3ac5d44d3 time 40619dccdd7d8240 nodes 28961 track 78954e0d4e13eefc
+limits island path 19 driven steep 2 time 40650ed12443c4e3 track 4ce830a7a5e03606
+limits island path 19 stealth flown time 403daf00dbcc6562 sight 402130c505c15c54 track ce0a745e4101fc10
+limits island path 19 direct flown time 40326e883e218a0c sight 402ee2bac8f9ee3e track fe949b666d67113e
+limits island path 20 drive legs 65 ebeffd0a3f88c763 cost 4062bb0f11e6e8e4 time 4062ed9c2a0ecd3a nodes 42953 track 94037bddebe3afe0
+limits island path 20 driven steep 4 time 4062d9ab404b0c06 track 444fde99a2d915d6
+limits island path 20 stealth flown time 4049741dcc19141a sight 40098dab7790a4bf track 83a7df56dd83d6d4
+limits island path 20 stealth moves 36 b4853bc6d0d7d31c berth 4004000000000000 cost 40535e147ae147ae time 4041628f5c28f5c3 seen 4011147ae147ae14 nodes 788007 sight 40132ef6775955ce track 20fd73c6160574ae
+limits island path 20 direct flown time 40328822b5364ef3 sight 4025eb57d916f207 track 8f1f67cef522d72b
+limits island path 20 direct moves 13 710dfd7ded58dfad berth 4004000000000000 cost 403187ae147ae148 time 403187ae147ae148 seen 402d23d70a3d70a4 nodes 102881 sight 402d7b7639b7639c track c8b76ac2ec919bf1
