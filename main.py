@@ -29,6 +29,7 @@
     python main.py nav bench            # how long a flight without GPS takes to work out, on each engine
     python main.py limits show --map island --preset 20   # motion limits: today's flight and one planned with them, drawn
     python main.py limits study           # the study: settings chosen on the validation maps (--part test: the test maps, once)
+    python main.py limits routes        # the preset paths' routes within the limits, as the page carries them
     python main.py limits bench         # how long the planning takes in Python, C++ and WebAssembly, and whether they agree
     python main.py vision build         # stage 4: camera frames from stage 1's maps, every pixel labelled
     python main.py vision check         # checksums, splits, and frames rendered again bit for bit
@@ -657,6 +658,12 @@ def limits(args) -> None:
         inc.write_text(LM.moves_text())
         print(f"wrote {inc}: {len(LM.make_moves()):,} moves")
         return
+    if args.action == "routes":
+        from robotnav import limits_page
+        from robotnav.mapfile import read_map
+        out = limits_page.write({k: read_map(Path(__file__).with_name("maps") / f"{k}.map") for k in ("grassland", "desert", "island")})
+        print(f"wrote {out}: {out.stat().st_size / 1024:.0f} KB")
+        return
     out = Path(__file__).with_name("docs") / "limits-routes.png"
     r = LM.plot_routes(args.map, args.preset, out)
     print(f"today's route: {r['claim']:.1f} s on paper, {r['flown']:.1f} s flown within the limits, "
@@ -1041,13 +1048,13 @@ def main() -> None:
     nv.set_defaults(func=nav)
 
     lm = sub.add_parser("limits", help="motion limits: routes the vehicles can really drive and fly")
-    lm.add_argument("action", choices=["show", "study", "bench", "moves"],
+    lm.add_argument("action", choices=["show", "study", "bench", "moves", "routes"],
                     help="draw one trip: today's flight and the one planned with the limits; the study; time the "
-                         "planners on every engine; or write the C++ core's table of moves again")
+                         "planners on every engine; or write the C++ core's table of moves, or the routes the page carries, again")
     lm.add_argument("--map", choices=["grassland", "desert", "island"], default="island")
     lm.add_argument("--preset", type=int, default=20, help="one of the 20 preset paths")
-    lm.add_argument("--part", action="append", choices=["choose", "validation", "sensitivity", "test"],
-                    help="only this part of the study (again for more); the test maps are run once, after the card is committed")
+    lm.add_argument("--part", action="append", choices=["choose", "validation", "sensitivity", "page", "test"],
+                    help="only this part of the study (again for more; page: the demo maps' trips as the page flies them); the test maps are run once, after the card is committed")
     lm.set_defaults(func=limits)
 
     eb = sub.add_parser("explore-bench", help="sensor drives on every preset: time lost, D* Lite vs A* from scratch")
