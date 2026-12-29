@@ -106,6 +106,20 @@ h1 { font-family: var(--f-display); font-weight: 700; font-size: 24px; line-heig
 #nav-strip { display: block; width: 100%; height: 74px; border-radius: 3px; background: rgba(0, 0, 0, 0.28); }
 #nav .sense-msg { min-height: 1.5em; } #nav .sense-msg.end { color: var(--ink); font-weight: 600; font-size: 13px; }
 @media (max-width: 760px) { #nav-strip { height: 48px; } #nav .ai-note { display: none; } }
+/* motion limits: the note in a row, and the panel (a dial for the pull, a bar for each limit) */
+.row-note { display: block; margin: 2px 0 0 22px; font-family: var(--f-body); font-size: 10.5px; line-height: 1.35; color: var(--caution); white-space: normal; }
+.row-note.steep { margin-left: 0; white-space: nowrap; }
+.lim-dot { background: var(--accent); }
+#lim { gap: 6px; } #lim .sense-msg { min-height: 1.5em; }
+#board #lim { margin: 10px 0 0; padding: 10px 16px 8px; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.lim-body { display: flex; align-items: center; gap: 16px; }
+#lim-dial { flex: none; width: 104px; height: 104px; }
+.lim-bars { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(40px, 1fr) auto; align-items: center; gap: 7px 9px; font-size: 11px; color: var(--muted); }
+.lim-bars i { display: block; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.lim-bars i b { display: block; height: 100%; width: 100%; border-radius: 3px; background: var(--accent); transform-origin: 0 50%; transform: scaleX(0); }
+.lim-bars i.over b { background: var(--caution); }
+.lim-bars output { font-family: var(--f-data); font-size: 11px; color: var(--ink); text-align: right; min-width: 8.6em; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { #lim-dial { width: 76px; height: 76px; } .lim-bars { gap: 4px 8px; } }
 .eyes-dot { background: #74d39a; box-shadow: 0 0 0 3px rgba(116, 211, 154, 0.22); }
 .eyes-frames { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .eyes-frames figure { margin: 0; display: grid; gap: 3px; min-width: 0; }
@@ -585,6 +599,7 @@ body.ops-on .hud { display: none; }
     </div>
     <div class="toggles" id="board-toggles">
       <button class="chip watch-btn" id="t-watch" title="Replay two planners searching, side by side, one cell per tick each">▶ Watch the search</button>
+      <button class="chip" id="t-lim" aria-pressed="false" title="Routes planned within what Bruce and the drones can really do: speed, turning, pulling away, climbing, side slopes">Motion limits</button>
       <button class="chip" id="t-short" aria-pressed="true">Shortest route</button>
       <button class="chip" id="t-routes" aria-pressed="false">All planners</button>
       <button class="chip" id="t-search" aria-pressed="false">Search area</button>
@@ -655,6 +670,17 @@ body.ops-on .hud { display: none; }
       <canvas id="nav-strip" role="img" aria-label="The last 60 metres of ground: as the laser measured it, over the map's heights where the drone thinks it flew" hidden></canvas>
       <p class="ai-note" id="nav-key" hidden>Last 60 m of ground: <b>dots</b>, as the laser measured it (hollow: a treetop); <b>line</b>, its map where it thinks it flew. A steady gap between them is the error of its own height.</p>
       <p class="sense-msg" id="nav-msg" role="status" aria-live="polite"></p>
+    </section>
+    <section class="board sense" id="lim" aria-label="Motion limits" hidden>
+      <div class="sense-head">
+        <span class="sense-title"><span class="sense-dot lim-dot" aria-hidden="true"></span>Motion limits</span>
+        <span class="nav-state" id="lim-state">—</span>
+      </div>
+      <div class="lim-body">
+        <canvas id="lim-dial" role="img" aria-label="The pull the plan asks for now, inside the circle of 4 metres per second squared: up, pulling away; down, braking; sideways, turning"></canvas>
+        <div class="lim-bars" id="lim-bars"></div>
+      </div>
+      <p class="sense-msg" id="lim-msg" role="status" aria-live="polite"></p>
     </section>
     <section class="board sense" id="eyes" aria-label="Camera: what Bruce sees" hidden>
       <div class="sense-head">
@@ -862,6 +888,7 @@ body.ops-on .hud { display: none; }
 <script>/*__TRACKER__*/</script>
 <script id="radar-core">/*__RADAR__*/</script>
 <script id="nav-core">/*__NAV__*/</script>
+<script id="lim-core">/*__LIMITS__*/</script>
 <script>/*__DYNAMICS__*/</script>
 <script>/*__TIPLIGHTS__*/</script>
 <script>
@@ -3432,11 +3459,13 @@ void groundOverlay(inout vec3 col) {
     rt.curve.getPointAt(u, _rp); rt.curve.getTangentAt(u, _rt);
     o[0] = _rp.x; o[1] = _rp.y; o[2] = _rp.z; o[3] = Math.atan2(_rt.x, _rt.z); o[4] = t < 0 ? 0 : mps;
   };
+  // (within the motion limits a route's own moves say where it is and how fast; the curve is only the drawn line)
+  const planSampler = rt => { const curve = routeSampler(rt); return (t, o) => (rt.lim ? rt.lim.sample(t, o) : curve(t, o)); };
   function bruceRouteRef(rt) {                      // the route view's plan: the selected route
     if (bruce.key === rt && bruce.curve === rt.curve) return bruce.ref;
     if (bruce.key === rt) bruce.ref.reset();        // a route that grows as he drives (the sensor drive): longer, same start
     else {
-      bruce.ref = DYNAMICS.makeRef(routeSampler(rt));
+      bruce.ref = DYNAMICS.makeRef(planSampler(rt));
       bruce.key = rt; bruce.S.ready = false;
     }
     bruce.curve = rt.curve;
@@ -3634,9 +3663,9 @@ void groundOverlay(inout vec3 col) {
     const driven = drivenPreset();
     for (const i of [...extraOn].sort((a, b) => (a === driven) - (b === driven))) {   // added paths; the driven one on top
       if (nav.mode === "lost" && air.on && i === driven) continue;         // (that way starts at the pad: it isn't flown)
-      const p = MAP.presets[i], f = air.on ? airPathFlights(i) : null;
-      if (air.on && (!f || !f.stealth.found)) continue;
-      const cells = f ? f.stealth.cells : null, n = cells ? cells.length : p.path.length / 2;
+      const p = MAP.presets[i], f = air.on ? airPathFlights(i) : null, lp = lim.on && !air.on ? limPath(i) : null;
+      if ((air.on && (!f || !f.stealth.found)) || (lim.on && !air.on && !lp)) continue;
+      const cells = f ? f.stealth.cells : lp ? lp.cells : null, n = cells ? cells.length : p.path.length / 2;
       g.beginPath();
       for (let k = 0; k < n; k++) {
         const [r, c] = cells ? cells[k] : [p.path[2 * k], p.path[2 * k + 1]];
@@ -3735,11 +3764,11 @@ void groundOverlay(inout vec3 col) {
       const tr = document.createElement("tr");
       tr.dataset.name = rt.name;
       if (rt.user) tr.className = "mine";
-      const d = rt.found && !rt.growing ? (rt.cost - best) / best * 100 : null, g = rt.growing;
-      tr.innerHTML = `<td><span class="alg"><span class="pos">${i + 1}</span><span class="swatch${rt.dashed ? " dashed" : ""}${rt.dashed || rt.air ? " lit" : ""}"${rt.ai || rt.own ? ` style="color:${rt.color}"` : ""}></span>${rt.name}</span></td>
-        <td>${g ? '…<span class="delta">driving</span>' : `${rt.found ? fmtTime(rt.cost) : "—"} <span class="delta ${d !== null && d < 0.05 ? "best" : ""}">${fmtDelta(d)}</span>`}</td>
+      const d = rt.found && !rt.growing ? (rt.cost - best) / best * 100 : null, g = rt.growing || rt.pending;
+      tr.innerHTML = `<td><span class="alg"><span class="pos">${i + 1}</span><span class="swatch${rt.dashed ? " dashed" : ""}${rt.dashed || rt.air ? " lit" : ""}"${rt.ai || rt.own ? ` style="color:${rt.color}"` : ""}></span>${rt.name}</span>${rt.note ? `<small class="row-note${rt.lim && rt.lim.steep && rt.key !== "limits" ? " steep" : ""}"${rt.lim && rt.lim.steep ? ` title="up to ${Math.round(rt.lim.side * 100)}%; his limit is 100%"` : ""}>${rt.note}</small>` : ""}</td>
+        <td>${g ? `…<span class="delta">${rt.pending ? "planning" : "driving"}</span>` : `${rt.found ? fmtTime(rt.cost) : "—"} <span class="delta ${d !== null && d < 0.05 ? "best" : ""}">${fmtDelta(d)}</span>`}</td>
         <td>${g || !rt.found ? "—" : rt.stats.distance_m.toFixed(0)}</td><td class="hide-sm">${g || !rt.found ? "—" : rt.air ? rt.seenS.toFixed(1) : rt.ai ? (rt.key === "ai-true" ? "—" : fmtTime(rt.thought)) : rt.stats.climb_m.toFixed(0)}</td>
-        <td>${rt.user || g ? "—" : rt.nodes.toLocaleString()}</td><td class="hide-sm">${rt.user || g ? "—" : rt.ms.toFixed(rt.ms < 10 ? 1 : 0)}</td>`;
+        <td>${rt.user || g || rt.nodes === null ? "—" : rt.nodes.toLocaleString()}</td><td class="hide-sm">${rt.user || g || rt.ms === null ? "—" : rt.ms.toFixed(rt.ms < 10 ? 1 : 0)}</td>`;
       if (rt.found) {
         tr.tabIndex = 0;
         tr.addEventListener("click", () => select(rt.name, true));
@@ -3752,13 +3781,15 @@ void groundOverlay(inout vec3 col) {
     renderSaving();
     return ranked;
   }
-  const bestPlanner = ranked => (air.on && ranked.find(r => r.key === "stealth" && r.found))
+  const bestPlanner = ranked => (lim.on && !air.on && (ranked.find(r => r.key === "limits" && r.found) || ranked.find(r => r.key === "astar" && r.found)))
+    || (air.on && ranked.find(r => r.key === "stealth" && r.found))
     || (ai.on && (ranked.find(r => r.key === "ai-learned" && r.found) || ranked.find(r => r.key === "ai-builtin" && r.found)))
     || (eyes.on && ranked.find(r => r.key === "eyes-live" && r.found))
     || ranked.find(r => r.found && r.key !== "short" && r.key !== DSTAR.key) || ranked[0];
   const planners = () => routes.filter(r => r.found && !r.user && r.key !== "short" && r.key !== DSTAR.key);   // the five, full map known
   function renderSaving() {                         // the demo in one line: reading the hills beats the shortest route
     const el = $("board-save"), short = routes.find(r => r.key === "short" && r.found);
+    if (lim.on) { const line = limLine(); el.hidden = !line; el.innerHTML = line; return; }   // what keeping the limits costs, and saves
     if (ai.on) { const line = aiLine(); el.hidden = !line; el.innerHTML = line; return; }   // AI: what learning bought
     if (eyes.on) { const line = eyesLine(); el.hidden = !line; el.innerHTML = line; return; }   // the camera: what seeing bought
     const st = routes.find(r => r.key === "stealth" && r.found), di = routes.find(r => r.key === "direct" && r.found);
@@ -3859,7 +3890,7 @@ void groundOverlay(inout vec3 col) {
     const cx0 = (Math.min(...pts.map(p => p[0])) + Math.max(...pts.map(p => p[0]))) / 2;
     const cy0 = (Math.min(...pts.map(p => p[1])) + Math.max(...pts.map(p => p[1]))) / 2;
     const blocks = [[-1e4, -1e4, m, 1e4], [W - m, -1e4, 1e4, 1e4], [-1e4, -1e4, 1e4, m], [-1e4, H - m, 1e4, 1e4]];   // screen edges
-    for (const id of ["title-board", "board", "drone", "paths", "tele", "planbar", "tour-cap", "sense", "ai", "nav", "eyes", "ops-top", "ops-left", "ops-right", "ops-bottom"]) {   // every panel on show
+    for (const id of ["title-board", "board", "drone", "paths", "tele", "planbar", "tour-cap", "sense", "ai", "nav", "lim", "eyes", "ops-top", "ops-left", "ops-right", "ops-bottom"]) {   // every panel on show
       const el = $(id), r = el.getBoundingClientRect();                                     // (a phone's path list is a
       if (!el.hidden && r.width && !(id === "paths" && narrow())) blocks.push([r.left - m, r.top - m, r.right + m, r.bottom + m]);   // brief overlay)
     }
@@ -3932,7 +3963,7 @@ void groundOverlay(inout vec3 col) {
     headS.set(T.x, 0, T.z).normalize();
     if (animate && MODES[mode].follow) startFly(2, 10);
   }
-  const pickLabel = rt => { const d = drivenPreset(); return `${d >= 0 ? `P${d + 1} · ` : ""}${rt.name} · ${rt.growing ? "driving…" : fmtTime(rt.cost)}`; };
+  const pickLabel = rt => { const d = drivenPreset(); return `${d >= 0 ? `P${d + 1} · ` : ""}${rt.name} · ${rt.growing ? "driving…" : rt.pending ? "planning…" : fmtTime(rt.cost)}`; };
   function select(name, animate) {
     const next = routes.find(r => r.name === name && r.found);
     if (!next) return;
@@ -3941,6 +3972,7 @@ void groundOverlay(inout vec3 col) {
     markSelected(name);
     $("sum-pick").textContent = pickLabel(current);
     G.alg.textContent = current.gauge || name;
+    if (lim.on) renderSaving();                     // (its line is about the flight that is picked)
     refreshLayers(); drawMapLayer();
     restartLap(!!animate);
   }
@@ -3953,7 +3985,7 @@ void groundOverlay(inout vec3 col) {
     if (rt.air || rt.ai || rt.own) return true;                            // in the air: the stealth and the direct flight; AI, camera: all
     if (rt.key === "short") return rt === current || showShort;           // the dashed hill-blind comparison
     if (rt.user) return true;                                              // a route you drew
-    if (rt === current) return !(rt.key === "astar" && drivenPreset() >= 0);   // a driven preset's own line already is A*'s path
+    if (rt === current) return !(rt.key === (lim.on ? "limits" : "astar") && drivenPreset() >= 0);   // a driven preset's own line already is A*'s path
     return showAll;                                                        // the other planners, on request
   }
   let farView = true;                               // camera far from what it looks at: draw thick lines so they read
@@ -3971,6 +4003,7 @@ void groundOverlay(inout vec3 col) {
       rt.planTube.renderOrder = sel ? 5.5 : 5;
       rt.mat.opacity = strong ? 1 : lit ? 0.85 : 0.5;
       rt.mat.emissiveIntensity = lit ? 0.55 : 0.2;
+      if (limWaiting()) { rt.planMat.opacity *= 0.35; rt.mat.opacity *= 0.35; }   // today's route, until the new one is planned
       rt.mat.depthWrite = sel;
       if (!sel || (rt.key !== DSTAR.key && !rt.drive) || planning) { rt.tube.geometry.setDrawRange(0, Infinity); rt.planTube.geometry.setDrawRange(0, Infinity); }
     });
@@ -4020,7 +4053,7 @@ void groundOverlay(inout vec3 col) {
   function parkRover() {                            // no route: clear the board and let the rover wait, facing the overview
     if (eyes.on) eyesStop();
     routes.forEach(disposeRouteVisual);
-    routes = []; START = GOAL = null; parked = true;
+    routes = []; START = GOAL = null; parked = true; lim.wait = false;
     const x = toX(home[1]), z = toZ(home[0]), th = MODES.course.theta;
     PARK.curve = new THREE.CatmullRomCurve3([new THREE.Vector3(x, 0, z), new THREE.Vector3(x + Math.sin(th) * 0.5, 0, z + Math.cos(th) * 0.5)]);
     current = PARK;
@@ -4439,6 +4472,7 @@ void main() { gl_FragColor = vec4(uCol, uA); }`,
   const floorAt = (x, z) => Math.max(groundH(x, z), waterAt(x, z));   // what a drone lands on, or skims over
   air.clock = 0; air.dyn = DYNAMICS.drone(); air.dynOf = null;
   const nav = { mode: "", k: 0, trip: "", worker: null, eng: null, engMap: null, wMap: null, out: new Map(), dead: false, uiT: 1, hid: false, hidOf: null };   // flying without GPS (below)
+  const lim = { on: false, wait: false, pick: "", worker: null, eng: null, engWait: false, engMap: null, wMap: null, busy: null, queue: [], got: new Map(), dead: false };   // motion limits (below)
   function airFlight(rt) {                          // take-off, the route, landing: built once per route
     if (nav.mode) return navFlight(rt);
     return planFlight(rt);
@@ -4446,6 +4480,12 @@ void main() { gl_FragColor = vec4(uCol, uA); }`,
   function planFlight(rt) {                         // ... as planned (and, with GPS, as flown)
     if (rt.flight) return rt.flight;
     const a = rt.pts[0], b = rt.pts[rt.pts.length - 1], t0 = rt.curve.getTangentAt(0, new THREE.Vector3()), t1 = rt.curve.getTangentAt(1, new THREE.Vector3());
+    if (rt.lim) {                                   // within the motion limits: from its moves, not from the drawn curve
+      const at = t => { const o = [0, 0, 0, 0, 0]; rt.lim.sample(t, o); return { x: o[0], z: o[2], g: floorAt(o[0], o[2]), alt: o[1], yaw: o[3] }; };
+      rt.flight = DYNAMICS.flight(planSampler(rt), rt.lim.total, at(0), at(rt.lim.total));
+      rt.flightRef = DYNAMICS.makeRef(rt.flight.sample);
+      return rt.flight;
+    }
     rt.flight = DYNAMICS.flight(routeSampler(rt), rt.tAt[rt.tAt.length - 1],
       { x: a.x, z: a.z, g: floorAt(a.x, a.z), alt: a.y, yaw: Math.atan2(t0.x, t0.z) }, { x: b.x, z: b.z, g: floorAt(b.x, b.z), alt: b.y, yaw: Math.atan2(t1.x, t1.z) });
     rt.flightRef = DYNAMICS.makeRef(rt.flight.sample);
@@ -4600,7 +4640,7 @@ void main() {
     return Object.assign(rt, { cost: secs, objective: f.cost, idx, cells: idx.map(i => [(i / C) | 0, i % C]), pts, stepT, seenS,
                                stats: { distance_m: dist, climb_m: climb, rough_m: 0, top_m: topH } });
   }
-  const planPair = (s, g) => (air.on ? [airPlan(s, g, true), airPlan(s, g, false)] : ai.on ? aiRoutes(s, g)
+  const planPair = (s, g) => (lim.on ? (air.on ? limAir(s, g) : limGround(s, g)) : air.on ? [airPlan(s, g, true), airPlan(s, g, false)] : ai.on ? aiRoutes(s, g)
     : eyes.on ? eyesRoutes(s, g) : runPlanners(s, g));
   function buildCurtain() {                         // thin lines from the route down to the ground: how high it flies
     if (air.curtain) { scene.remove(air.curtain); air.curtain.geometry.dispose(); air.curtain.material.dispose(); air.curtain = null; }
@@ -4639,9 +4679,9 @@ void main() {
     $("key-rover-icon").classList.toggle("air", on); $("key-tower").hidden = !on;
     document.querySelector("#board .note").textContent = on ? NOTE_AIR : NOTE_GROUND;
     document.querySelector("#board-table thead th:nth-child(4)").textContent = on ? "Seen s" : "Climb m";
-    navUI();
+    navUI(); limUI();
     if (!parked) {
-      const ranked = installPair(START, GOAL, planPair(START, GOAL));
+      const ranked = installTrip(START, GOAL, planPair(START, GOAL));
       playing = true; syncPlay();
       select(bestPlanner(ranked).name, false);
       drawMapLayer();
@@ -4840,6 +4880,7 @@ void main() {
   function setNav(mode) {                           // "" (GPS on), "inertial", "laser", "all" or "lost"
     if (mode === nav.mode || (mode && !navCan())) return;
     const same = !!mode === !!nav.mode && mode !== "lost" && nav.mode !== "lost";             // (the same routes: only the flight is another one)
+    if (mode && lim.on) limOff();                   // (the two don't go together yet)
     nav.mode = mode; navUI();
     if (!mode) nav.out.clear();
     if (!air.on) return;
@@ -4847,7 +4888,7 @@ void main() {
     if (parked) { renderPathsList(); return; }
     if (same) restartLap(false);
     else {
-      const key = current && current.key, ranked = installPair(START, GOAL, planPair(START, GOAL));
+      const key = current && current.key, ranked = installTrip(START, GOAL, planPair(START, GOAL));
       select((ranked.find(r => r.key === key && r.found) || bestPlanner(ranked)).name, false);   // the route that was picked, planned again
       drawMapLayer();
     }
@@ -4874,7 +4915,7 @@ void main() {
     NVE.next.hidden = !nav.mode;
     NVE.why.hidden = can;
     NVE.why.textContent = can ? "" : "Flying without GPS needs WebAssembly, which this browser doesn't have or has turned off.";
-    if (air.on) document.querySelector("#board .note").textContent = nav.mode === "lost" ? NOTE_LOST : nav.mode ? NOTE_NAV : NOTE_AIR;
+    if (air.on) document.querySelector("#board .note").textContent = nav.mode === "lost" ? NOTE_LOST : nav.mode ? NOTE_NAV : lim.on ? NOTE_LIM_AIR : NOTE_AIR;
   }
   NVE.chips.forEach(b => b.addEventListener("click", () => setNav(b.dataset.nav)));
   NVE.next.onclick = () => { nav.k++; if (!parked && air.on) { restartLap(false); playing = true; syncPlay(); } };
@@ -4997,6 +5038,351 @@ void main() {
     g.font = `500 10px ${FONT_NUM}`; g.fillStyle = "#8f969d"; g.textAlign = "left"; g.textBaseline = "top";
     g.fillText(`${hi.toFixed(0)} m`, 4, 3); g.textBaseline = "bottom"; g.fillText(`${lo.toFixed(0)} m`, 4, h - 2);
   }
+  // ---------------------------------------------------------------- motion limits (README, "Motion limits")
+  // With the switch on, both flights and Bruce's own row are planned within what the vehicles can do, and today's ground
+  // routes are driven within it, so every time on the board is a real one. The preset paths' routes ship with the page;
+  // the C++ core plans any other trip in a worker (robotnav/limits.js), and until it answers today's route stays on
+  // screen, dimmed, and the clock waits. A route within the limits carries its plan as `lim`: where the vehicle is, how
+  // fast and with what pull come from that, and the line on the map is only drawn from it. With it off nothing here runs.
+  const LMS = SCENE.limits, limP = LMS.limits, limMoves = LIMITSJS.table(LMS.moves, limP);
+  const limCan = () => !lim.dead && !!CORE_B64 && typeof WebAssembly === "object";
+  const limGroundOn = () => lim.on && !air.on;
+  const limWaiting = () => lim.on && lim.wait;
+  const canGo = res => res.some(r => r.found || r.pending);
+  const LIM_NO_WASM = "This trip isn't one of the preset paths, and planning it within the limits needs WebAssembly, which this browser doesn't have or has turned off.";
+  function limMap() {                               // this map as the core and limits.js take it
+    if (lim.mapOf !== MAP) {
+      lim.mapOf = MAP;
+      lim.map = { key: MAP.key, rows: R, cols: C, cell: COST.cell, max_grade: MAP.max_grade, uphill: COST.uphill, short_tie: COST.short_tie, heights: Array.from(H),
+                  surface: Array.from(SURF), obstacle: Array.from(OBS), costs: Array.from(SCOST), sea: MAP.sea, ponds: MAP.ponds || [], towers: MAP.towers.map(q => q.slice()) };
+      const kept = LMS.maps[MAP.key];
+      lim.shipped = kept && kept.hash === LIMITSJS.mapHash(lim.map) ? kept.paths : null;   // (only for the very map they were planned on)
+    }
+    return lim.map;
+  }
+  const limId = (kind, start, goal) => `${MAP.key}/${kind}/${start}/${goal}`;
+  function limLook(kind, start, goal) {             // a trip's plan, if it is known: kind "drive" (null: no way) or "air"; undefined: not planned yet
+    limMap();
+    const i = lim.shipped ? MAP.presets.findIndex(p => sameCell(p.start, start) && sameCell(p.goal, goal)) : -1;
+    return i >= 0 ? (kind === "drive" ? lim.shipped[i].drive : lim.shipped[i]) : lim.got.get(limId(kind, start, goal));
+  }
+  const limMemo = new WeakMap();                    // a plan's drive, worked out once
+  const limDrive = (start, legs) => LIMITSJS.drive(limMap(), limP, start, legs);
+  function limDriveOf(q, start) {
+    if (!limMemo.has(q)) limMemo.set(q, limDrive(start, typeof q.legs === "string" ? LIMITSJS.legsOf(q.legs) : q.legs));
+    return limMemo.get(q);
+  }
+  function limPath(i) {                             // preset i's drive within the limits, or null (no way, or not planned yet)
+    const p = MAP.presets[i], q = limLook("drive", p.start, p.goal);
+    if (q === undefined && limCan()) limAsk("drive", p.start, p.goal);
+    return q ? limDriveOf(q, p.start) : null;
+  }
+  function limOld(i) {                              // ... and its old quickest route, driven within them
+    const p = MAP.presets[i];
+    if (!limMemo.has(p)) { const cells = []; for (let k = 0; k < p.path.length; k += 2) cells.push([p.path[k], p.path[k + 1]]); limMemo.set(p, limDrive(p.start, LIMITSJS.legsOfCells(cells))); }
+    return limMemo.get(p);
+  }
+
+  // -- on the ground
+  const legsOver = d => `${d.steep} leg${d.steep > 1 ? "s" : ""} over 100% side slope`;
+  function limDriven(rt) {                          // one of today's routes, or yours: what it takes him within his limits
+    rt.lim = limDrive(rt.cells[0], LIMITSJS.legsOfCells(rt.cells));
+    rt.cost = rt.lim.total;
+    rt.note = rt.lim.steep ? legsOver(rt.lim) : "";
+  }
+  function limGround(start, goal) {                 // every planner's route driven within his limits, and the one planned with them
+    const rows = runPlanners(start, goal), q = limLook("drive", start, goal);
+    rows.forEach(rt => { if (rt.found) limDriven(rt); });
+    const rt = { key: "limits", name: "With limits", color: FRIEND, found: !!q, cost: Infinity, nodes: null, ms: null, peak: 0, idx: [], cells: [], explored: [], stats: null };
+    if (q) {
+      const d = limDriveOf(q, start), idx = d.cells.map(([r, c]) => r * C + c);
+      let climb = 0;
+      for (let k = 1; k < idx.length; k++) climb += Math.max(0, H[idx[k]] - H[idx[k - 1]]);
+      Object.assign(rt, { cost: d.total, lim: d, nodes: q.nodes, ms: q.ms === undefined ? null : q.ms, idx, cells: d.cells, stats: { distance_m: d.distance, climb_m: climb, rough_m: 0 },
+                          note: d.steep ? `${legsOver(d)}, at the start or the finish` : "" });
+    } else if (q === null) rt.note = "No way within his limits";
+    else if (limCan()) { rt.pending = true; limAsk("drive", start, goal, true); }
+    else rt.note = "Not planned: this trip needs WebAssembly";
+    return [rt, ...rows];
+  }
+  function limPoints(d, lift) {                     // a drive's line, a point every 0.4 s, and the time and distance at each
+    const o = [0, 0, 0, 0, 0], out = { pts: [], tAt: [], sAt: [] }, n = Math.ceil(d.total / 0.4 - 1e-9);
+    let last = null, s = 0;
+    for (let i = 0; i <= n; i++) {
+      const t = Math.min(i * 0.4, d.total);
+      d.sample(t, o);
+      if (!last || Math.hypot(o[0] - last.x, o[2] - last.z) > 0.02) {   // (turning on the spot he goes nowhere)
+        const p = new THREE.Vector3(o[0], groundH(o[0], o[2]) + lift, o[2]);
+        if (last) s += p.distanceTo(last);
+        out.pts.push(last = p);
+      }
+      out.tAt.push(t); out.sAt.push(s);
+    }
+    return out;
+  }
+  function limVisual(rt, lift) {                    // his line drawn along the way he really drives, with its own times
+    const g = limPoints(rt.lim, lift), all = g.sAt[g.sAt.length - 1] || 1;
+    disposeRouteVisual(rt);
+    buildRouteVisual(rt, lift, g.pts);
+    rt.tAt = Float64Array.from(g.tAt); rt.sAt = Float64Array.from(g.sAt, s => s / all * rt.len);
+  }
+
+  // -- in the air
+  function limFlight(start, goal, stealth, q) {     // a flight planned within the limits, as a route the board and the rest understand
+    const f = q.flight;
+    if (!f) {                                       // no way even with no room to spare: the old route stays
+      const rt = airRoute(start, goal, stealth);
+      return Object.assign(rt, { old: q, note: rt.found ? "No way within the limits: this is the old route, on paper" : "No way through" });
+    }
+    const F = LIMITSJS.flight(limMoves, typeof f.moves === "string" ? LIMITSJS.movesOf(f.moves) : f.moves, f.start, { alt: airspace.alt, dz: AIRC.dz, rows: R, cols: C }), g = F.points();
+    return { key: stealth ? "stealth" : "direct", name: stealth ? "Stealth A*" : "Direct A*", color: FRIEND, dashed: !stealth, air: true, found: true, nodes: f.nodes,
+             ms: f.ms === undefined ? null : f.ms, peak: 0, explored: [], voxels: g.voxels, cost: F.total, idx: g.idx, cells: g.cells, stepT: g.stepT, seenS: f.seen,
+             pts: g.pts.map(p => new THREE.Vector3(p[0], p[1], p[2])), stats: { distance_m: g.distance, climb_m: g.climb, rough_m: 0 }, lim: F, old: q,
+             note: f.berth >= limP.berth ? "" : f.berth ? `Keeps ${f.berth} m clear all round, not ${limP.berth}: no way with more` : `Keeps no room to the sides, not ${limP.berth} m: no way with any` };
+  }
+  function limAir(start, goal) {                    // both flights; until they are planned, today's (dimmed, and the clock waits)
+    const q = limLook("air", start, goal);
+    if (q) return [limFlight(start, goal, true, q.stealth), limFlight(start, goal, false, q.direct)];
+    const old = [airRoute(start, goal, true), airRoute(start, goal, false)];
+    if (limCan()) { old.forEach(r => { r.pending = true; }); limAsk("air", start, goal, true, old); }
+    else old.forEach(r => { r.note = r.found ? "Not planned within the limits: this is the old route, on paper" : "No way through"; });
+    return old;
+  }
+
+  // -- a new trip: the one door for every caller of installPair
+  const HOLD = Object.assign({}, PARK);             // no route (yet): the vehicle waits at the start
+  function installTrip(start, goal, res) {
+    let ranked = installPair(start, goal, res);
+    lim.wait = lim.on && res.some(r => r.pending);
+    if (lim.said) { lim.said = false; $("board-msg").hidden = true; }
+    if (limGroundOn()) {                            // no sensor drive; and each line along the way he really drives
+      const k = routes.findIndex(r => r.key === DSTAR.key);
+      if (k >= 0) { disposeRouteVisual(routes[k]); routes.splice(k, 1); }
+      routes.forEach((rt, i) => { if (rt.found && rt.lim) limVisual(rt, 0.22 + i * 0.06); });
+      ranked = renderBoard();
+    }
+    lim.pick = bestPlanner(ranked).key;
+    if (!routes.some(r => r.found)) {
+      const a = new THREE.Vector3(toX(start[1]), 0, toZ(start[0])), b = new THREE.Vector3(toX(goal[1]), 0, toZ(goal[0]));
+      HOLD.curve = new THREE.CatmullRomCurve3([a, b.sub(a).setLength(0.5).add(a)]);
+      current = HOLD;
+      $("sum-pick").textContent = lim.wait ? "Planning…" : "No route"; G.alg.textContent = "—";
+      refreshLayers(); restartLap(false);
+    }
+    return ranked;
+  }
+  function limKeepDrawn() {                         // your own route, through a change of the others: call back to have it again
+    const clicks = draw.clicks.slice(1), driven = routes.some(r => r.user);
+    return () => {
+      if (air.on) return;
+      for (const c of clicks) if (!tryAdd(c, true)) break;
+      if (driven && draw.done) commitRoute(true);
+      if (plan.mode === "draw") refreshDraw();
+    };
+  }
+  function limReplan(key) {                         // the same trip again; key: the row to pick, if it is there
+    const res = planPair(START, GOAL), back = limKeepDrawn();
+    if (!canGo(res)) {                              // (only the limits had a way)
+      parkRover(); saveState();
+      boardSay(lim.on ? "There is no way for that trip, within his limits or without. Pick another." : "The old planners find no way for that trip. Pick another."); lim.said = true;
+      return;
+    }
+    const ranked = installTrip(START, GOAL, res);
+    back();
+    select((routes.find(r => r.key === key && r.found) || bestPlanner(ranked)).name, false);
+    drawMapLayer();
+  }
+  function setLimits(on) {
+    if (on === lim.on) return;
+    if (tour) stopTour();
+    stopReplay(); if (plan.mode) exitPlan();
+    if (on) {
+      if (ai.on) setAi(false, true);
+      if (eyes.on) setEyes(false, true);
+      if (nav.mode) { nav.mode = ""; nav.out.clear(); }   // (the two don't go together yet)
+      if (senseView.arming) armBlock(false);
+    }
+    const key = air.on || (current && current.key === "user") ? current.key : "";
+    limOff(); lim.on = on; limUI();
+    if (parked) { buildExtras(); renderPathsList(); drawMapLayer(); refreshLayers(); return; }
+    limReplan(key);
+    playing = !parked; syncPlay();
+  }
+  function limOff() { lim.on = lim.wait = false; lim.queue.length = 0; limUI(); }   // (whoever calls it puts other routes on the map)
+  function limUI() {
+    const other = ai.on || eyes.on;
+    LME.chip.hidden = other; LME.chip.setAttribute("aria-pressed", String(lim.on));
+    if (!limCan()) LME.chip.title = "Only the preset paths have routes within the limits here: planning any other trip needs WebAssembly, which this browser doesn't have or has turned off";
+    $("t-watch").hidden = air.on || other || lim.on;
+    if (air.on) navUI(); else if (!other) document.querySelector("#board .note").textContent = lim.on ? NOTE_LIM : NOTE_GROUND;
+  }
+  const NOTE_LIM = "Real driving times: what each route takes Bruce within his limits. He drives 1 m/s at most, turns 45° a second, pulls away and brakes at 1 m/s² and slows on side slopes over 60%. With limits is planned that way; the others are the old planners' routes.";
+  const NOTE_LIM_AIR = "Flight times within the drone's limits: 5 m/s, a pull of 4 m/s², 3 m/s of climb, and 2.5 m clear all round. Seen: seconds with a clear line from a watchtower; the stealth route pays 10 s for each. On the ground: red, the towers see even a low flight; amber, flying low hides you.";
+  const NOTE_PATHS_LIM = "Tick a path to draw its quickest drive within Bruce's limits; the first one starts him. Drive sends him along a path. Times: planned with his limits vs the old quickest route, driven within them.";
+  const NOTE_PATHS_LIM_AIR = "Tick a path to draw its stealth flight within the drone's limits; the first one starts the drone. Times: the stealth flight, then seconds in a tower's sight, stealth vs direct.";
+
+  function limLine() {                              // under the board: what the old route takes for real, and this one
+    if (parked) return "";
+    const b = s => `<b>${s}</b>`;
+    if (lim.wait) return routes.some(r => r.found) ? "Planning… Until then this is the old route, and the clock waits." : "Planning…";
+    if (air.on) {
+      const rt = current && current.air ? current : routes[0], q = rt.old, both = v => `${b(`${v[0].toFixed(1)} s`)} (${v[1].toFixed(1)} s in sight)`;
+      if (!q) return LIM_NO_WASM;
+      const old = q.claim && q.flown ? `On paper the old route takes ${both(q.claim)}; flown for real, ${both(q.flown)}.` : "The old planner finds no way here.";
+      if (!rt.lim) return `There is no way within the limits. ${old}`;
+      return `${old} This one takes ${both([rt.cost, rt.seenS])}.` + (q.flown && rt.seenS > q.flown[1] + 0.05 ? ` It is in sight longer: it keeps ${q.flight.berth} m clear all round, the old one doesn't.` : "");
+    }
+    const n = routes.find(r => r.key === "limits"), o = routes.find(r => r.key === "astar" && r.found);
+    if (!n) return "";
+    if (!n.found) return limLook("drive", START, GOAL) === null ? (o ? `There is no way within his limits. The old route would take him ${b(fmtTime(o.cost))}${o.lim.over ? `, over side slopes of up to ${Math.round(o.lim.side * 100)}%` : ""}.` : "No way, with his limits or without.") : LIM_NO_WASM;
+    if (!o) return `Planned with his limits: ${b(fmtTime(n.cost))}. The old planners find no way here.`;
+    const lead = o.cost - n.cost;
+    if (lead >= 0.5) return `Planned with his limits: ${b(fmtTime(n.cost))} instead of ${fmtTime(o.cost)}.`;
+    if (lead > -0.05) return `Here the old route is as quick within his limits: ${b(fmtTime(n.cost))}.`;
+    return `Planned with his limits: ${b(fmtTime(n.cost))}. The old route is ${(-lead).toFixed(1)} s quicker` + (o.lim.over ? `, but only because it crosses side slopes of up to ${Math.round(o.lim.side * 100)}%; his limit is 100%.` : ".");
+  }
+
+  // -- the worker: one trip at a time, the one on the board first
+  function limAsk(kind, start, goal, now, old) {
+    const id = limId(kind, start, goal);
+    if (now) lim.queue = lim.queue.filter(j => !j.now && j.id !== id);   // (the trip before it is no longer wanted)
+    if (lim.got.has(id) || (lim.busy && lim.busy.id === id) || lim.queue.some(j => j.id === id)) return;
+    lim.queue[now ? "unshift" : "push"]({ id, kind, now, map: MAP, ends: [start.slice(), goal.slice()], old });
+    limPump();
+  }
+  function limPump() {
+    if (lim.busy) return;
+    lim.queue = lim.queue.filter(j => j.map === MAP && (j.kind === "air") === air.on);
+    const job = lim.queue.shift();
+    if (!job) return;
+    lim.busy = job;
+    const [a, b] = job.ends, req = { id: job.id, kind: job.kind, start: a[0] * C + a[1], goal: b[0] * C + b[1] };
+    if (job.kind === "air") {                       // today's flights go along, to be flown within the limits
+      const old = job.old || [airRoute(a, b, true), airRoute(a, b, false)], say = r => (r.found ? { claim: [r.cost, r.seenS], pull: LIMITSJS.mostPull(r.pts.map(p => [p.x, p.y, p.z]), r.stepT) } : { claim: null, pull: null });
+      job.said = { stealth: say(old[0]), direct: say(old[1]) };
+      req.old = { stealth: old[0].found ? old[0].voxels : null, direct: old[1].found ? old[1].voxels : null };
+    }
+    job.req = req;
+    if (!lim.worker && !lim.eng && !lim.engWait) {
+      try {
+        const w = new Worker(URL.createObjectURL(new Blob([$("radar-core").textContent, "\n", $("lim-core").textContent], { type: "text/javascript" })));
+        w.onmessage = ev => { if (ev.data.type === "plan") limGot(ev.data.res); else if (ev.data.type === "error") limNoWorker(); };
+        w.onerror = ev => { if (ev.preventDefault) ev.preventDefault(); limNoWorker(); };
+        w.postMessage({ type: "init", wasm: radarBytes() });
+        lim.worker = w; lim.wMap = null;
+      } catch (e) { limNoWorker(); }
+    }
+    if (lim.worker) {
+      if (lim.wMap !== MAP) { lim.worker.postMessage({ type: "map", map: limMap() }); lim.wMap = MAP; }
+      lim.worker.postMessage({ type: "plan", job: req });
+    } else if (lim.eng) setTimeout(() => limRun(job), 0);
+  }
+  function limRun(job) {                            // a trip on this thread's core
+    if (lim.busy !== job) return;
+    if (job.map !== MAP) { lim.busy = null; limPump(); return; }   // (its map is gone, and nobody waits for it)
+    if (lim.engMap !== MAP) { lim.eng.load(limMap()); lim.engMap = MAP; }
+    limGot(lim.eng.plan(job.req));
+  }
+  function limNoWorker() {                          // the worker failed: the core on this thread; without that, only the preset paths
+    if (lim.worker) { lim.worker.terminate(); lim.worker = null; }
+    if (lim.eng || lim.engWait) return;
+    lim.engWait = true;
+    const wasi = { clock_time_get: () => 0, fd_close: () => 0, fd_seek: () => 0, fd_write: () => 0 };
+    WebAssembly.instantiate(radarBytes(), { wasi_snapshot_preview1: wasi }).then(({ instance }) => {
+      instance.exports._initialize(); lim.eng = LIMITSJS.engine(instance.exports); lim.engWait = false;
+      if (lim.busy) limRun(lim.busy);
+    }).catch(() => {
+      const waited = limWaiting(), key = current && current.key;
+      lim.dead = true; lim.engWait = false; lim.busy = null; lim.queue.length = 0;
+      if (waited) limReplan(key);
+      if (lim.on) { renderPathsList(); airPathsKick(); }
+    });
+  }
+  function limGot(res) {                            // a trip is planned: keep it, and show it if it is still the one on the board
+    const job = lim.busy;
+    if (!job || job.id !== res.id) return;
+    lim.busy = null;
+    lim.got.set(job.id, job.kind === "drive" ? res.drive : { stealth: Object.assign(res.stealth, job.said.stealth), direct: Object.assign(res.direct, job.said.direct) });
+    if (lim.on && job.map === MAP && (job.kind === "air") === air.on) {
+      if (lim.wait && sameCell(job.ends[0], START) && sameCell(job.ends[1], GOAL)) limArrived();
+      if (air.on) airPathsKick(); else { if (extraOn.size) { buildExtras(); refreshLayers(); drawMapLayer(); } renderPathsList(); }
+    }
+    limPump();
+  }
+  function limArrived() {
+    if (plan.drag) { setTimeout(() => { if (limWaiting()) limArrived(); }, 150); return; }   // (a flag is being dragged: let it land first)
+    if (!lim.wait || limLook(air.on ? "air" : "drive", START, GOAL) === undefined) return;     // (another trip by now)
+    limReplan(air.on || current.key !== lim.pick ? current.key : "");     // (a row picked in the meantime stays picked)
+    if (plan.mode === "pick") say(limLine().replace(/<[^>]*>/g, ""), "good");
+  }
+
+  // -- playing it back
+  const limO = [0, 0, 0, 0, 0], limS = {};
+  function limPose(L, t, P, T) {                    // where the plan has it at t, and which way it faces; returns its speed
+    L.sample(t, limO); L.state(t, limS);
+    P.set(limO[0], air.on ? limO[1] : groundH(limO[0], limO[2]) + 0.3, limO[2]);
+    T.set(Math.sin(limO[3]), air.on ? clamp(limS.vh / Math.max(0.35, Math.hypot(limS.vx, limS.vy)), -9, 9) : 0, Math.cos(limO[3]));
+    return limO[4];
+  }
+  const LME = { chip: $("t-lim"), panel: $("lim"), state: $("lim-state"), dial: $("lim-dial"), bars: $("lim-bars"), msg: $("lim-msg"), kind: "", rows: [] };
+  if (!narrow()) $("board").insertBefore(LME.panel, $("board-toggles"));   // (on a phone the board is folded: there it stays in the middle)
+  LME.chip.onclick = () => setLimits(!lim.on);
+  const LIM_BANK = Math.atan(limP.accel / LIMITSJS.G) * 180 / Math.PI, LIM_W = 0.2;   // (the pull is averaged over this long, seconds)
+  const LIM_BARS = {
+    air: [["Speed", limP.speed, 1, "m/s"], ["Climb", limP.climb, 1, "m/s"], ["Bank", LIM_BANK, 0, "°"]],
+    ground: [["Speed", limP.drive, 1, "m/s"], ["Turning", limP.turn * 180 / Math.PI, 0, "°/s"], ["Pull", limP.drive_accel, 1, "m/s²"], ["Side slope", limP.side_most * 100, 0, "%"]],
+  };
+  function limTick() {                              // per frame: the panel, a function of the clock
+    const show = lim.on && !parked && !ops.on && !plan.mode && !replay.on && !tour;
+    if (LME.panel.hidden === show) LME.panel.hidden = !show;
+    if (!show) return;
+    const put = (e, s) => { if (e.textContent !== s) e.textContent = s; }, kind = air.on ? "air" : "ground";
+    if (LME.kind !== kind) {
+      LME.kind = kind; LME.dial.hidden = kind !== "air";
+      LME.bars.innerHTML = LIM_BARS[kind].map(([name]) => `<span>${name}</span><i><b></b></i><output>—</output>`).join("");
+      const out = [...LME.bars.querySelectorAll("output")];
+      LME.rows = [...LME.bars.querySelectorAll("i")].map((i, k) => ({ track: i, fill: i.firstChild, out: out[k] }));
+    }
+    const L = !lim.wait && current.lim ? current.lim : null, t = air.on ? air.clock : simT, going = !!L && t >= 0 && t <= L.total;
+    let v = null, pull = [0, 0];
+    if (going) {
+      L.state(t, limS);
+      if (air.on) { pull = L.pull(t, LIM_W); v = [Math.hypot(limS.vx, limS.vy), Math.abs(limS.vh), Math.atan(Math.hypot(pull[0], pull[1]) / LIMITSJS.G) * 180 / Math.PI]; }
+      else v = [limS.v, Math.abs(limS.rate) * 360, Math.abs(limS.a), limS.side * 100];
+    } else if (L) v = LIM_BARS[kind].map(() => 0);
+    LIM_BARS[kind].forEach(([, most, dig, unit], k) => {
+      const row = LME.rows[k], x = v ? v[k] : 0, num = n => n.toFixed(dig), to = `scaleX(${clamp(x / most, 0, 1).toFixed(3)})`;
+      if (row.fill.style.transform !== to) row.fill.style.transform = to;
+      row.track.classList.toggle("over", x > most * 1.02);
+      put(row.out, v ? `${num(x)} of ${dig ? most : Math.round(most)}${unit === "°" || unit === "%" || unit === "°/s" ? "" : " "}${unit}` : "—");
+    });
+    put(LME.state, lim.wait ? "PLANNING" : !L ? "—" : air.on ? (t < 0 ? "TAKING OFF" : t > L.total ? "LANDING" : v[0] < 0.05 ? "HOVERING" : "FLYING") : t >= L.total ? "THERE" : v[0] < 1e-6 && v[1] > 0 ? "TURNING ON THE SPOT" : "DRIVING");
+    if (air.on) limDial(L, t, pull);
+    const old = air.on ? current.old : null, o = air.on ? null : routes.find(r => r.key === "astar" && r.found);
+    put(LME.msg, lim.wait ? "Planning…" : air.on ? (old && old.pull ? `The old route asked for up to ${Math.round(old.pull)} m/s².` : "")
+      : o ? `The old route takes ${o.lim.corners} corners at full speed on paper${o.lim.steep ? ` and crosses side slopes of up to ${Math.round(o.lim.side * 100)}%` : ""}.` : "");
+  }
+  function limDial(L, t, pull) {                    // the pull inside its circle, seen from above with its nose up, and where it has just been
+    const cv = LME.dial, k = Math.min(2, devicePixelRatio || 1), w = cv.clientWidth, g = cv.getContext("2d");
+    if (!w) return;
+    if (cv.width !== Math.round(w * k)) cv.width = cv.height = Math.round(w * k);
+    const c = w / 2, r = c - 7, at = q => [c + q[1] / limP.accel * r, c - q[0] / limP.accel * r];
+    g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, w);
+    g.beginPath(); g.arc(c, c, r, 0, 2 * Math.PI); g.fillStyle = "rgba(0, 0, 0, 0.28)"; g.fill(); g.lineWidth = 1.4; g.strokeStyle = ACCENT; g.stroke();
+    g.lineWidth = 1; g.strokeStyle = "rgba(255, 255, 255, 0.13)";
+    g.beginPath(); g.arc(c, c, r / 2, 0, 2 * Math.PI); g.moveTo(c - r, c); g.lineTo(c + r, c); g.moveTo(c, c - r); g.lineTo(c, c + r); g.stroke();
+    g.font = `500 9px ${FONT_NUM}`; g.fillStyle = "#8f969d"; g.textAlign = "center"; g.textBaseline = "bottom"; g.fillText("4 m/s²", c, c + r - 4);
+    if (!L) return;
+    if (t > 0 && t <= L.total) for (let i = 14; i > 0; i--) {   // (worked out from the plan each time, so going back shows the same)
+      const u = t - i * 0.06;
+      if (u < 0) continue;
+      const [x, y] = at(L.pull(u, LIM_W));
+      g.globalAlpha = 0.5 * (1 - i / 15); g.beginPath(); g.arc(x, y, 2.2, 0, 2 * Math.PI); g.fillStyle = FRIEND; g.fill();
+    }
+    const [x, y] = at(pull);
+    g.globalAlpha = 1; g.beginPath(); g.arc(x, y, 4, 0, 2 * Math.PI); g.fillStyle = FRIEND; g.fill(); g.lineWidth = 1.2; g.strokeStyle = "#0d0f12"; g.stroke();
+  }
+
   const airBtn = document.createElement("button");   // placed beside the map buttons once they exist (switching maps)
 
   // ---------------------------------------------------------------- AI: Bruce's learned terrain speeds (README, stage 3)
@@ -5134,7 +5520,7 @@ void main() {
   const NOTE_AI = "Time is what each route really takes, at the ground's true speeds; Thought is how long Bruce expected it to take. The true quickest (dashed) is planned with the true speeds, which he can't see.";
   function aiReplan() {                             // the trip again, with the current mode's routes
     if (!parked) {
-      const ranked = installPair(START, GOAL, planPair(START, GOAL));
+      const ranked = installTrip(START, GOAL, planPair(START, GOAL));
       playing = true; syncPlay();
       select(bestPlanner(ranked).name, false);
       drawMapLayer();
@@ -5144,6 +5530,7 @@ void main() {
   function setAi(on, keepView) {                   // (a press on the button has already handed the tour back; the tour uses it too)
     if (!AIS || on === ai.on) return;
     stopReplay(); if (plan.mode) exitPlan();
+    if (on) limOff();
     if (on && air.on) setAir(false, true);
     if (on && eyes.on) setEyes(false, true);
     ai.on = on;
@@ -5152,6 +5539,7 @@ void main() {
     $("pb-draw").hidden = on;
     document.querySelector("#board .note").textContent = on ? NOTE_AI : NOTE_GROUND;
     document.querySelector("#board-table thead th:nth-child(4)").textContent = on ? "Thought" : "Climb m";
+    limUI();
     $("ai").hidden = !on || !!tour;                 // (on the tour its caption tells the story; the panel shows when you take over)
     aiReplan();
     if (!keepView && on && mode === "replay") setMode("course");
@@ -5611,6 +5999,7 @@ void main() {
   function setEyes(on, keepView) {                   // (a press on the button has already handed the tour back)
     if (!VIS || on === eyes.on) return;
     stopReplay(); if (plan.mode) exitPlan();
+    if (on) limOff();
     if (on && air.on) setAir(false, true);
     if (on && ai.on) setAi(false, true);
     eyes.on = on;
@@ -5620,12 +6009,13 @@ void main() {
     $("pb-draw").hidden = on;
     document.querySelector("#board .note").textContent = on ? NOTE_EYES : NOTE_GROUND;
     EY.panel.hidden = !on || !!tour;
+    limUI();
     eyesReplan();
     if (!keepView && on) { if (!parked && !MODES[mode].follow) setMode("drone"); else if (mode === "replay") setMode("course"); }
   }
   function eyesReplan() {                            // the trip again (a new mode, or another way of reading the camera)
     if (!parked) {
-      const ranked = installPair(START, GOAL, planPair(START, GOAL));
+      const ranked = installTrip(START, GOAL, planPair(START, GOAL));
       playing = true; syncPlay();
       select(bestPlanner(ranked).name, false);
       drawMapLayer();
@@ -5741,11 +6131,12 @@ void main() {
   }
   function commitPair(s, f, res, lead) {            // install a start → finish pair the planners can drive, and report it
     plan.start = s.slice(); plan.finish = f.slice();
-    const ranked = installPair(s, f, res), best = bestPlanner(ranked), short = ranked.find(r => r.key === "short" && r.found);
+    const ranked = installTrip(s, f, res), best = bestPlanner(ranked), short = ranked.find(r => r.key === "short" && r.found);
     select(best.name, false);
     drawMapLayer(); saveState();
     if (ai.on) { say(`${lead}START ${fmtCell(s)} → FINISH ${fmtCell(f)}. ${aiLine().replace(/<\/?b>/g, "")}`, "good"); aiPanel(); return; }
     if (eyes.on) { say(`${lead}START ${fmtCell(s)} → FINISH ${fmtCell(f)}. Bruce drives it seeing the ground with his camera.`, "good"); eyesIdle(); return; }
+    if (lim.on) { say(`${lead}START ${fmtCell(s)} → FINISH ${fmtCell(f)}. ${limLine().replace(/<[^>]*>/g, "")}`, canGo(res) ? "good" : "bad"); return; }
     const pct = short ? Math.round((short.cost / best.cost - 1) * 100) : 0;
     say(`${lead}START ${fmtCell(s)} → FINISH ${fmtCell(f)}: quickest ${fmtTime(best.cost)} (${best.name}). `
       + (pct >= 1 ? `The shortest route (dashed) ignores the hills and takes ${pct}% longer.` : "The shortest route is just as quick here."), "good");
@@ -5757,7 +6148,7 @@ void main() {
     const s = kind === "start" ? cell : plan.start, f = kind === "finish" ? cell : plan.finish;
     if (s && f) {
       const res = planPair(s, f);
-      if (!res.some(r => r.found)) {                // can't happen on one connected map, but never install a dead pair
+      if (!canGo(res)) {                            // can't happen on one connected map, but never install a dead pair
         say(`No drivable route between ${fmtCell(s)} and ${fmtCell(f)}: steep slopes or water cut them apart. Move one of them.`, "bad");
         refreshPlanUI(); return false;
       }
@@ -5793,8 +6184,8 @@ void main() {
     if (!plan.start || !plan.finish) return;
     const s = plan.finish, f = plan.start, before = Math.min(...planners().map(r => r.cost));
     const res = planPair(s, f);
-    if (!res.some(r => r.found)) { say("No drivable route the other way round.", "bad"); return; }
-    commitPair(s, f, res, `Swapped (the other way took ${fmtTime(before)}). `);
+    if (!canGo(res)) { say("No drivable route the other way round.", "bad"); return; }
+    commitPair(s, f, res, Number.isFinite(before) ? `Swapped (the other way took ${fmtTime(before)}). ` : "Swapped. ");
     refreshPlanUI();
   };
 
@@ -5917,6 +6308,7 @@ void main() {
     let cost = 0, dist = 0;
     for (let k = 1; k < idx.length; k++) { cost += stepCost(idx[k - 1], idx[k]); dist += stepDist(idx[k - 1], idx[k]); }
     const best = Math.min(...routes.filter(r => r.found && !r.user).map(r => r.cost));
+    if (limGroundOn()) cost = limDrive(START, LIMITSJS.legsOfCells(draw.cells)).total;   // (a real driving time, like the rows')
     PB.pts.textContent = draw.clicks.length - 1;
     PB.dist.textContent = dist.toFixed(0);
     PB.time.textContent = fmtTime(cost);
@@ -5925,8 +6317,8 @@ void main() {
     if (draw.done) {
       const d = (cost - best) / best * 100;
       PB.hint.textContent = d < 0.05
-        ? `Route complete: ${fmtTime(cost)}. That ties the quickest planner, and no route can be faster.`
-        : `Route complete: ${fmtTime(cost)}, ${d.toFixed(1)}% slower than the quickest path A* found.`;
+        ? `Route complete: ${fmtTime(cost)}. ${limGroundOn() ? "No route on the board is quicker." : "That ties the quickest planner, and no route can be faster."}`
+        : limGroundOn() ? `Route complete: ${fmtTime(cost)} within his limits, ${d.toFixed(1)}% slower than the quickest route on the board.` : `Route complete: ${fmtTime(cost)}, ${d.toFixed(1)}% slower than the quickest path A* found.`;
     } else {
       PB.hint.textContent = `${tapWord} the map to add points from START to FINISH. Each point joins the last with a straight line. ${navHint}`;
     }
@@ -5939,7 +6331,8 @@ void main() {
     for (let k = 1; k < idx.length; k++) cost += stepCost(idx[k - 1], idx[k]);
     Object.assign(rt, { name: "Your route", color: FRIEND, found: true, cost, nodes: null, ms: null, peak: null,
       idx, cells: draw.cells.map(c => c.slice()), explored: [], stats: statsOf(idx) });
-    buildRouteVisual(rt, 0.55, densePts(draw.clicks, 0.55));
+    if (limGroundOn()) { limDriven(rt); limVisual(rt, 0.55); }
+    else buildRouteVisual(rt, 0.55, densePts(draw.clicks, 0.55));
     renderBoard(); refreshLayers(); drawMapLayer();
     if (silent) return;
     saveState();
@@ -6168,12 +6561,13 @@ void main() {
   // Flights are worked out in the background, a few per frame, only as the list or the added paths need them, so
   // switching to the air never stalls; added paths get their lines as their flights arrive.
   // (Without GPS they keep a wider berth, so they are other flights.)
-  const airPaths = { map: null, lost: false, flights: [], timer: 0, busy: false };
-  const airPathsFit = () => airPaths.map === MAP && airPaths.lost === !!nav.mode;
+  // (Within the motion limits too, and on the ground each path is then its drive within them: limPath.)
+  const airPaths = { map: null, lost: false, lim: false, flights: [], timer: 0, busy: false };
+  const airPathsFit = () => airPaths.map === MAP && airPaths.lost === !!nav.mode && airPaths.lim === lim.on;
   const airPathFlights = i => (airPathsFit() ? airPaths.flights[i] : null);
   function airPathsKick() {
     if (!air.on || !MAP || airPaths.busy) return;
-    if (!airPathsFit()) { clearTimeout(airPaths.timer); airPaths.timer = 0; airPaths.map = MAP; airPaths.lost = !!nav.mode; airPaths.flights = MAP.presets.map(() => null); }
+    if (!airPathsFit()) { clearTimeout(airPaths.timer); airPaths.timer = 0; airPaths.map = MAP; airPaths.lost = !!nav.mode; airPaths.lim = lim.on; airPaths.flights = MAP.presets.map(() => null); }
     if (!airPaths.timer && airPathsWanted().length) airPaths.timer = setTimeout(airPathsPump, 0);
   }
   function airPathsWanted() {                       // the added paths first, then the whole list while it's open
@@ -6192,6 +6586,8 @@ void main() {
     let k = 0, added = false;
     while (k < want.length && (k === 0 || performance.now() - t0 < 10)) {
       const i = want[k++], pr = MAP.presets[i];
+      if (lim.on && !limLook("air", pr.start, pr.goal) && limCan()) { limAsk("air", pr.start, pr.goal); continue; }   // (it is back here when it's planned)
+      if (lim.on) { const [stealth, direct] = limAir(pr.start, pr.goal); airPaths.flights[i] = { stealth, direct }; added = added || extraOn.has(i); continue; }
       airPaths.flights[i] = { stealth: airPlan(pr.start, pr.goal, true), direct: airPlan(pr.start, pr.goal, false) };
       added = added || extraOn.has(i);
     }
@@ -6214,6 +6610,10 @@ void main() {
         const f = airPathFlights(i);
         if (!f || !f.stealth.found) continue;
         pts = f.stealth.pts;
+      } else if (lim.on) {                          // his drive within the limits; not planned yet, it's drawn when it is
+        const f = limPath(i);
+        if (!f) continue;
+        pts = limPoints(f, 0.35).pts;
       } else for (let k = 0; k < p.path.length; k += 2) pts.push(new THREE.Vector3(toX(p.path[k + 1]), hAt(p.path[k], p.path[k + 1]) + 0.35, toZ(p.path[k])));
       // drawn before the raced routes (renderOrder 4 < 4.5 / 5) so those stay on top where lines cross
       const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: focus ? 1 : 0.62, depthWrite: false }); mat.color.convertSRGBToLinear();
@@ -6242,13 +6642,17 @@ void main() {
     $("paths-all").disabled = n === total; $("paths-none").disabled = !n && parked;
     pathsList.textContent = "";
     if (air.on) airPathsKick();
-    $("paths-note").textContent = air.on ? NOTE_PATHS_AIR : NOTE_PATHS_GROUND;
+    $("paths-note").textContent = lim.on ? (air.on ? NOTE_PATHS_LIM_AIR : NOTE_PATHS_LIM) : air.on ? NOTE_PATHS_AIR : NOTE_PATHS_GROUND;
     MAP.presets.forEach((p, i) => {
       const li = document.createElement("li"), active = i === driven, pct = Math.round((p.short_time / p.time - 1) * 100);
       const ends = `Start (${p.start.join(", ")}) → destination (${p.goal.join(", ")})`;
       let time;
       if (active) li.setAttribute("aria-current", "true");
-      if (!air.on) {
+      if (lim.on && !air.on) {
+        const f = limPath(i), old = limOld(i), none = limLook("drive", p.start, p.goal) === null || !limCan();
+        li.title = `${ends}. ` + (f ? `Planned within his limits: ${fmtTime(f.total)}. The old route, driven within them: ${fmtTime(old.total)}.` : none ? `No way within his limits. The old route: ${fmtTime(old.total)}.` : "Planning…");
+        time = f || none ? `${f ? fmtTime(f.total) : "no way"}<span class="paths-dist"> vs ${fmtTime(old.total)}</span>` : "…";
+      } else if (!air.on) {
         li.title = `${ends} · ${Math.round(p.distance_m)} m. `
           + `Quickest over the hills: ${fmtTime(p.time)}. The shortest route ignores the hills and takes ${fmtTime(p.short_time)} (+${pct}%).`;
         time = `${fmtTime(p.time)}<span class="paths-dist"> vs ${fmtTime(p.short_time)}</span>`;
@@ -6285,7 +6689,7 @@ void main() {
   function drivePreset(i, ride) {                   // send the rover along preset i (adding its line); ride = follow it with the drone
     const p = MAP.presets[i];
     extraOn.add(i);
-    const ranked = installPair(p.start, p.goal, planPair(p.start, p.goal));
+    const ranked = installTrip(p.start, p.goal, planPair(p.start, p.goal));
     playing = true; syncPlay();
     select(bestPlanner(ranked).name, false);
     drawMapLayer(); saveState(); renderPathsList();
@@ -6367,10 +6771,10 @@ void main() {
     let res = null;
     if (pair && validCell(pair[0]) && validCell(pair[1]) && !sameCell(pair[0], pair[1])) {
       res = planPair(pair[0], pair[1]);
-      if (!res.some(r => r.found)) res = null;
+      if (!canGo(res)) res = null;
     }
     if (res) {
-      const ranked = installPair(pair[0], pair[1], res);
+      const ranked = installTrip(pair[0], pair[1], res);
       if (Array.isArray(saved.clicks)) {
         for (const c of saved.clicks.slice(1)) if (!Array.isArray(c) || !tryAdd([c[0] | 0, c[1] | 0], true)) { resetDraw(); break; }
         if (draw.done) commitRoute(true);
@@ -6561,6 +6965,7 @@ void main() {
     if (ai.on) setAi(false, true);
     if (eyes.on) setEyes(false, true);
     setNav("");                                     // (its air stop flies with GPS)
+    limOff();
     const at = TOUR_MAPS.indexOf(fromMap);
     tour = { k: at >= 0 ? at : 0, t: 0, step: 0 };
     tourBtn.setAttribute("aria-pressed", "true"); tourBtn.textContent = "■ Stop tour";
@@ -6636,6 +7041,7 @@ void main() {
   function startReplay(keys) {
     if (parked || !START) return false;
     if (plan.mode) exitPlan();
+    if (lim.on) setLimits(false);
     if (keys) replay.keys = keys.slice();
     const sides = replay.keys.map(k => routes.find(r => r.key === k && r.explored && r.explored.length));
     if (sides.some(s => !s)) return false;
@@ -8345,6 +8751,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       if (air.on) setAir(false, true);
       if (ai.on) setAi(false, true);
       if (eyes.on) setEyes(false, true);
+      limOff();
       parkRover();
       ops.on = true; document.body.classList.add("ops-on"); OE.root.hidden = false;
       opsMapBtns.forEach((b, k) => b.setAttribute("aria-pressed", String(k === mapIdx)));
@@ -8395,6 +8802,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
       if (w === "cinematic") out.cinematic = true;
       if (w === "radar") out.radar = true;
       if (w === "nogps") out.nogps = true;
+      if (w === "limits") out.limits = true;
       if (w === "inertial" || w === "laser" || w === "lost") out.nav = w;
       const fm = /^f(\d{1,4})$/.exec(w);
       if (fm && +fm[1] > 0) out.flight = +fm[1] - 1;
@@ -8430,6 +8838,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     }
     else if (replay.on) parts.push("search");
     else if (sensing()) parts.push("sensor");
+    if (lim.on && !ops.on) parts.push("limits");
     if (!plan.mode && !ops.on) {
       if (VIEW_WORD[mode]) parts.push(VIEW_WORD[mode]);
       else if (air.on) parts.push("overview");       // (in the air, a link without a camera's word opens behind the drone)
@@ -8695,16 +9104,18 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     const finishing = driving && !current.growing && (flown ? air.clock >= total : simT >= total);
     if (playing && driving) {
       if (flown) {
-        if (!navWaiting()) air.clock += dt * playback;   // (without GPS the flight is worked out first, on the pad)
+        if (!navWaiting() && !limWaiting()) air.clock += dt * playback;   // (without GPS the flight is worked out first, on the pad; within the limits it is planned first)
         simT = clamp(air.clock, 0, flown.until === undefined ? total : flown.until);
         if (air.clock >= total + flown.post && (finishT += dt) > 1.5) restartLap(true);   // landed: a moment, then again
-      } else if (!finishing) simT = Math.min(total, simT + dt * playback);
+      } else if (limWaiting()) { /* his route is still being planned */ }
+      else if (!finishing) simT = Math.min(total, simT + dt * playback);
       else if ((finishT += dt) > (current.key === DSTAR.key || current.drive ? 7 : 3.2)) restartLap(true);   // time to read how the drive went
     }
-    const [s, mps] = sAtTime(current, simT);
-    const v = playing && driving && simT < total ? mps * playback : 0;
+    let [s, mps] = sAtTime(current, simT);
     const u = clamp(s / current.len, 0, 1);         // (a drone that woke up lost flies a while before its route begins)
     current.curve.getPointAt(u, P); current.curve.getTangentAt(u, T);
+    if (current.lim) mps = limPose(current.lim, simT, P, T);   // (from the plan itself, not from the line drawn of it)
+    const v = playing && driving && !limWaiting() && simT < total ? mps * playback : 0;
     fwd.set(T.x, 0, T.z); if (fwd.lengthSq() < 1e-8) fwd.set(0, 0, 1); fwd.normalize();
     rightH.set(fwd.z, 0, -fwd.x);
     let gy = groundH(P.x, P.z);
@@ -8741,6 +9152,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     if (world.tufts && world.tufts.visible)          // grass tiles wholly beyond the tufts' 34 m reach are skipped
       for (const m of world.tufts.children) m.visible = m.geometry.boundingSphere.distanceToPoint(camera.position) < 34;
     navTick(dt);
+    limTick();
     drapeRing(P.x, P.z, 1 + 0.03 * Math.sin(t * 3));
     ringMat.opacity = 0.7 + 0.25 * Math.sin(t * 3);
     if (current.tube) {                             // the route ahead of the rover (the planner shows all of it);
@@ -8829,11 +9241,11 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
     if ((hudT += dt) > 0.1) {
       hudT = 0;
       const fl = nav.mode === "lost" ? navFlown() : null;
-      const spd = playing && driving && simT < total ? (fl ? Math.hypot(air.dyn.v[0], air.dyn.v[2]) : mps) : 0;
+      const spd = playing && driving && !limWaiting() && simT < total ? (fl ? Math.hypot(air.dyn.v[0], air.dyn.v[2]) : mps) : 0;
       if (ops.on) { /* the console labels its own vehicles */ }
       else if (air.on) air.drone.tag.set(current.park ? "LANDED" : `${(P.y - gy).toFixed(1)} m AGL · ${spd.toFixed(1)} m/s · ${((air.power || 0) / 1000).toFixed(1)} kW`);
       else roverTag.set(current.park ? "PARKED" : `${spd.toFixed(1)} m/s`);
-      G.time.textContent = driving ? `${fmtTime(simT)} / ${current.growing ? "…" : fmtTime(total)}` : "—";
+      G.time.textContent = driving ? `${fmtTime(simT)} / ${current.growing || limWaiting() ? "…" : fmtTime(total)}` : "—";
       G.dist.textContent = (fl ? fl.flown(simT) : s).toFixed(0);
       if (air.on) {                                 // height above the ground, climb, and whether a tower sees it
         G.elev.textContent = (current.park ? 0 : P.y - gy).toFixed(1);
@@ -8879,7 +9291,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
   // changes, the planner bar opens. The picture glides to the new framing (easeView).
   if (window.ResizeObserver) {
     const refit = new ResizeObserver(() => { if (MAP && mode === "course") viewFit = computeOverviewFit(); });
-    for (const id of ["title-board", "board", "drone", "paths", "tele", "planbar", "tour-cap", "sense", "ai", "nav", "eyes", "ops-top", "ops-left", "ops-right", "ops-bottom"]) refit.observe($(id));
+    for (const id of ["title-board", "board", "drone", "paths", "tele", "planbar", "tour-cap", "sense", "ai", "nav", "lim", "eyes", "ops-top", "ops-left", "ops-right", "ops-bottom"]) refit.observe($(id));
   }
   if (matchMedia("(max-width: 760px)").matches) $("board").open = false;
   resize();
@@ -8890,6 +9302,7 @@ ${ops.vehs.map(v => `<li><b>${v.id}</b>: ${v.dist.toFixed(0)} m travelled, ${see
   windText();
   if (link.tour) startTour(link.map !== undefined ? SCENE.maps[link.map].key : null);   // the tour opens the first map itself
   else {
+    if (link.limits && !(link.ai || link.camera || link.search || link.sensor || link.ops || link.bench || (link.air && link.nogps))) { lim.on = true; limUI(); }
     loadMap(link.map !== undefined ? link.map : 0, link.path === undefined && !link.view);
     if (link.path >= 0 && link.path < MAP.presets.length) drivePreset(link.path, !!link.view && MODES[link.view].follow);
     if (link.sensor && !parked) { const rt = routes.find(r => r.key === DSTAR.key && r.found); if (rt) select(rt.name, false); }

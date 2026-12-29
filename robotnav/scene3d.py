@@ -27,6 +27,8 @@ EYES_JS = Path(__file__).with_name("eyes.js")                # the camera mode's
 TRACKER_JS = Path(__file__).with_name("tracker.js")          # the towers' tracker (the console)
 RADAR_JS = Path(__file__).with_name("radar.js")              # the towers as radars: the worker, the look queue
 NAV_JS = Path(__file__).with_name("nav.js")                  # flying without GPS: the flights, played back
+LIMITS_JS = Path(__file__).with_name("limits.js")            # motion limits: the routes, rebuilt from their moves
+LIMITS_ROUTES = Path(__file__).with_name("assets") / "limits.routes.json"   # the preset paths' (robotnav/limits_page.py)
 DYNAMICS_JS = Path(__file__).with_name("dynamics.js")        # how Bruce and the drones move (display only)
 TIPLIGHTS_JS = Path(__file__).with_name("tiplights.js")      # the drones' rotor tip lights (display only)
 CORE_WASM = Path(__file__).with_name("assets") / "robotnav_core.wasm"
@@ -64,6 +66,13 @@ def radar_js() -> str:
 def nav_js() -> str:
     """robotnav/nav.js, to ride in the page as a script of its own (it defines NAVJS; with radar.js its text starts the worker)."""
     text = NAV_JS.read_text()
+    assert "</script" not in text.lower()
+    return text
+
+
+def limits_js() -> str:
+    """robotnav/limits.js, to ride in the page as a script of its own (it defines LIMITSJS; with radar.js its text starts the worker)."""
+    text = LIMITS_JS.read_text()
     assert "</script" not in text.lower()
     return text
 
@@ -307,11 +316,12 @@ def write_viewer(maps: list[Terrain], out: str | Path, scenes: list[dict] | None
     link shows the title, a description and social.png from that address.
     """
     scene = dict(cost=dict(uphill=maps[0].uphill_penalty, cell=maps[0].cell_size, short_tie=SHORTEST_TIE), air=AIR, sense=SENSE, track=page_settings(),
-                 radar=radar_page_settings(), nav={k: NAV[k] for k in ("margin", "pad", "hold")}, ai=ai_scene(), vision=vision_scene(maps), maps=scenes if scenes is not None else [map_scene(t) for t in maps])
+                 radar=radar_page_settings(), nav={k: NAV[k] for k in ("margin", "pad", "hold")}, limits=json.loads(LIMITS_ROUTES.read_text()), ai=ai_scene(), vision=vision_scene(maps), maps=scenes if scenes is not None else [map_scene(t) for t in maps])
     body = (TEMPLATE.read_text().replace("/*__SCENE__*/null", json.dumps(scene, separators=(",", ":")))
             .replace("<!--__BACKDROP__-->", backdrop_svg()).replace("__LOGO_URI__", logo_uri())
             .replace("__CORE_WASM__", core_wasm()).replace("/*__EYES__*/", eyes_js())
             .replace("/*__TRACKER__*/", tracker_js()).replace("/*__RADAR__*/", radar_js()).replace("/*__NAV__*/", nav_js())
+            .replace("/*__LIMITS__*/", limits_js())
             .replace("/*__DYNAMICS__*/", dynamics_js()).replace("/*__TIPLIGHTS__*/", tiplights_js()))
     head = ["<!doctype html>", '<html lang="en">', '<meta charset="utf-8">',
             f'<meta name="description" content="{escape(DESCRIPTION)}">']

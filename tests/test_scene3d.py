@@ -365,3 +365,13 @@ def test_viewer_has_the_camera_mode(tmp_path):
     assert "width: lens, band: bandOpen };" in page            # value rule (its link word), the band it looks for
     assert 'id="ey-guess"' in page and 'w === "guess"' in page and 'w === "noguess"' in page   # stage 4g: the guess
     assert "function eyesGuess(" in page and "} else if (bt.a > 0.06) {" in page              # (and its tint)
+
+
+def test_viewer_has_the_motion_limits(tmp_path):
+    import json
+    from robotnav.scene3d import LIMITS_ROUTES
+    page = _page(tmp_path)
+    assert '<button class="chip" id="t-lim" aria-pressed="false"' in page          # the switch, off at first
+    assert "const lim = { on: false," in page and "/*__LIMITS__*/" not in page
+    assert "const LIMITSJS = (() => {" in page                                     # limits.js went in, and the routes it rebuilds
+    assert '"moves":"' + json.loads(LIMITS_ROUTES.read_text())["moves"][:60] in page
