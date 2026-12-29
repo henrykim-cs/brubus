@@ -7,6 +7,14 @@
 const fs = require("fs"), path = require("path");
 const D = require(path.join(__dirname, "..", "robotnav", "dynamics.js"));
 const STEP = D.STEP, DEG = 180 / Math.PI;
+// flights planned within the limits are flown from their moves, as the page flies them (robotnav/limits.js)
+const LIM = require(path.join(__dirname, "..", "robotnav", "limits.js"));
+let table = null;
+const movesTable = () => { if (!table) { const d = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "robotnav", "assets", "limits.routes.json"), "utf8")); table = LIM.table(d.moves, d.limits); } return table; };
+function routeOfMoves(fl, air) {                    // fl: { moves, start }; air: { alt, dz, rows, cols }
+  const f = LIM.flight(movesTable(), fl.moves, fl.start, air), at = t => { const o = [0, 0, 0, 0, 0]; f.sample(t, o); return o; };
+  return { total: f.total, sample: f.sample, ends: [at(0), at(f.total)] };
+}
 
 // ---------------------------------------------------------------- the page's ground and route curves, ported
 function groundOf(m) {                              // groundH: linear on the same triangles the terrain mesh draws
@@ -265,9 +273,13 @@ const KINDS = {
   drone_routes(c) {                                 // every air route on a map, in every weather: limits and tracking
     const g = groundOf(c.map), floor = g.h, out = [];
     for (const fl of c.flights) {
-      const route = routeOf(fl.pts, fl.stepT), T = [0, 0, 0], o = [0, 0, 0, 0, 0, 0];
-      route.curve.tangentAt(0, T); const yaw0 = Math.atan2(T[0], T[2]); route.curve.tangentAt(1, T); const yaw1 = Math.atan2(T[0], T[2]);
-      const p0 = fl.pts[0], p1 = fl.pts[fl.pts.length - 1];
+      const route = fl.moves ? routeOfMoves(fl, c.air) : routeOf(fl.pts, fl.stepT), T = [0, 0, 0], o = [0, 0, 0, 0, 0, 0];
+      let yaw0, yaw1, p0, p1;
+      if (fl.moves) { [p0, p1] = route.ends; yaw0 = p0[3]; yaw1 = p1[3]; }
+      else {
+        route.curve.tangentAt(0, T); yaw0 = Math.atan2(T[0], T[2]); route.curve.tangentAt(1, T); yaw1 = Math.atan2(T[0], T[2]);
+        p0 = fl.pts[0]; p1 = fl.pts[fl.pts.length - 1];
+      }
       const F = D.flight((t, q) => route.sample(t, q), route.total,
         { x: p0[0], z: p0[2], g: floor(p0[0], p0[2]), alt: p0[1], yaw: yaw0 }, { x: p1[0], z: p1[2], g: floor(p1[0], p1[2]), alt: p1[1], yaw: yaw1 });
       for (const wx of c.weathers) {

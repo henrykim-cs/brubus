@@ -240,8 +240,7 @@ def test_the_physics_flies_a_dozen_plans_and_touches_nothing():
         t, _, trips, _ = course(theme)
         c = Course.__new__(Course)
         c.t, c.air, c.top = t, cpp_air(theme), A.ground_top(t)
-        tracks = [L.track(c.air, preset_flight(theme, k, s)) for k in (9, 18) for s in (True, False)]
-        runs += c.physics([c.as_flown(q.pos, q.time) for q in tracks], ("calm", "storm"))
+        runs += c.physics([c.as_moves(preset_flight(theme, k, s)) for k in (9, 18) for s in (True, False)], ("calm", "storm"))
     assert len(runs) == 12
     for w, most in ((0, 0.1), (1, 0.3)):
         assert np.mean([r[w]["rms"] for r in runs]) < most

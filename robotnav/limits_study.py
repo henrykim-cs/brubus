@@ -87,6 +87,10 @@ class Course:
         at = np.minimum(np.arange(len(pos)) * dt, total)
         return dict(pts=self.points(pos), stepT=[0.0] + np.diff(at).tolist())
 
+    def as_moves(self, fl):
+        """A planned flight as the page flies it: from its moves (robotnav/limits.js), not from points along the way."""
+        return dict(moves=[int(i) for i in fl.moves], start=int(fl.start))
+
     def as_claimed(self, voxels):
         R, C = self.t.rows, self.t.cols
         at = [(v // (R * C), v % (R * C) // C, v % C) for v in voxels]
@@ -98,6 +102,7 @@ class Course:
         wl = water_levels(self.t)
         floor = np.where(np.isnan(wl), self.t.height, np.fmax(self.t.height, wl))
         case = dict(kind="drone_routes", weathers=weathers, top=self.top.ravel().tolist(),
+                    air=dict(alt=[float(v) for v in self.air.alt], dz=AIR["dz"], rows=self.t.rows, cols=self.t.cols),
                     map=dict(rows=self.t.rows, cols=self.t.cols, heights=floor.ravel().tolist(), surf=[0] * self.t.height.size, names=["Grass"]))
         out = in_parallel(case, "flights", [dict(f, name=str(i)) for i, f in enumerate(flights)])
         return [out[i:i + len(weathers)] for i in range(0, len(out), len(weathers))]
@@ -379,6 +384,22 @@ def evaluate(maps, settings: dict, progress=print) -> dict:
     return {c.theme: dict(drones=drones(c, settings, progress), bruce=bruce(c, progress)) for c in courses(maps)}
 
 
+def page(settings: dict, progress=print) -> dict:
+    """The demo maps' trips (the validation maps') flown once more, the way the page flies them. Nothing is chosen here."""
+    mv, out, maps = L.make_moves(keep_turn=settings["keep_turn"], keep=settings["keep"]), {}, {}
+    everything = []
+    for c in courses(VALIDATION_MAPS):
+        new = c.plan(mv, settings["berth"])
+        runs = c.physics([c.as_moves(f) for k in KINDS for f in new[k] if f.found])
+        maps[c.theme], everything = touches(runs), everything + runs
+    out = dict(flights=len(everything) * len(WEATHERS), maps=maps, all=touches(everything),
+               climbs_over_2m={w: sum(r[i]["above"] > 2 for r in everything) for i, w in enumerate(WEATHERS)})
+    for w, q in out["all"].items():
+        progress(f"  {w}: {q['flights']} flights, body touches {q['body']}, wing tips {q['tip']}, landed {q['landed']}, RMS {q['rms']:.3f} m, above {q['above']:.2f}, "
+                 f"below {q['below']:.2f}, across {q['across']:.2f}, asks {q['demand']:.2f} m/s2; more than 2 m above on {out['climbs_over_2m'][w]}")
+    return out
+
+
 def committed() -> bool:
     """Is the card, with its settings, in the repository as it stands on disk?"""
     git = lambda *q: subprocess.run(["git", *q], cwd=ROOT, capture_output=True, text=True)
@@ -401,6 +422,8 @@ def run(parts=("choose", "validation", "sensitivity"), progress=print) -> dict:
             card["settings"] = card["choice"].pop("settings")
         elif part == "sensitivity":
             card[part] = sensitivity(card["settings"], progress)
+        elif part == "page":
+            card[part] = page(card["settings"], progress)
         elif part == "test":
             if "test" in card:
                 raise SystemExit("The test maps have been run: they are run once.")
