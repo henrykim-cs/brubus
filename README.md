@@ -112,6 +112,7 @@ For readers who know the usual names, here is what BRUBUS does under them, and w
 | **Multi-target tracking** | The four watchtowers report noisy range-and-bearing detections with no names on them, plus false alarms. A tracker turns them into tracks: a Kalman filter per track, gating, global nearest neighbour assignment (the Hungarian method) and a likelihood-ratio score to confirm a track. Its settings were chosen on validation missions and it was scored once on 90 held-out ones with GOSPA: at the console's false-alarm rate it scores 3.3 m against 6.6 m for the first tracker's rules, with 0.2 false tracks a minute against 7 ([more](#tracks-without-names)). |
 | **Radar signal processing** | Behind the console's Radar switch, each tower is a simulated 24 GHz FMCW radar: echoes sample by sample, range and Doppler FFTs, a zero-speed canceller for the ground and trees, beams across the receivers, cell-averaging CFAR and peak grouping, rain as volume clutter in a storm. Validated by Monte Carlo (0.105 false alarms a look against 0.1 designed, detection within 0.05 of the formula at every range, a 3.1 dB CFAR loss that the exact theory predicts), and run in the page through WebAssembly, the same to the last bit as the Python and the C++ ([more](#towers-as-radars)). |
 | **GPS-denied navigation** | With no GPS, the drone finds itself by terrain navigation: a laser's heights of the ground matched against its map by a marginalized particle filter, with an inertial unit and a camera that measures its speed over the ground. On three test maps held out from all tuning, 97 to 99% of 1,200 flights a map come down, a median 0.22 to 0.31 m from the pad; on the inertial unit alone 56 to 71% do, 6 to 8 m from it. It says how sure it is, raises an alarm when the ground disagrees, and can start out lost ([more](#flying-without-gps)). |
+| **Kinodynamic planning** | Behind the Motion limits switch, routes are planned within what the vehicles can do: a state lattice (cell, height, speed, heading) searched with A\* over 1,682 smooth moves for the drones, and headings, rounded corners and time-optimal speeds for the tracked rover. On three test maps held out from all tuning it beats today's planner with the same wing room on 715 of 720 flights, by a median 21 to 29%, and 2,880 simulated flights in four weathers touch nothing ([more](#motion-limits-routes-the-vehicles-can-really-drive-and-fly)). |
 | **Vehicle dynamics and flight control** | A motion layer under the planners: Bruce's suspension (ten road wheels on springs and dampers, one-sided contact, bump stops, load transfer) and his tracks' speeds and slip on each kind of ground; each drone a tiltrotor (two rotors on tilting nacelles, wing lift, drag, rotor lag, ground effect) flown by an autopilot with a disturbance observer that is never told the wind, through Dryden turbulence. It is tested against the physics: sag, slopes, hover, steady wind, the turbulence's statistics, every preset route and air route ([more](#how-bruce-and-the-drones-move)). |
 | **Operator interface** | The console: task a ground vehicle and three drones, compare three plans by time and by the risk of being detected, approve one, and follow it on a timeline, an event log and an after-action report ([more](#the-operator-console)). |
 
@@ -162,6 +163,10 @@ chosen errors.
   [`#grassland/p15/air`](https://henrykim-cs.github.io/brubus/#grassland/p15/air) the air route,
   [`#desert/p19/drone`](https://henrykim-cs.github.io/brubus/#desert/p19/drone) the desert's path P19 past
   both oases with the drone camera, and `#tour/island` starts the tour on the island.
+- **Motion limits**: [`#island/p20/air/limits`](https://henrykim-cs.github.io/brubus/#island/p20/air/limits) flies a stealth
+  route the drone can really fly, with its pull on a dial: 34.8 s, where today's route takes 50.9 s flown for real. On the
+  ground, [`#desert/p11/limits`](https://henrykim-cs.github.io/brubus/#desert/p11/limits) takes Bruce round the slip faces
+  in 1:54 instead of 2:39. See [Motion limits](#motion-limits-routes-the-vehicles-can-really-drive-and-fly).
 - **Flying without GPS**: [`#island/p20/air/nogps`](https://henrykim-cs.github.io/brubus/#island/p20/air/nogps) flies the
   drone round the island and over the sea with no GPS: in violet, where it thinks it is and how sure it is. Compare
   [`#island/p20/air/nogps/inertial`](https://henrykim-cs.github.io/brubus/#island/p20/air/nogps/inertial), on its inertial
@@ -283,7 +288,11 @@ Run these from the same terminal, with the virtual environment active.
 | `python main.py nav show` | [Flying without GPS](#flying-without-gps): forty flights of one route on the inertial unit alone and with every sensor (`docs/nav-tracks.png`; `--map`, `--preset`, `--flights`) |
 | `python main.py nav study` | The whole study: settings chosen on the validation maps, then the test maps, and waking up lost; writes its card and `docs/nav-study.png` (needs the C++ core; `--part lost` runs one part, about 3 minutes on 11 cores) |
 | `python main.py nav bench` | How long a flight without GPS takes to work out in Python, C++ and WebAssembly |
-| `python -m pytest -q` | Run the 507 tests (71 of them need the C++ core; skipped until it's built) |
+| `python main.py limits show` | [Motion limits](#motion-limits-routes-the-vehicles-can-really-drive-and-fly): one flight as planned today and with the limits, and the sideways pull each asks for (`docs/limits-routes.png`; `--map`, `--preset`) |
+| `python main.py limits study` | The study: the berth and the moves chosen on the viewer's maps, and what each limit is worth; writes its card (needs the C++ core and Node; `--part page` flies the viewer's trips as the page does, about a minute on 11 cores; the test maps are run once and not again) |
+| `python main.py limits bench` | How long planning within the limits takes in Python, C++ and WebAssembly, and that they agree (about two minutes) |
+| `python main.py limits routes` | The preset paths' routes the page carries, planned again (under a minute with the C++ core); `limits moves` writes the C++ core's table of moves |
+| `python -m pytest -q` | Run the 571 tests (80 of them need the C++ core; skipped until it's built) |
 | `python main.py demo`, `python main.py benchmark` | The original 2D grid version |
 
 `python main.py course` writes the viewer twice: `output/course_3d.html` to open yourself, and
@@ -435,6 +444,138 @@ ground, the climb rate, and **Seen** (red) or **Hidden** (green).
 `robotnav/airspace.py` is the reference (`python main.py fly`), and the browser runs a line-for-line
 port: the same free cells, the same cells seen by each tower, and the same flights, checked in a
 headless browser on every map.
+
+## Motion limits: routes the vehicles can really drive and fly
+
+The planners so far treat a vehicle as a point. The drone changes direction at 5 m/s in no time, and Bruce takes a corner
+at full speed and pays nothing for a side slope he would roll over on. Press **Motion limits** on the stage board and
+every route is planned, or driven, within what the vehicles can do, so the times on the board are real ones
+(`robotnav/limits.py`). It is off at first, and with it off nothing changes.
+
+![The island's path 20 from above and the sideways pull each plan asks for: today's route zigzags round the coast and asks for up to 27.9 m/s²; the one planned with the limits is a smooth curve and stays under the 4 m/s² limit](docs/limits-routes.png)
+
+On paper today's stealth route on the island's path P20 takes 35.4 s, 2.2 s of it in a tower's sight. It asks for up to
+28 m/s² sideways; flown at the speeds the drone can really hold, it takes 50.9 s, 3.2 s of it in sight. Planned with the
+limits, the flight takes 34.8 s, and is in sight for 4.7 s.
+
+| Limit | Value | Why |
+|---|---|---|
+| Drone: speed | 5 m/s | today's planner's |
+| Drone: pull across the ground | 4 m/s², turning, pulling away and braking together | a 22° bank: it leaves the autopilot, which has 35°, room for the wind |
+| Drone: climb | 3 m/s, reached at 3 m/s² | gentle for a machine that can lift twice its weight |
+| Drone: room | 2.5 m clear all round, and 2 m above what is below | the smallest tried with which nothing touched in any weather (below) |
+| Bruce: speed | 1 m/s on firm level ground, slower on soft ground and uphill | the [time model](#cost-model-drive-time)'s |
+| Bruce: pulling away and braking | 1 m/s² | full speed in half a metre |
+| Bruce: turning | 45° a second | in a bend his outer track must keep to its speed too, so he slows down |
+| Bruce: side slope | full speed up to 60%, down to a quarter of it at 100%, and no further | he tips at about 53° (133%); only the first and last leg may be steeper, as he can't choose where he starts and ends |
+
+![The drone banks left round the island's coast; the board gives both times and the seconds in sight, and the Motion limits panel shows its pull as a dot inside the 4 m/s² circle, with bars for speed, climb and bank](docs/limits-air.png)
+
+**How it works: the drone.** The search runs over a *state lattice*: not cells alone, but cells with a flight level, a
+speed (hovering, 2.5 or 5 m/s) and one of 16 headings. 1,682 short moves join these states. Each is a cubic in time that
+starts and ends at exactly the position and velocity of its two states, so any chain of them is a smooth flight, and one
+that breaks a limit is never in the table. A\* finds the best chain, from a hover over the start to a hover over the
+finish: the quickest for the direct route, and for the stealth route time plus 10 s for every second in sight, as today.
+Its estimate never overestimates, so the chain is the best there is among these moves; on 120 test flights a search
+without the estimate found the same cost every time. If there is no way through with 2.5 m of room it tries 2, 1 and 0,
+and the board says so; none of the 720 test flights needed it.
+
+**Bruce.** He searches over cells with the heading he came in on, going to a neighbouring cell or a knight's move away.
+A corner is rounded, or he stops and turns on the spot, whichever is quicker. The quickest speeds along the finished path
+are then worked out exactly, with one pass forward (how fast he can have got) and one back (how soon he must brake).
+
+The lattice follows Pivtoraiko, Knepper and Kelly, "Differentially constrained mobile robot motion planning in state
+lattices" (Journal of Field Robotics, 2009); the two passes are the idea of Bobrow, Dubowsky and Gibson, "Time-optimal
+control of robotic manipulators along specified paths" (International Journal of Robotics Research, 1985).
+
+![Motion limits on the ground, the desert's path 11: planned with his limits Bruce goes round the slip faces in 1:54; the old quickest route would take him 2:39 and crosses six legs over a 100% side slope](docs/limits-ground.png)
+
+### What it is worth
+
+The berth and the number of moves were chosen on the viewer's three maps by rules fixed beforehand, and the card with
+them was committed before the test maps were run, once. Those are three other maps, with 120 trips each: 20 preset paths
+and 100 random ones. Every row flies the same trips. "On paper" is what today's planner claims, "flown" is its route at
+the speeds the limits allow, and "same room" is today's planner made to keep 2.5 m clear too, then flown so. That row is
+the fair comparison, because the plain one saves time by passing closer than a wing's length: 611 of its 720 flights brush
+something with a wing tip even in calm air.
+
+**Stealth**: mean flight seconds, seconds in sight, and what the planner minimises (seconds + 10 × seconds in sight).
+
+| Test map | On paper | Flown | Same room, flown | **Planned with the limits** | Better than same room |
+|---|---|---|---|---|---|
+| Grassland | 21.9 s, 2.3 s, 45.0 | 34.3 s, 5.9 s, 93.3 | 33.7 s, 8.3 s, 116.5 | **25.5 s, 6.5 s, 90.7** | 119 of 120, median 21% |
+| Desert | 25.2 s, 1.3 s, 38.5 | 35.4 s, 3.0 s, 65.0 | 35.2 s, 3.8 s, 73.5 | **25.8 s, 2.9 s, 55.3** | 120 of 120, median 24% |
+| Island | 20.0 s, 2.6 s, 46.2 | 31.5 s, 6.0 s, 91.2 | 34.4 s, 9.6 s, 130.7 | **27.1 s, 7.1 s, 97.7** | 118 of 120, median 27% |
+
+**Time alone flatters the new stealth routes.** They are quicker than today's flown on every map, but on the grassland and
+the island they are in sight longer. By the planner's own measure they beat today's flown route in the desert (by 9.8,
+95% interval 7.7 to 11.9), can't be told from it on the grassland (2.7 better, −0.4 to 5.5) and lose to it on the island
+(6.5 worse, 3.5 to 9.7). That is the price of wing room: a drone that keeps 2.5 m clear can't tuck in behind a tree or
+a ridge as today's planner does.
+
+**Direct**: mean flight seconds, with the seconds in sight, which this route ignores.
+
+| Test map | On paper | Flown | Same room, flown | **Planned with the limits** | Better than same room |
+|---|---|---|---|---|---|
+| Grassland | 15.5 s (9.4) | 21.9 s (13.0) | 23.6 s (15.9) | **18.1 s (12.2)** | 120 of 120, median 23% |
+| Desert | 15.3 s (10.9) | 21.0 s (14.6) | 22.0 s (15.7) | **15.8 s (11.4)** | 120 of 120, median 29% |
+| Island | 13.4 s (9.8) | 18.8 s (13.8) | 21.0 s (18.1) | **15.8 s (13.0)** | 118 of 120, median 25% |
+
+**Bruce**: mean drive seconds. One island trip has no way in either row, with his limits or without, and is left out of
+both.
+
+| Test map | On paper | Driven within his limits | **Planned with them** | Quicker | Time past his tipping point |
+|---|---|---|---|---|---|
+| Grassland | 116.1 s | 136.4 s | **120.8 s** | 120 of 120, median 10% | 23 s → 5 s |
+| Desert | 104.8 s | 118.3 s | **107.0 s** | 120 of 120, median 7% | 243 s → 18 s |
+| Island | 101.5 s | 118.2 s | **106.7 s** | 117 of 119, median 7% | 137 s → 19 s |
+
+The last column adds up all the trips of a map: the time the motion layer has to hold him upright
+([What it found](#bruce-road-wheels-springs-and-tracks)), today's routes against the new ones, both driven within his
+limits. At the speeds they claim on paper, which hurry him across, today's routes need it for 14, 47 and 30 s. On 72 of the 359 trips today's route crosses a side slope over
+100%, which his own planner may not. That is why he loses two island trips, by 9 and 14 s: today's routes there cross
+side slopes of 114 to 128%. On the viewer's island path P20 it is the same, by 0.6 s: legs 74 to 77 of 77 cross 101, 124,
+144 and 157%, and only the last of them is one he may take.
+
+![Every trip on the test maps, planned within the limits against today's: the drones' stealth routes, their direct routes, and Bruce](docs/limits-study.png)
+
+**In the wind.** The plans were flown by the [motion layer](#how-bruce-and-the-drones-move)'s tiltrotor in all four
+weathers, 2,880 flights on the test maps: none touched anything, body or wing tip, and all landed. Today's plans as they
+stand touch with the body on 310 of 720 flights in calm air.
+
+| New plans, test maps | Calm | Breeze | Windy | Storm |
+|---|---|---|---|---|
+| RMS distance from the plan | 0.04 m | 0.05 m | 0.07 m | 0.14 m |
+| Furthest above it | 0.11 m | 0.15 m | 0.66 m | 8.0 m |
+| Furthest below it | 0.08 m | 0.12 m | 0.25 m | 0.31 m |
+| Furthest across it | 0.11 m | 0.12 m | 0.38 m | 2.3 m |
+
+The storm's drift is upwards: at the 35° limit of its tilt, the thrust the drone needs against the headwind also lifts
+it. So 2.5 m of room is enough in a storm because what it must miss is below and beside it, not above. The page flies the
+moves themselves; flown that way, the viewer's 720 flights in the same four weathers touched nothing either and asked for
+3.9 m/s² at most.
+
+With the drone's pull limit anywhere from 3 to 6 m/s² the new routes still beat today's planner with the same room
+(viewer's maps, mean score on each), and nothing touches. Half the headings cost at most 1.7%, and one speed instead of
+two at most 3.7%.
+
+**On the page.** A note in a row says how many legs cross more than 100%, that there is no way within the limits, or that
+a flight has less room than it should. The preset paths' routes ship with the page as strings of moves. Any other trip is
+planned by the C++ core's WebAssembly build in a Web Worker; over the preset paths that build takes a median 0.34 s and at
+most 1.3 s for both flights (under Node, on an M3 Pro), and 0.02 s at most for a drive. Until the plan is there, today's
+route stays on screen, dimmed. In Python the same two flights on the island's path P20 take 34.5 s, and in C++ 0.54 s, with the same
+moves.
+
+**What's checked** (`tests/test_limits.py`, 40 tests; `tests/test_limits_page.py`, 23; and the `limits` ctest cases).
+Every move keeps every limit at each millisecond; whole flights and drives do too; the estimates against searches without
+them; Python, C++ and WebAssembly the same to the last bit on all 120 preset flights and 60 drives; the shipped routes are
+the ones the planner finds; the page has each vehicle where the plan has it at 30 and 144 fps and after going back; and,
+in a browser, that changing the map, path or mode in mid-trip or while a trip is being planned leaves nothing of the old
+route. The browser tests need Playwright and are skipped without it.
+
+**What it doesn't claim.** The limits are ones I chose for plausible vehicles, not measured on real ones. A route is the
+best among the planner's moves, not the best there could be. The plans are made for still air: the autopilot deals with
+the wind, the planner doesn't know of it. The operator console and the flights without GPS still use today's routes.
 
 ## Flying without GPS
 
@@ -2013,8 +2154,9 @@ spray of sand; the dust drifts with the wind. On rocky ground the chase camera p
 ground's side slope under Bruce passes 45° for 0.7% (grassland) to 2.7% (desert) of the driving time, up to 61° on a
 dune's slip face; with his tall, narrow build he would tip at about 53°. The plan says he made it, so past 12° of lean
 against the ground under him a righting moment holds him upright. It acts for 0.2% of the driving time on the
-grassland, 2.1% in the desert and 0.5% on the island, and the tests report it. A side-slope limit in the planners is
-in [Ideas for next steps](#ideas-for-next-steps).
+grassland, 2.1% in the desert and 0.5% on the island, and the tests report it. With
+[Motion limits](#motion-limits-routes-the-vehicles-can-really-drive-and-fly) on, his routes keep to a side-slope limit,
+and over the desert test map's 120 trips that time falls from 47 s (243 s at the speeds his limits allow) to 18 s.
 
 ### The drones: tiltrotors with an autopilot
 
@@ -2100,7 +2242,9 @@ How closely a drone follows the plan, from 2 s into each route (the plan starts 
 
 Most of that is the plan, not the wind: the air routes are voxel paths that turn sharp corners and step 3 m between
 flight levels at 5 m/s, which asks for up to 29 m/s² sideways, and 35° of roll gives 6.9 m/s². No choice of gains
-changes it much; a trajectory smoothed to the drone's limits would (see [Ideas for next steps](#ideas-for-next-steps)).
+changes it much; a plan within the drone's limits does. With
+[Motion limits](#motion-limits-routes-the-vehicles-can-really-drive-and-fly) on, the RMS falls to 0.04 m in calm air and
+0.12 m in a storm (the same three maps).
 In a storm the wind at flight height (about 12 m/s plus its gusts) is near the limit of what rolling can hold; the
 crab into the wind is what keeps the worst flights within a few metres.
 
@@ -2309,7 +2453,8 @@ row for row.
 
 The code that decides the routes is also written in C++17 (`cpp/`): the five planners, the shortest
 route, D\* Lite with the limited sensor, the air route with the towers' lines of sight, the towers'
-[radar](#towers-as-radars) and [flying without GPS](#flying-without-gps). It has a
+[radar](#towers-as-radars), [flying without GPS](#flying-without-gps) and the routes within the
+[motion limits](#motion-limits-routes-the-vehicles-can-really-drive-and-fly). It has a
 command-line tool that prints the same tables as `main.py`, unit tests, and a pybind11 module that
 lets Python run it (`--engine cpp`) and check it. Python still makes the maps, since NumPy and SciPy
 generate the terrain and pick the preset trips, and hands them over directly or as a map file.
@@ -2407,7 +2552,7 @@ met, detected, tracked, seconds).
 ### The same core in the browser: WebAssembly
 
 `tools/build_wasm.sh` compiles the same sources to WebAssembly with wasi-sdk (no threads, no
-exceptions, still `-ffp-contract=off`): `robotnav/assets/robotnav_core.wasm`, 234 KB, carried inside
+exceptions, still `-ffp-contract=off`): `robotnav/assets/robotnav_core.wasm`, 316 KB, carried inside
 the page. `node cpp/wasm/test.mjs` loads the three map files into it and compares its digest with
 `cpp/tests/golden.digest`: every result on every preset trip is the same **byte for byte** as the
 native builds, so the routes agree across x86-64, ARM64 and WebAssembly. CI runs that test on the
@@ -2476,6 +2621,10 @@ vehicles and the effects, with the planners working on a local grid cut from the
 | `robotnav/nav.py` | Flying without GPS: the sensors' errors, the marginalized particle filter and the Kalman baseline, the alarm, the autopilot and the landing, the wider berth, waking up lost |
 | `robotnav/nav_study.py`, `robotnav/assets/nav.card.json` | The study behind its settings and the README's numbers, and its card: the values tried, the validation and test maps' results |
 | `robotnav/nav.js` | The page's flights without GPS: runs the C++ core's WebAssembly build in a Web Worker and plays a flight back by the clock; `tools/nav_check.js` runs it under Node for the tests |
+| `robotnav/limits.py` | Motion limits: the limits, the drone's table of moves and its lattice search, Bruce's search over cells and headings with his corners and speeds, and today's routes given the same limits |
+| `robotnav/limits_study.py`, `robotnav/assets/limits.card.json` | The study behind the berth and the moves, and its card: the values tried, the test maps' results, and the viewer's trips flown as the page flies them |
+| `robotnav/limits.js` | The page's side: rebuilds a flight or a drive from its moves, and runs the C++ core's WebAssembly build in a Web Worker for any other trip; `tools/limits_page_check.js` runs it under Node for the tests, and `tools/limits_check.js` times the WebAssembly build |
+| `robotnav/limits_page.py`, `robotnav/assets/limits.routes.json` | The 60 preset paths' routes within the limits, which the page carries |
 | `robotnav/sensing.py` | How the towers detect, for the operator console: the chance per look against range (Swerling 1), hazard and route risk, the first tracker's extended Kalman filter, Wilson's interval; the page takes its constants from here |
 | `robotnav/tracking.py` | The towers' tracker: converted-measurement Kalman filters, gating, global nearest neighbour assignment, confirming by count or by score; the missions, false alarms, oracle and GOSPA it is scored with, and the screen that chose its settings |
 | `robotnav/radar.py` | The towers as radars: the FMCW echoes, the beams, the range and Doppler processing, CA-CFAR and peak grouping, ground, tree and rain clutter, the maths built from + − × ÷ and √, SplitMix64, the Monte Carlo study and the tracker study on radar detections, and the settings the page reads |
@@ -2491,7 +2640,7 @@ vehicles and the effects, with the planners working on a local grid cut from the
 | `tools/shark_logo.py` | Prepares the badge (`robotnav/assets/logo.webp`) from the logo's artwork: clears its black ground so the backdrop shows around it, and saves a 900 px WebP |
 | `robotnav/viewer3d.html` | Three.js viewer: maps, sky, water, contour lines, palms and trees, planners, D\* Lite and the air route in the browser, watching the search, the sensor drive, the drone and its watchtowers, the operator console (entities, tasking, timeline, report, command bar), the AI mode (Bruce's network and the hidden world, ported from Python digit for digit), the camera mode (his camera, a model's labels and his map as he drives), MIL-STD-2525 symbols and callsign tags, preset paths, picking, drawing, drone camera and its compass and altitude read-outs, the tank, the tour, links to a view, the frame-rate benchmark |
 | `robotnav/eyes.js` | The camera mode's engine (stage 4b), inlined in the page and run in a Web Worker: the camera, the three models, the map built from what he sees, and D\* Lite, ported from Python; `tools/eyes_check.js` runs it under Node for the tests |
-| `cpp/` | The C++ core: planners, D\* Lite, the air route, the detection field and Monte Carlo trials on a thread pool, the towers' radar (`cpp/src/radar.cpp`), flying without GPS (`cpp/src/nav.cpp`), map files, the `robotnav` tool, unit tests, the pybind11 module and the WebAssembly build (`cpp/wasm/`, `tools/build_wasm.sh`) ([cpp/README.md](cpp/README.md)) |
+| `cpp/` | The C++ core: planners, D\* Lite, the air route, the detection field and Monte Carlo trials on a thread pool, the towers' radar (`cpp/src/radar.cpp`), flying without GPS (`cpp/src/nav.cpp`), motion limits (`cpp/src/limits.cpp`), map files, the `robotnav` tool, unit tests, the pybind11 module and the WebAssembly build (`cpp/wasm/`, `tools/build_wasm.sh`) ([cpp/README.md](cpp/README.md)) |
 | `robotnav/learn/` | The learning work: the labels (true time to the goal, A\* with a table of estimates, re-expanding A\*), the data set, the baseline, the network's features and inference (`features.py`, `model.py`), training with PyTorch (`train.py`), the benchmark (`evaluate.py`), stage 3's learned terrain speeds (`speeds.py`: the hidden true world, the driving logs, the network and the study), and stage 4's seeing (`camera.py`: the camera and its exact labels; `vision.py`: the frames, the colour and classic baselines, the U-Net and its NumPy inference, the map built from what he sees, the drives and the study; `rng.py`: NumPy's random numbers written out, which the page's camera noise follows; `heights.py`: stage 4g's guess for the ground he hasn't seen, from the heights round each cell; `fill.py`: stage 4h's network that fills it in from his whole map so far, its partial maps and fresh training maps) |
 | `robotnav/landmarks.py` | A\* with landmarks (ALT): the landmarks, their fields, the lower bound and the search |
 | `robotnav/assets/heuristic.txt`, `speeds*.txt`, `vision.npz`, `heights.npz`, `fill.npz` | The trained networks, with model cards: the A\* estimate, and Bruce's learned speeds (plain text, exact doubles; stage 3c's after 10, 30, 100 and 300 trips, and stage 3's for comparison), stage 4's three ways of labelling a pixel (the network's weights as 32-bit floats, with the frame they are checked on), stage 4g's three guesses from the heights and stage 4h's three fill-in networks (32-bit weights); `normal-tables.json` is NumPy's ziggurat tables, for the page's camera noise |
@@ -2503,7 +2652,7 @@ vehicles and the effects, with the planners working on a local grid cut from the
 | `docs/` | The live demo served by GitHub Pages (`index.html`, built by `python main.py course`), its preview image, and the README's pictures |
 | `robotnav/terrain_bench.py` | Sweeps hill height, slope limit and obstacle density |
 | `robotnav/grid.py`, `visualize.py`, `benchmark.py` | Original 2D grid world, plots and benchmark |
-| `tests/` | 507 checks: flying without GPS (the drift's formula, the filters against the bound, the alarm, the wider berth, waking up lost, the C++ core, its WebAssembly build and the page's flights to the last bit, the playback at 30 and 144 fps), the rotor tip lights (each ring on its rotor's axis at the tip radius for every nacelle angle, dark with the rotors stopped, the G key), the towers' radar (false alarms and detection within their intervals, a mover found within half a bin, two resolved, clutter cancelled, the blind speed, the same looks from the same seed, the C++ core and its WebAssembly build to the last bit, the tracker on its detections, the card, the page's switch and panel, a slow worker that loses no look, the card), the motion layer (Bruce's sag, settling, slopes and track speeds, his wheels on every preset route, a drone's hover and steady wind, every air route in every weather, Dryden's statistics, the same states at 30 and 144 fps, and nothing measured changed), the towers' tracker (assignment, confirming and dropping, GOSPA, repeatable missions, the page's port bit for bit, the card), stage 4's camera (rays against a fine march, labels against the map, a flat field against geometry) and seeing (the frames reproducible, what a pixel can be, the belief and the fields it spreads to, drives that get there, the committed network to the last bit), stage 4c's obstacles from the camera (where they meet the ground, a mark's price, drives that see them coming), stage 4d's turning camera (where it can look, each rule's headings), stage 4e's wider lens (the 90° frame its middle, byte for byte; drives that see more), stage 4f's value rule (the routes nearly as quick as his, against two plain searches, cell for cell), stage 4g's guess from the heights (the features on known shapes, the committed networks' guesses, a belief with a guess for every cell, drives with each prior), stage 4h's fill-in network (its convolutions' order to the last bit, PyTorch's network, partial maps like a drive's, fresh maps never from validation or test, the committed networks, a belief filled in near what he knows, drives with it), the page's camera mode against Python under Node (frames byte for byte, the network to the last bit, drives step for step, camera obstacles, every turning rule, the value rule's band cell for cell, wider lenses, the heights' guesses and the fill-in network's probabilities bit for bit too), the tour's camera stop, and NumPy's random numbers step by step, Bruce's learned speeds (the move tables against the planners, the true world, exploring, choosing the network's size, the committed networks' accuracy and routes, and the copies the viewer carries, weight for weight), landmarks (never too high, consistent, the quickest route), the network (its file, its accuracy on fresh maps, the capped search's promise), the learning data's exact labels and split by map, optimality on every map, the shortest route, all 20 presets per map, the desert's oases, grade limit, water, route rules, D\* Lite (legal routes, optimal repairs, roadblocks), the air route (towers, lines of sight, hiding behind a ridge), the C++ core against Python, map rebuilds, the command line, the page head and link previews, the survey's assignment against every pairing, the console look (fonts, map symbols, tags, read-outs), the intro's flag and logo |
+| `tests/` | 571 checks: motion limits (every move and whole trips within the limits, the searches against ones without an estimate, the C++ core and its WebAssembly build to the last bit, the physics flying a dozen plans, the shipped routes, the page's playback and its switch in a browser), flying without GPS (the drift's formula, the filters against the bound, the alarm, the wider berth, waking up lost, the C++ core, its WebAssembly build and the page's flights to the last bit, the playback at 30 and 144 fps), the rotor tip lights (each ring on its rotor's axis at the tip radius for every nacelle angle, dark with the rotors stopped, the G key), the towers' radar (false alarms and detection within their intervals, a mover found within half a bin, two resolved, clutter cancelled, the blind speed, the same looks from the same seed, the C++ core and its WebAssembly build to the last bit, the tracker on its detections, the card, the page's switch and panel, a slow worker that loses no look, the card), the motion layer (Bruce's sag, settling, slopes and track speeds, his wheels on every preset route, a drone's hover and steady wind, every air route in every weather, Dryden's statistics, the same states at 30 and 144 fps, and nothing measured changed), the towers' tracker (assignment, confirming and dropping, GOSPA, repeatable missions, the page's port bit for bit, the card), stage 4's camera (rays against a fine march, labels against the map, a flat field against geometry) and seeing (the frames reproducible, what a pixel can be, the belief and the fields it spreads to, drives that get there, the committed network to the last bit), stage 4c's obstacles from the camera (where they meet the ground, a mark's price, drives that see them coming), stage 4d's turning camera (where it can look, each rule's headings), stage 4e's wider lens (the 90° frame its middle, byte for byte; drives that see more), stage 4f's value rule (the routes nearly as quick as his, against two plain searches, cell for cell), stage 4g's guess from the heights (the features on known shapes, the committed networks' guesses, a belief with a guess for every cell, drives with each prior), stage 4h's fill-in network (its convolutions' order to the last bit, PyTorch's network, partial maps like a drive's, fresh maps never from validation or test, the committed networks, a belief filled in near what he knows, drives with it), the page's camera mode against Python under Node (frames byte for byte, the network to the last bit, drives step for step, camera obstacles, every turning rule, the value rule's band cell for cell, wider lenses, the heights' guesses and the fill-in network's probabilities bit for bit too), the tour's camera stop, and NumPy's random numbers step by step, Bruce's learned speeds (the move tables against the planners, the true world, exploring, choosing the network's size, the committed networks' accuracy and routes, and the copies the viewer carries, weight for weight), landmarks (never too high, consistent, the quickest route), the network (its file, its accuracy on fresh maps, the capped search's promise), the learning data's exact labels and split by map, optimality on every map, the shortest route, all 20 presets per map, the desert's oases, grade limit, water, route rules, D\* Lite (legal routes, optimal repairs, roadblocks), the air route (towers, lines of sight, hiding behind a ridge), the C++ core against Python, map rebuilds, the command line, the page head and link previews, the survey's assignment against every pairing, the console look (fonts, map symbols, tags, read-outs), the intro's flag and logo |
 
 ## Findings
 
@@ -2587,12 +2736,10 @@ The air route, over each map's 20 preset trips (medians; `python main.py fly` fo
   (haze cutting the camera's view, wind slowing the drones)
 - An ordered-statistic CFAR or a clutter map for the radar, for rain with a narrow spread of speeds and for two
   movers a few speed bins apart
-- Wind-aware air routes: plan the flights with the wind's cost and the drone's limits, so a storm's headwind is
+- Wind-aware air routes: plan the flights with the wind's cost as well as the drone's limits, so a storm's headwind is
   avoided rather than fought
-- Flyable air routes: smooth the voxel route into a trajectory within the drone's tilt and thrust, so it follows the
-  plan to centimetres instead of a metre (the plan's grid corners ask for up to 29 m/s² sideways)
-- A side-slope limit in the ground planners: they limit the grade along a move, not across it, and for about 2% of
-  the desert's driving time Bruce crosses side slopes he would roll over on
+- Motion limits together with flying without GPS: a plan the drone can hold, with the wider berth its position error needs
+- Motion limits in the operator console, so its three plans and their risk are for routes the vehicles can really take
 - Wrap the C++ planners as a ROS 2 Nav2 planner plugin
 - Moving obstacles, and a rover sensor blocked by hills (the towers already use line of sight)
 - Teaching the fill-in network on the maps real drives leave (the camera loses ground behind crests and trees, not at
