@@ -8522,7 +8522,7 @@ void main() {
     return limO[4];
   }
   const LME = { chip: $("t-lim"), panel: $("lim"), state: $("lim-state"), dial: $("lim-dial"), bars: $("lim-bars"), msg: $("lim-msg"), kind: "", rows: [] };
-  if (!narrow()) $("board").insertBefore(LME.panel, $("board-toggles"));   // (on a phone the board is folded: there it stays in the middle)
+  if (!narrow()) $("board-toggles").after(LME.panel);   // under the chips, so the switch stays where it was pressed (on a phone the board is folded: there it stays in the middle)
   LME.chip.onclick = () => setLimits(!lim.on);
   const LIM_BANK = Math.atan(limP.accel / LIMITSJS.G) * 180 / Math.PI, LIM_W = 0.2;   // (the pull is averaged over this long, seconds)
   const LIM_BARS = {
@@ -9295,7 +9295,8 @@ void main() {
     if (why) return why;
     const o = plan[otherKind(kind)];
     if (o && sameCell(o, cell)) return `The ${LABEL[otherKind(kind)]} is already there. Pick a different spot.`;
-    if (boxedIn(cell)) return "That spot is walled in by obstacles, water or slopes too steep to drive. Pick another spot.";
+    if (boxedIn(cell)) return lim.on ? "The old planners can't drive out of that spot, and every mode shares the same start and finish. Pick another spot."
+      : "That spot is walled in by obstacles, water or slopes too steep to drive. Pick another spot.";
     return null;
   }
   function parseCell(text) {                        // "40, 12" · "40 12" · "(40, 12)" → [40, 12], or why it isn't a cell
