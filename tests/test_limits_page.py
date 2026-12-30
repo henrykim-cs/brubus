@@ -175,8 +175,8 @@ def site(tmp_path_factory):
 def page(browser, site):
     pages = []
 
-    def open_(where, init=None):
-        ctx = browser.new_context(viewport=dict(width=1100, height=760))
+    def open_(where, init=None, size=(1100, 760)):
+        ctx = browser.new_context(viewport=dict(width=size[0], height=size[1]))
         p = ctx.new_page()
         p.errors = []
         p.on("pageerror", lambda e: p.errors.append(str(e)))
@@ -269,3 +269,35 @@ def test_with_the_switch_off_the_board_is_the_old_one(page):
     before = p.evaluate(cost)
     p.evaluate("() => { __t.setLimits(true); __t.setLimits(false); }")
     assert sorted(p.evaluate(cost)) == sorted(before)
+
+
+IN_VIEW = """() => { const b = document.getElementById("t-lim").getBoundingClientRect(), e = document.getElementById("board").getBoundingClientRect();
+  const at = y => { const q = document.elementFromPoint(b.left + b.width / 2, y); return !!q && q.id; };
+  return { inside: b.top >= e.top && b.bottom <= e.bottom, top: at(b.top + 2), bottom: at(b.bottom - 2), y: Math.round(b.top) }; }"""
+
+
+@pytest.mark.parametrize("where, key", [("#island/p20", "limits"), ("#island/p20/air", "stealth")])
+def test_the_switch_stays_in_view_once_pressed(page, where, key):
+    p = page(where, size=(1280, 720))
+    p.click("#t-lim")
+    s = settle(p)
+    assert s["on"] and s["key"] == key and s["panel"]
+    v = p.evaluate(IN_VIEW)
+    assert v["inside"] and v["top"] == v["bottom"] == "t-lim", v
+    p.click("#t-lim")
+    assert not settle(p)["on"]
+
+
+@pytest.mark.parametrize("where, why", [
+    ("#island/p20/limits", "The old planners can't drive out of that spot, and every mode shares the same start and finish. Pick another spot."),
+    ("#island/p20", "That spot is walled in by obstacles, water or slopes too steep to drive. Pick another spot.")])
+def test_a_spot_the_old_planners_cannot_leave_is_refused_with_the_reason(page, where, why):
+    """Bruce could drive from 33, 68 to 23, 18 within his limits, but no other mode could."""
+    p = page(where)
+    p.click("#plan-btn")
+    for box, cell in (("#pb-start-at", "33, 68"), ("#pb-finish-at", "23, 18")):
+        p.fill(box, cell)
+        p.press(box, "Enter")
+    assert p.text_content("#pb-msg") == why
+    s = settle(p)
+    assert s["trip"][0] == "33,68" and s["trip"][1] != "23,18"
